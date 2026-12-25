@@ -2,7 +2,7 @@
 
 Milestone: M49
 Feature-ID: F5101
-Status: APPROVED
+Status: COMPLETE
 
 ## Shared task contract
 
@@ -180,7 +180,7 @@ Status: APPROVED
   Scaled displays: Windows stretched the window. The human chose "Fix it in this task (Recommended)"; the editor now follows the scale of each display. Seen at 150% with a forced scale and tested with real WM_DPICHANGED messages; no real display above 100% was available. Cost of the interface: CPU 0.39-0.40 ms in Debug, 0.23-0.26 ms in Release, GPU 0.063-0.066 ms; TD-0013 is closed ([figures](../../../docs/performance/editor-ui-baseline.md#the-new-interface-m49--0051t012)). The human accepted the interface on 2026-12-25 ("Accept, deliver T012"). Not run by the agent: dragging the gizmo, the fly camera, the file dialogs.
   PR: https://github.com/etherhum/aurore-engine/pull/62
 
-- [ ] T013 — Converge M49.
+- [x] T013 — Converge M49.
   Weight: light
   Host: mac
   Depends on: T012
@@ -189,3 +189,6 @@ Status: APPROVED
   Read: spec.md, plan.md, ADR-0054, docs/architecture/overview.md.
   Acceptance: Every requirement has evidence, KI-0030, ED-8 and ED-12 are closed, and the human demo of plan.md runs from its commands.
   Validation: MG on the final code, the full CI matrix, P.
+  Evidence: 2026-12-25, code of 8e44234f, M2 Pro, macos-debug: CTest 1570/1570; `golden compare` nine of nine, highest tile 0.0491, seven cases without a changed pixel, `foliage` 4 and `grass` 2 (KI-0029). No code changed in this task. R1 to R11 have evidence in T001 to T012; the review and the accepted limits are in plan.md "Convergence (T013)". The full matrix runs on the final head and is linked in the PR.
+  Demo, with `dev.sh editor` and driven by commands: the lit scene, a light and its undo, 31 roots duplicated and undone, Play and Stop, Quit refused with unsaved work, clean exit, no error in the log. The human then ran it on the Mac (three objects picked in the view, two undos, clean log) and accepted the interface on 2026-12-25 ("j'accepte l'interface"). Windows was accepted in T012.
+  PR: https://github.com/etherhum/aurore-engine/pull/63

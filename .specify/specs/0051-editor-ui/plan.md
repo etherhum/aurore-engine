@@ -67,3 +67,18 @@ scripts/dev.sh editor --scene Assets/Scenes/starter_scene.json
 5. Press Cmd+Q: the editor asks about the unsaved changes. Cancel keeps it open.
 
 On Windows the same steps use Ctrl. Caveats: a real GPU and a user session are needed; Debug is slower than Release.
+
+## Convergence (T013)
+
+The code of M49 was read against R1 to R11, this plan and ADR-0054. Every requirement has evidence in T001 to T012, KI-0030, ED-8 and ED-12 are closed, and no code changed in T013.
+Differences and limits, accepted:
+
+- **More than planned:** the settings of the environment are described fields too (T008), and on Windows the editor follows the scale of each display (T012).
+- **Palette** (R8): it also lists the few automation commands whose arguments are all optional.
+- **Large file:** `editor_app.cpp` has 2,098 lines, 58 more than at the start. The new behaviour is in files of its own; the calls to it are there.
+- **Clicks:** ADR-0054 expected that nothing clicks the interface. `aurore_ui_tests` now does, with a simulated pointer and keys, but not in the real window.
+- **Signing out of Windows** ends the editor without the question (KI-0030).
+- **Vegetation scenes** stay slow in the lit view on the M2 Pro until M50.
+- **Not tried or not recorded:** a real Windows display above 100%; on the Mac, snapping, the fly camera and the palette's keys by hand (the log of the human's session does not show them).
+
+Corrected here: the README and the architecture page still described two tabs, no palette and a layout that is never replaced. The README shows the editor.

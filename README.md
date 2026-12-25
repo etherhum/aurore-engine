@@ -12,6 +12,8 @@ It is a long-term personal project, developed with heavy AI assistance under a w
 
 These are reference images from the engine's own regression suite (`tests/golden/`), captured in the editor.
 
+![The editor: hierarchy, lit view with its tools, inspector and assets](docs/images/editor.jpg)
+
 ## What works today
 
 **Rendering**
@@ -30,7 +32,9 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Job system and budgeted streaming of assets to the GPU
 
 **Editor**
-- Scene hierarchy, inspector, gizmos, picking, undo and redo, and an asset browser with glTF import
+- An interface with its own widgets and style: scene hierarchy, inspector, asset browser with glTF import, log
+- Move, rotate and scale tools with snapping, for one or several entities, with undo and redo
+- A command palette, keyboard shortcuts, and a question before unsaved work is lost
 - Play and Stop inside the editor
 - Scriptable from the command line and through an MCP server, with replayable scenarios and image comparisons
 
@@ -74,7 +78,7 @@ On an Apple Silicon Mac, follow the [macOS guide](docs/setup/macos.md). `scripts
 | `shaders/` | Slang shaders and shared data layouts |
 | `projects/Sandbox/` | Sample project with its scenes and assets |
 | `samples/` | Small programs that exercise one subsystem |
-| `tests/` | More than 1,400 Catch2 test cases and the reference images |
+| `tests/` | More than 1,500 Catch2 test cases and the reference images |
 | `tools/`, `scripts/` | Command line tools, build and quality scripts |
 | `docs/` | [Architecture](docs/architecture/overview.md), [design decisions](docs/decisions/), setup guides |
 

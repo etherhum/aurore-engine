@@ -830,7 +830,7 @@ Bundle (APPROVED 2026-12-23, [ADR-0051](docs/decisions/ADR-0051-metal-backend.md
 
 Bundle (APPROVED 2026-12-24, [ADR-0052](docs/decisions/ADR-0052-mac-editor-and-image-parity.md)): [0049-mac-editor](.specify/specs/0049-mac-editor/spec.md) with R1-R8 and tasks T001-T012.
 
-- [ ] F5101 — M49 the editor's interface: our own widgets, style, font and icons,
+- [x] F5101 — M49 the editor's interface: our own widgets, style, font and icons,
       one view and a new arrangement, one table of keys, tools with local axes and
       snapping, a question before unsaved work is lost, several entities, described
       fields, a command palette.
