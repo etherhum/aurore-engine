@@ -39,8 +39,46 @@ constexpr float kWindDetailAmplitude = 0.004F; // m per m/s of wind, at flexibil
 constexpr float kWindMaxSpeed = 20.0F;         // m/s: a stronger wind bends no further
 constexpr float kWindDetailHeight = 1.0F;      // m above the origin where the flutter is full
 
-[[nodiscard]] float unorm16(float value) noexcept {
-    return std::round(std::clamp(std::isfinite(value) ? value : 0.0F, 0.0F, 1.0F) * 65535.0F);
+[[nodiscard]] std::uint32_t unorm(float value, float steps) noexcept {
+    return static_cast<std::uint32_t>(
+        std::round(std::clamp(std::isfinite(value) ? value : 0.0F, 0.0F, 1.0F) * steps));
+}
+
+// The larger of the lengths of the matrix's axes.
+[[nodiscard]] float largest_scale(const core::Mat4& matrix) noexcept {
+    return std::max({glm::length(core::Vec3{matrix[0]}), glm::length(core::Vec3{matrix[1]}),
+                     glm::length(core::Vec3{matrix[2]})});
+}
+
+[[nodiscard]] VegetationDrawRecord draw_record(const VegetationDrawInput& draw,
+                                               std::uint32_t plant_type,
+                                               std::uint32_t slot_base) noexcept {
+    VegetationDrawRecord record{};
+    std::memcpy(record.part_transform, glm::value_ptr(draw.part_transform),
+                sizeof(record.part_transform));
+    record.sphere[0] = draw.center.x;
+    record.sphere[1] = draw.center.y;
+    record.sphere[2] = draw.center.z;
+    record.sphere[3] = draw.radius;
+    record.plant_type = plant_type;
+    record.version_count = draw.version_count + 1;
+    record.slot_base = slot_base;
+    record.versions[0] = {.index_count = draw.index_count,
+                          .first_index = draw.first_index,
+                          .error = 0.0F,
+                          ._pad0 = 0};
+    const float scale = largest_scale(draw.part_transform);
+    float least = 1.0e-6F; // m: a version without any error still fades in
+    for (std::uint32_t v = 0; v < draw.version_count; ++v) {
+        const VegetationVersionInput& version = draw.versions.at(v);
+        const float error = std::max(version.error * scale, least);
+        record.versions[v + 1] = {.index_count = version.index_count,
+                                  .first_index = version.first_index,
+                                  .error = error,
+                                  ._pad0 = 0};
+        least = error * (1.0F + kVersionFadeFraction);
+    }
+    return record;
 }
 
 [[nodiscard]] float fraction(float value) noexcept {
@@ -64,14 +102,16 @@ constexpr float kWindDetailHeight = 1.0F;      // m above the origin where the f
 
 std::uint64_t vegetation_args_offset(const VegetationBufferLayout& layout, std::uint32_t draw_count,
                                      std::uint32_t view, std::uint32_t draw) noexcept {
-    return layout.args_offset +
-           (((std::uint64_t{view} * draw_count) + draw) * rhi::kDrawIndexedIndirectCommandSize);
+    return layout.args_offset + (((std::uint64_t{view} * draw_count) + draw) *
+                                 kVegetationVersionCount * rhi::kDrawIndexedIndirectCommandSize);
 }
 
 std::uint64_t vegetation_output_offset(const VegetationBufferLayout& layout, std::uint32_t view,
                                        std::uint32_t slot_base) noexcept {
-    return layout.output_offset +
-           (((std::uint64_t{view} * layout.slots_per_view) + slot_base) * sizeof(InstanceData));
+    const std::uint64_t slot =
+        view == 0 ? std::uint64_t{2} * slot_base
+                  : ((std::uint64_t{view} + 1) * layout.slots_per_view) + slot_base;
+    return layout.output_offset + (slot * sizeof(InstanceData));
 }
 
 std::string vegetation_input_error(const VegetationInput& input) {
@@ -93,6 +133,18 @@ std::string vegetation_input_error(const VegetationInput& input) {
         if (!draw.position_buffer.valid() || !draw.attribute_buffer.valid() ||
             !draw.index_buffer.valid()) {
             return "plant draw " + std::to_string(d) + " has an invalid buffer";
+        }
+        if (!core::is_finite(draw.center) || !std::isfinite(draw.radius)) {
+            return "plant draw " + std::to_string(d) + " has a non-finite sphere";
+        }
+        if (draw.version_count > draw.versions.size()) {
+            return "plant draw " + std::to_string(d) + " has too many versions";
+        }
+        for (std::uint32_t v = 0; v < draw.version_count; ++v) {
+            if (draw.versions.at(v).index_count == 0 || !std::isfinite(draw.versions.at(v).error)) {
+                return "plant draw " + std::to_string(d) +
+                       " has a version without indices or with a non-finite error";
+            }
         }
     }
     if (input.instances.size() > kMaxVegetationInstances ||
@@ -116,7 +168,7 @@ std::string vegetation_input_error(const VegetationInput& input) {
     for (std::size_t t = 0; t < input.types.size(); ++t) {
         slots += counts[t] * input.types[t].draw_count;
     }
-    if (slots * kVegetationViewCount * sizeof(InstanceData) > kMaxVegetationOutputBytes) {
+    if (slots * kVegetationOutputSlots * sizeof(InstanceData) > kMaxVegetationOutputBytes) {
         return "the vegetation needs " + std::to_string(slots) +
                " instance slots per view, more than the output budget";
     }
@@ -140,8 +192,9 @@ VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
 
     VegetationBufferLayout layout;
     layout.args_offset = 0;
-    layout.types_offset = static_cast<std::uint32_t>(align_up(
-        std::uint64_t{kVegetationViewCount} * draw_count * rhi::kDrawIndexedIndirectCommandSize));
+    layout.types_offset = static_cast<std::uint32_t>(
+        align_up(std::uint64_t{kVegetationViewCount} * draw_count * kVegetationVersionCount *
+                 rhi::kDrawIndexedIndirectCommandSize));
     layout.draws_offset = static_cast<std::uint32_t>(
         align_up(layout.types_offset + (std::uint64_t{type_count} * sizeof(VegetationTypeRecord))));
     layout.instances_offset = static_cast<std::uint32_t>(
@@ -162,8 +215,8 @@ VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
         }
     }
     layout.slots_per_view = slots;
-    layout.total_size =
-        layout.output_offset + (std::uint64_t{kVegetationViewCount} * slots * sizeof(InstanceData));
+    layout.total_size = layout.output_offset +
+                        (std::uint64_t{kVegetationOutputSlots} * slots * sizeof(InstanceData));
 
     std::vector<std::byte>& bytes = layout.initial_bytes;
     bytes.assign(layout.output_offset, std::byte{0});
@@ -183,16 +236,8 @@ VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
                                          0.0F, 1.0F)});
     }
     for (std::uint32_t d = 0; d < draw_count; ++d) {
-        const VegetationDrawInput& draw = input.draws[d];
-        VegetationDrawRecord record{};
-        std::memcpy(record.part_transform, glm::value_ptr(draw.part_transform),
-                    sizeof(record.part_transform));
-        record.plant_type = draw_type[d];
-        record.index_count = draw.index_count;
-        record.first_index = draw.first_index;
-        record.slot_base = slot_bases[d];
         append(bytes, layout.draws_offset + (std::uint64_t{d} * sizeof(VegetationDrawRecord)),
-               record);
+               draw_record(input.draws[d], draw_type[d], slot_bases[d]));
     }
     std::vector<std::uint32_t> next = first;
     for (const VegetationInstance& instance : input.instances) {
@@ -209,9 +254,18 @@ VegetationParams make_vegetation_params(const VegetationInput& input,
                                         const core::Mat4& view_projection,
                                         std::span<const shadows::ShadowCascadeData> cascades,
                                         core::Vec3 camera_position, double time_seconds,
-                                        const VegetationQuality& quality) {
+                                        const VegetationQuality& quality,
+                                        std::uint32_t view_height) {
     VegetationParams params{};
     params.plant_distance_scale = quality.distance_scale;
+    params.version_fade = kVersionFadeFraction;
+    // The y row's length is the projection's scale: 1 / tan(half the vertical field of view).
+    const float projection_scale = glm::length(
+        core::Vec3{view_projection[0][1], view_projection[1][1], view_projection[2][1]});
+    if (view_height > 0 && projection_scale > 0.0F) {
+        params.version_limit = quality.version_error_pixels * 2.0F /
+                               (projection_scale * static_cast<float>(view_height));
+    }
     std::memcpy(params.view_projection[0].columns, glm::value_ptr(view_projection),
                 sizeof(params.view_projection[0].columns));
     const std::size_t cascade_views =
@@ -219,6 +273,8 @@ VegetationParams make_vegetation_params(const VegetationInput& input,
     for (std::size_t c = 0; c < cascade_views; ++c) {
         std::memcpy(params.view_projection[c + 1].columns, cascades[c].view_projection,
                     sizeof(params.view_projection[0].columns));
+        params.version_shadow_limits[c] =
+            quality.shadow_version_error_texels * cascades[c].texel_world_size;
     }
     params.camera_position[0] = camera_position.x;
     params.camera_position[1] = camera_position.y;
@@ -261,13 +317,22 @@ float wind_time_seconds(double time_seconds) noexcept {
     return static_cast<float>(std::clamp(wrapped, 0.0, std::nextafter(kWindPeriodSeconds, 0.0)));
 }
 
-std::uint32_t pack_foliage_word(float fade, float flexibility) noexcept {
-    return static_cast<std::uint32_t>(unorm16(fade)) |
-           (static_cast<std::uint32_t>(unorm16(flexibility)) << 16U);
+std::uint32_t pack_foliage_word(float fade, float flexibility, float weight,
+                                bool outgoing) noexcept {
+    return unorm(fade, 255.0F) | (unorm(weight, 127.0F) << 8U) | (outgoing ? 0x8000U : 0U) |
+           (unorm(flexibility, 65535.0F) << 16U);
 }
 
 float foliage_fade(std::uint32_t word) noexcept {
-    return static_cast<float>(word & 0xFFFFU) / 65535.0F;
+    return static_cast<float>(word & 0xFFU) / 255.0F;
+}
+
+float foliage_weight(std::uint32_t word) noexcept {
+    return static_cast<float>((word >> 8U) & 0x7FU) / 127.0F;
+}
+
+bool foliage_outgoing(std::uint32_t word) noexcept {
+    return (word & 0x8000U) != 0;
 }
 
 float foliage_flexibility(std::uint32_t word) noexcept {
@@ -388,6 +453,42 @@ bool vegetation_visible(const VegetationParams& params, const VegetationTypeReco
     }
     const core::Mat4 view_projection = glm::make_mat4(&params.view_projection[view].columns[0][0]);
     return !sphere_outside_view(view_projection, position, type.radius * instance.scale, view == 0);
+}
+
+float plant_version_limit(const VegetationParams& params, const VegetationDrawRecord& draw,
+                          const VegetationInstance& instance, std::uint32_t view) noexcept {
+    if (view > 0) {
+        return params.version_shadow_limits[view - 1] / instance.scale;
+    }
+    const core::Mat4 plant = vegetation_instance_model(instance, core::Mat4{1.0F});
+    const core::Vec3 center{plant *
+                            glm::vec4{draw.sphere[0], draw.sphere[1], draw.sphere[2], 1.0F}};
+    const core::Vec3 camera{params.camera_position[0], params.camera_position[1],
+                            params.camera_position[2]};
+    const float nearest =
+        std::max(glm::length(center - camera) - (draw.sphere[3] * instance.scale), 0.0F);
+    return params.version_limit * nearest / instance.scale;
+}
+
+PlantVersionChoice choose_plant_version(const VegetationDrawRecord& draw, float limit,
+                                        float fade) noexcept {
+    PlantVersionChoice choice;
+    float error = 0.0F;
+    const std::uint32_t count = std::min(draw.version_count, kVegetationVersionCount);
+    for (std::uint32_t v = 1; v < count; ++v) {
+        if (draw.versions[v].error <= limit) {
+            choice.version = v;
+            choice.outgoing = v;
+            error = draw.versions[v].error;
+        }
+    }
+    if (choice.version > 0 && fade > 0.0F) {
+        choice.weight = std::clamp(((limit / error) - 1.0F) / fade, 0.0F, 1.0F);
+        if (choice.weight < 1.0F) {
+            choice.outgoing = choice.version - 1;
+        }
+    }
+    return choice;
 }
 
 } // namespace aurore::scene_renderer

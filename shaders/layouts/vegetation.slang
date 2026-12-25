@@ -3,6 +3,7 @@
 import shadows;
 
 static const uint kVegetationViewCount = 1 + kCascadeCount; // the main view, then the cascades
+static const uint kVegetationVersionCount = 4; // of a plant part: the original, then the simplified
 static const uint kMaxGrassPushers = 8;
 static const uint kGrassBladeIndexCount = 15; // the blade strip's five triangles
 
@@ -16,7 +17,7 @@ static const uint kInstanceFlagFoliage = 4;
 // Records the shaders read and write by byte offset. C++ checks each against its struct.
 static const uint kDrawIndexedIndirectSize = 20; // rhi::kDrawIndexedIndirectCommandSize
 static const uint kVegetationTypeSize = 32;      // scene_renderer::VegetationTypeRecord
-static const uint kVegetationDrawSize = 80;      // scene_renderer::VegetationDrawRecord
+static const uint kVegetationDrawSize = 160;     // scene_renderer::VegetationDrawRecord
 static const uint kVegetationInstanceSize = 24;  // scene_renderer::VegetationInstance
 static const uint kInstanceDataSize = 96;        // scene_renderer::InstanceData
 static const uint kGrassBladeSize = 32;          // scene_renderer::GrassBlade
@@ -65,17 +66,26 @@ struct VegetationParams {
     float grass_max_density;
     float4 grass_pushers[kMaxGrassPushers]; // x, z, radius, strength
     float plant_distance_scale; // of the plant types' draw distances (the quality profile's)
+    // The choice of a part's version (0050:T003): the error it may have, for the main view in
+    // metres per metre of distance and for each cascade in metres.
+    float version_limit;
+    float version_fade; // the main view's cross-fade, as a share of the version's error
     float _pad0;
-    float _pad1;
-    float _pad2;
+    float4 version_shadow_limits;
 };
+
+// The passes of vegetation_cull.comp.slang, in order.
+static const uint kVegetationModeReset = 0;  // the arguments, without instances
+static const uint kVegetationModeCount = 1;  // the visible plants of each version
+static const uint kVegetationModeRanges = 2; // where each version's instances begin
+static const uint kVegetationModeWrite = 3;  // the instances
 
 // vegetation_cull.comp.slang.
 struct VegetationCullPushConstants {
-    uint mode; // 0: reset the arguments, 1: cull for `view`
-    uint view;
+    uint mode; // kVegetationMode*
     uint _pad0;
     uint _pad1;
+    uint _pad2;
 };
 
 // grass_generate.comp.slang.

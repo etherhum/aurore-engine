@@ -18,7 +18,8 @@
 namespace aurore::scene_renderer {
 
 // The stored plants (ADR-0037 sections 3 and 5): culled on the GPU for the view and each cascade,
-// then drawn indirectly into the shadow cascades and the scene pass.
+// with a version of each part (ADR-0053), then drawn indirectly into the shadow cascades and the
+// scene pass.
 class VegetationFeature {
 public:
     // Not `enabled`: no frame draws plants.
@@ -29,8 +30,8 @@ public:
     // logged once per revision and draws nothing. Fills the frame's vegetation record, whose views
     // and wind the grass uses too.
     void prepare(FrameView& frame, const FrameInput& input);
-    // The argument reset, then one culling pass per view. When a bind is refused, which is logged,
-    // the frame draws no plants.
+    // The passes that choose and write the instances of every view. When a bind is refused, which
+    // is logged, the frame draws no plants.
     void add_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
                     const FrameView& frame);
 

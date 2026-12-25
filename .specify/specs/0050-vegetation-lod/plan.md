@@ -14,8 +14,10 @@ Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0053
   Kept versions load with the mesh. The others start once the scene is loaded and read the model again, so that no model waits in memory; then the three buffers are replaced (T002).
 - **Choosing.** In `vegetation_cull.comp.slang` and its C++ twin. Main view: the coarsest version whose error stays under a limit in pixels. A cascade: the same with the size of its texels. The limits belong to `VegetationQuality`.
 - **Changing.** In the main view a plant near a limit is drawn in two versions with opposite dither patterns, in the fragment stage that already dithers the distance fade.
-  In the shadows the version changes directly, because the filter hides more; T003 checks this and uses the dither there too if a jump shows.
-- **Memory.** The culling output grows by at most two slots per plant and part in the main view, and one in a cascade. If this needs a first instance other than zero in an indirect draw, both backends must support it on the target GPUs; otherwise T003 stops and asks.
+  Parts with an opaque material use the stage that discards too, so they now also fade out at the end of the draw distance.
+  In the shadows the version changes directly: within a cascade it never does (T003).
+- **Memory.** The culling output grows by at most two slots per plant and part in the main view, and one in a cascade. The versions of a part share its slots, one after the other: a pass counts them before another writes them.
+  Their indirect draws need a first instance other than zero. Metal always has it, and Vulkan through `drawIndirectFirstInstance`, which the backend enables; T005 checks it on the RX 7900 XTX.
 
 The scene format, the import sidecar, the render graph and the RHI interface do not change.
 

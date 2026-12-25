@@ -563,27 +563,27 @@ TEST_CASE("a refused culling or generation pass draws no plants or no grass",
             graph.export_image(f.textures.scene_color, State::ShaderReadOnly);
         });
     };
-    const std::vector<std::string> passes{"Vegetation arguments", "Vegetation culling 0",
-                                          "Grass arguments",      "Grass generation",
-                                          "Grass clamp",          "Scene HDR"};
+    const std::vector<std::string> passes{
+        "Vegetation arguments", "Vegetation counting", "Vegetation ranges", "Vegetation culling",
+        "Grass arguments",      "Grass generation",    "Grass clamp",       "Scene HDR"};
 
     const Frame& steady = record();
     CHECK(pass_names(steady) == passes);
-    CHECK(steady.dispatches == 5);
+    CHECK(steady.dispatches == 7);
     REQUIRE(steady.indirect_draws.size() == 2);
     const rhi::BufferHandle plant_buffer = steady.indirect_draws[0].buffer;
     const rhi::BufferHandle grass_buffer = steady.indirect_draws[1].buffer;
 
-    f.device.fail_group_bind_at(2); // the plants' culling
+    f.device.fail_group_bind_at(2); // the plants' counting, whose later passes do nothing
     const Frame& no_plants = record();
     CHECK(no_plants.dispatches == 4);
     REQUIRE(no_plants.indirect_draws.size() == 1);
     CHECK(no_plants.indirect_draws[0].buffer == grass_buffer);
 
-    f.device.fail_group_bind_at(3); // the grass's argument reset, whose later passes do nothing
+    f.device.fail_group_bind_at(5); // the grass's argument reset, whose later passes do nothing
     const Frame& no_grass = record();
     CHECK(pass_names(no_grass) == passes);
-    CHECK(no_grass.dispatches == 2);
+    CHECK(no_grass.dispatches == 4);
     REQUIRE(no_grass.indirect_draws.size() == 1);
     CHECK(no_grass.indirect_draws[0].buffer == plant_buffer);
 

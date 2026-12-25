@@ -147,6 +147,49 @@ TEST_CASE("a plant type without parts draws every primitive; one without a mesh 
     CHECK(input->types[1].radius == Approx(2.0F));
 }
 
+TEST_CASE("a plant's draws carry the simplified versions of their primitive",
+          "[editor][vegetation][versions]") {
+    World world;
+    const AssetId simplified = world.assets.register_procedural_mesh(MeshAsset{
+        .vertex_buffer = kPositions,
+        .index_buffer = kIndices,
+        .index_count = 15,
+        .attribute_buffer = kAttributes,
+        .sub_meshes = {SubMesh{.first_index = 0, .index_count = 6},
+                       SubMesh{.first_index = 6,
+                               .index_count = 9,
+                               .bounds = MeshBounds{.min = {-1.0F, 0.0F, 0.0F},
+                                                    .max = {1.0F, 4.0F, 0.0F},
+                                                    .valid = true}}},
+        .versions = {{.sub_mesh = 1, .first_index = 15, .index_count = 6, .error = 0.01F},
+                     {.sub_mesh = 1, .first_index = 21, .index_count = 3, .error = 0.05F}},
+    });
+    world::Vegetation& vegetation = world.add_vegetation();
+    world::PlantType type;
+    type.mesh = world.plant_mesh;
+    vegetation.plant_types.push_back(type);
+    const std::uint64_t before = world.update()->revision;
+
+    vegetation.plant_types[0].mesh = simplified;
+    vegetation.plant_types[0].parts.resize(2);
+    vegetation.plant_types[0].parts[1].first_index = 6;
+    vegetation.plant_types[0].parts[1].position = {0.0F, 1.0F, 0.0F};
+    vegetation.plant_types[0].parts[1].scale = {2.0F, 2.0F, 2.0F};
+    const sr::VegetationInput* input = world.update();
+    CHECK(input->revision != before);
+    REQUIRE(input->draws.size() == 2);
+    CHECK(input->draws[0].version_count == 0);
+    const sr::VegetationDrawInput& draw = input->draws[1];
+    REQUIRE(draw.version_count == 2);
+    CHECK(draw.versions[0] ==
+          sr::VegetationVersionInput{.first_index = 15, .index_count = 6, .error = 0.01F});
+    CHECK(draw.versions[1].first_index == 21);
+    // The sphere of the part's box: scaled by 2 and raised by 1 m.
+    CHECK(draw.center.y == Approx(5.0F));
+    CHECK(draw.radius == Approx(2.0F * std::sqrt(5.0F)));
+    CHECK(sr::vegetation_input_error(*input).empty());
+}
+
 TEST_CASE("the vegetation revision changes only when the plants or their draws change",
           "[editor][vegetation]") {
     World world;

@@ -348,6 +348,7 @@ add_executable(aurore_gpu_tests
     test_gpu_textures.cpp
     test_gpu_ui_draws.cpp
     test_gpu_uploads.cpp
+    test_gpu_vegetation.cpp
 )
 target_compile_definitions(aurore_gpu_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
 target_include_directories(aurore_gpu_tests BEFORE PRIVATE "${_neutral_dir}")

@@ -37,6 +37,30 @@ namespace {
     return radius;
 }
 
+// The sphere of the part's box, and the simplified versions of sub-mesh `range` of `mesh`.
+void add_versions(scene_renderer::VegetationDrawInput& draw, const assets::MeshAsset& mesh,
+                  const assets::SubMesh& range) {
+    if (range.bounds.valid) {
+        const core::Vec3 middle = (range.bounds.min + range.bounds.max) * 0.5F;
+        const core::Vec3 half = (range.bounds.max - range.bounds.min) * 0.5F;
+        const core::Mat4& part = draw.part_transform;
+        draw.center = core::Vec3{part * glm::vec4{middle, 1.0F}};
+        const float scale =
+            std::max({glm::length(core::Vec3{part[0]}), glm::length(core::Vec3{part[1]}),
+                      glm::length(core::Vec3{part[2]})});
+        draw.radius = glm::length(half) * scale;
+    }
+    for (const assets::MeshVersion& version : mesh.versions) {
+        if (version.sub_mesh < mesh.sub_meshes.size() &&
+            mesh.sub_meshes[version.sub_mesh].first_index == range.first_index &&
+            draw.version_count < draw.versions.size()) {
+            draw.versions.at(draw.version_count++) = {.first_index = version.first_index,
+                                                      .index_count = version.index_count,
+                                                      .error = version.error};
+        }
+    }
+}
+
 [[nodiscard]] bool same_draw(const scene_renderer::VegetationDrawInput& a,
                              const scene_renderer::VegetationDrawInput& b) noexcept {
     return a.position_buffer == b.position_buffer && a.attribute_buffer == b.attribute_buffer &&
@@ -44,7 +68,9 @@ namespace {
            a.index_count == b.index_count && a.part_transform == b.part_transform &&
            a.material_index == b.material_index &&
            a.bindless_texture_index == b.bindless_texture_index &&
-           a.alpha_masked == b.alpha_masked && a.double_sided == b.double_sided;
+           a.alpha_masked == b.alpha_masked && a.double_sided == b.double_sided &&
+           a.center == b.center && a.radius == b.radius && a.version_count == b.version_count &&
+           a.versions == b.versions;
 }
 
 [[nodiscard]] bool same_type(const scene_renderer::VegetationTypeInput& a,
@@ -88,6 +114,7 @@ float resolve_plant_type(const world::PlantType& type, const editor::SceneAssets
         if (draw.index_count == 0 || !mesh->attribute_buffer.valid()) {
             return; // the lit pass needs the attribute stream (ADR-0020 section 3)
         }
+        add_versions(draw, *mesh, range);
         out.push_back(draw);
         radius = std::max(radius, part_radius(range.bounds, transform));
     };
