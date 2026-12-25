@@ -25,7 +25,7 @@ Status: APPROVED
   Not run locally: Windows and the sanitizers (CI of the PR). Internal choice: large pieces go last and keep their size (plan.md, "Making them").
   PR: https://github.com/etherhum/aurore-engine/pull/64
 
-- [~] T002 — Load the versions in the background and cache them.
+- [x] T002 — Load the versions in the background and cache them.
   Weight: heavy
   Host: mac
   Depends on: T001
@@ -34,6 +34,10 @@ Status: APPROVED
   Read: engine/residency/src/residency_manager.cpp (mesh path), engine/residency/src/mesh_upload.cpp, editor/user_settings.cpp, ADR-0045 Decision 4.
   Acceptance: The second opening computes nothing. A missing, short, damaged or outdated file is made again without an error for the user. Two editors at once do not damage a file. The scene opens as fast as before and the original draws until the versions are ready.
   Validation: M with -L residency, then the editor opened twice; macos-asan for the worker path; P.
+  Evidence: 2026-12-25, code of 33366522, M2 Pro: CTest 1588/1588 on macos-debug; macos-asan, `[residency]`, `[resolution]`, `[scene_assets]` and `[plant_versions]`, 51 cases without a report. After that run, one test file changed (a clang-tidy finding) and its 13 cases passed again. Format and clang-tidy on the changed sources are clean. The tests cover missing, short, damaged and misplaced files, two writers at once, a full failure of the device or the folder, and a plant or a manager that goes meanwhile.
+  Editor on `vegetation_scene.json`: the second opening makes nothing and loads in 4.2 s (first: 4.8 s, versions 6 s later) in Release. In Debug with Metal validation, two editors at once on an empty cache made the same five files, without an error. For the tree the cache adds 50 ms to an import of 2.3 s. The project's files do not change. `golden compare --scene foliage` passed (6 pixels by one level, KI-0029).
+  Not run locally: Windows and the other golden cases, since nothing draws the versions yet.
+  PR: https://github.com/etherhum/aurore-engine/pull/65
 
 - [ ] T003 — Draw each plant with the version it needs.
   Weight: heavy
