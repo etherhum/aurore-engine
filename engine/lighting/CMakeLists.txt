@@ -1,5 +1,6 @@
 add_library(aurore_lighting STATIC
     src/atmosphere.cpp
+    src/clouds.cpp
     src/fog.cpp
     src/environment.cpp
     src/light_data.cpp

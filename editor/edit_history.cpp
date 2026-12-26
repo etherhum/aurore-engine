@@ -98,6 +98,9 @@ void write_setting(scene_io::Scene& scene, const std::optional<world::SkySetting
 void write_setting(scene_io::Scene& scene, const std::optional<world::FogSettings>& value) {
     scene.set_fog(value);
 }
+void write_setting(scene_io::Scene& scene, const std::optional<world::CloudSettings>& value) {
+    scene.set_clouds(value);
+}
 void write_setting(scene_io::Scene& scene, const world::WindSettings& value) {
     scene.set_wind(value);
 }
@@ -668,6 +671,11 @@ void EditHistory::record_sky(const std::optional<world::SkySettings>& before,
 
 void EditHistory::record_fog(const std::optional<world::FogSettings>& before,
                              const std::optional<world::FogSettings>& after) {
+    record_setting(before, after);
+}
+
+void EditHistory::record_clouds(const std::optional<world::CloudSettings>& before,
+                                const std::optional<world::CloudSettings>& after) {
     record_setting(before, after);
 }
 

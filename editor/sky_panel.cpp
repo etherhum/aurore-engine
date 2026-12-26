@@ -1,5 +1,6 @@
 #include "sky_panel.hpp"
 
+#include "cloud_authoring.hpp"
 #include "fog_authoring.hpp"
 #include "inspector_fields.hpp"
 #include "kit/widgets.hpp"
@@ -50,6 +51,26 @@ void draw_fog_section(scene_io::Scene& scene, EditHistory& history) {
     }
 }
 
+void draw_clouds_section(scene_io::Scene& scene, EditHistory& history) {
+    if (!kit::section("Clouds")) {
+        return;
+    }
+    const kit::Scope id = kit::ids("clouds");
+    bool clouds_on = scene.clouds().has_value();
+    if (kit::checkbox("Volumetric clouds", clouds_on)) {
+        enable_scene_clouds(scene, history, clouds_on);
+    }
+    kit::tooltip("Two layers of clouds lit by the sun and the computed sky.");
+    if (scene.clouds().has_value()) {
+        if (!scene.sky().has_value()) {
+            kit::hint("The clouds need the computed sky: turn it on above.");
+        }
+        draw_setting_fields<world::CloudSettings>(
+            scene, history, [&] { return *scene.clouds(); }, &set_scene_clouds);
+        kit::hint("The clouds drift with the wind below.");
+    }
+}
+
 void draw_wind_section(scene_io::Scene& scene, EditHistory& history) {
     if (!kit::section("Wind")) {
         return;
@@ -57,7 +78,7 @@ void draw_wind_section(scene_io::Scene& scene, EditHistory& history) {
     const kit::Scope id = kit::ids("wind");
     draw_setting_fields<world::WindSettings>(
         scene, history, [&] { return scene.wind(); }, &set_scene_wind);
-    kit::hint("The plants and the grass bend in this wind; the fog drifts with it.");
+    kit::hint("The plants and the grass bend in this wind; the fog and the clouds drift with it.");
 }
 
 } // namespace aurore::editor

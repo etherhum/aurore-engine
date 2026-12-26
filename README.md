@@ -38,7 +38,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Play and Stop inside the editor
 - Scriptable from the command line and through an MCP server, with replayable scenarios and image comparisons
 
-Animation, audio, clouds and spotlights are not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
+Volumetric clouds are in progress. Animation, audio and spotlights are not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
 
 ## Platforms
 

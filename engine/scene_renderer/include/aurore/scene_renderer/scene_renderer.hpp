@@ -15,6 +15,7 @@
 #include <aurore/core/light_units.hpp>
 #include <aurore/gpu_layouts/material.hpp>
 #include <aurore/lighting/atmosphere.hpp>
+#include <aurore/lighting/clouds.hpp>
 #include <aurore/lighting/fog.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/command_list.hpp>
@@ -59,9 +60,9 @@ struct SceneRendererDesc {
     // preview renderer, ADR-0022 section 2) creates none: the preview never draws the environment.
     bool environment_background = false;
     // Creates the atmosphere pipelines: the lookups, the sky view and the aerial perspective
-    // (ADR-0033 sections 1 and 3, 0035:T001a, T002 and T002a), and the fog injection and
-    // integration pipelines (ADR-0034 section 1, 0036:T002). False (a preview renderer, ADR-0022
-    // section 2) creates none: the preview has no sky and no fog.
+    // (ADR-0033 sections 1 and 3, 0035:T001a, T002 and T002a), the fog injection and integration
+    // pipelines (ADR-0034 section 1, 0036:T002) and the clouds' (ADR-0055). False (a preview
+    // renderer, ADR-0022 section 2) creates none: the preview has no sky, no fog and no clouds.
     bool atmosphere = true;
 };
 
@@ -119,13 +120,17 @@ struct FrameInput {
     // renderer created without SceneRendererDesc::atmosphere. Invalid settings
     // (lighting::fog_settings_error) count as no fog.
     const lighting::FogSettings* fog = nullptr;
+    // The scene's volumetric clouds (ADR-0055): null = none, not retained past begin_frame. They
+    // need a sky (`atmosphere`). Invalid settings (lighting::cloud_settings_error) count as none.
+    const lighting::CloudSettings* clouds = nullptr;
     // Drop the fog's temporal history this frame (ADR-0034 section 5, 0036:T002a): the caller sets
     // it when the scene changed under the camera (a scene load, Play start and Stop). The renderer
     // resets on its own for a settings, exposure or size change and a camera cut
     // (lighting::fog_history_usable).
     bool reset_fog_history = false;
     // The clock of the fog's animated noise (seconds, any origin; 0036:T002a): its drift is
-    // wind * time_seconds (lighting::fog_noise_offset). Non-finite counts as 0.
+    // wind * time_seconds (lighting::fog_noise_offset). Non-finite counts as 0. The clouds move by
+    // their wind times what it advances between two frames.
     double time_seconds = 0.0;
     // With a sky (0035:T002): draw it, with the sun disc, as the background of the view in place of
     // the environment's (ADR-0033 section 1). Only when the renderer was created with
@@ -201,6 +206,10 @@ struct FrameStats {
     bool fog_history_used = false;
     // This frame's slice jitter (lighting::fog_frame_jitter) when the fog is active.
     float fog_jitter = 0.0F;
+    // This frame has clouds: usable FrameInput::clouds under a sky.
+    bool clouds_active = false;
+    // This frame marched them, so the post pass draws them.
+    bool clouds_recorded = false;
     std::uint32_t instance_capacity = 0;
     // The terrain's chunks (0037:T002): drawn by the camera's view (each at one level), left out of
     // it by frustum culling, and drawn into the shadow cascades (summed over the cascades).
@@ -240,6 +249,7 @@ class LightCullingFeature;
 class AtmosphereFeature;
 class SkyEnvironmentFeature;
 class FogFeature;
+class CloudFeature;
 class TerrainFeature;
 class VegetationFeature;
 class GrassFeature;
@@ -280,9 +290,9 @@ public:
     // Adds the frame's passes to `graph`, in this order: the sky environment's build steps,
     // vegetation culling, grass generation, the atmosphere's lookups, sky view and aerial
     // perspective, the shadow cascades, light culling, the fog, the scene into transient HDR and
-    // depth targets, and the post pass that resolves the fog, the aerial perspective and ACES into
-    // `view.color`. Only what the frame needs is added; a zero render size adds no scene and no
-    // post pass. The graph places every barrier.
+    // depth targets, the clouds, and the post pass that resolves the clouds, the fog, the aerial
+    // perspective and ACES into `view.color`. Only what the frame needs is added; a zero render
+    // size adds no scene and no post pass. The graph places every barrier.
     //
     // Call inside the render_frame callback, after begin_frame and at most once per frame; compile
     // and execute the graph in the same callback. Throws std::invalid_argument, adding nothing,
@@ -323,6 +333,7 @@ private:
     std::unique_ptr<AtmosphereFeature> atmosphere_feature_;
     std::unique_ptr<SkyEnvironmentFeature> sky_environment_feature_;
     std::unique_ptr<FogFeature> fog_feature_;
+    std::unique_ptr<CloudFeature> cloud_feature_;
     std::unique_ptr<TerrainFeature> terrain_feature_;
     std::unique_ptr<VegetationFeature> vegetation_feature_;
     std::unique_ptr<GrassFeature> grass_feature_;
@@ -344,6 +355,7 @@ private:
         std::size_t environment = 0;
         std::size_t atmosphere = 0;
         std::size_t fog = 0;
+        std::size_t clouds = 0;
         std::size_t terrain = 0;
         std::size_t vegetation = 0;
         std::size_t lights = 0;
@@ -363,6 +375,7 @@ private:
     bool sky_diffuse_ = false; // the diffuse coefficients are sky_diffuse_buffer_'s
     lighting::AtmosphereParams atmosphere_record_{};
     lighting::FogParams fog_record_{};
+    lighting::CloudParams cloud_record_{};
     TerrainParams terrain_record_{};
     std::vector<gpu_layouts::MaterialParams> materials_;
 

@@ -29,6 +29,7 @@ add_library(aurore_editor_core STATIC
     session_commands.cpp
     builtin_cube.cpp
     camera_authoring.cpp
+    cloud_authoring.cpp
     collider_outline.cpp
     demo_scene.cpp
     display_world.cpp

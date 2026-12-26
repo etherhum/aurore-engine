@@ -35,7 +35,7 @@ Status: APPROVED
   Evidence: 2026-12-26, M2 Pro, macos-debug at ff336572: CTest -L "scene_io|world|editor|rhi" 1178/1178. New cases: a version 6 scene loads without clouds or weather, both entries survive save and load, 21 malformed entries give one warning each and are dropped, and the weather is continuous over a whole sequence and equal for equal times. clang-tidy passes on the changed source files. Windows and the sanitizers: CI. No golden run: nothing is drawn, and the six scenes change only their version number.
   PR: https://github.com/etherhum/aurore-engine/pull/72
 
-- [ ] T003 — Draw the clouds.
+- [x] T003 — Draw the clouds.
   Weight: heavy
   Host: mac
   Depends on: T002
@@ -44,8 +44,9 @@ Status: APPROVED
   Read: engine/scene_renderer/src/features/fog_feature.cpp, engine/scene_renderer/src/scene_renderer.cpp (begin_frame, add_passes), shaders/post_process.frag.slang, shaders/atmosphere_common.slang, shaders/frame_block.slang, editor/sky_panel.cpp, editor/fog_authoring.hpp.
   Acceptance: Both layers show at noon and at sunset, behind terrain and in front of the sun's disc, and fade into the haze. The shader and its C++ twin give the same density. An edit is one undo step. The nine present cases change no pixel. Clean API validation.
   Validation: M with -L scene_renderer, -L lighting and -L editor, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at 973e3a06: CTest -L "lighting|scene_renderer|editor|shader_system" 1067/1067, then the scene-settings drag case with the clouds added. The hidden GPU case finds the density of the shader within 6% of its C++ twin at 512 points. `golden compare`: seven cases identical, foliage 2, grass 141 and grass_low 124 pixels, within KI-0029; it also passes with shader validation. All 18 logs: validation on, no diagnostics.
+  Live editor on Sandbox copies: both layers at noon and at sunset, across the sun's disc, behind terrain, fading into the haze; Play and Stop; clean log. The pointer edits ran in the Inspector test, not in the live window, which this session could not click. Windows and the sanitizers: CI. No Vulkan GPU run. clang-tidy: one error in test_clouds.cpp, fixed in b6b5e711; that file and the cloud cases then pass.
+  PR: https://github.com/etherhum/aurore-engine/pull/73
 
 - [ ] T004 — Complete the image over several frames.
   Weight: heavy

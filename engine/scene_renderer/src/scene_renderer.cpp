@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "features/atmosphere_feature.hpp"
+#include "features/cloud_feature.hpp"
 #include "features/fog_feature.hpp"
 #include "features/frame_view.hpp"
 #include "features/grass_feature.hpp"
@@ -65,6 +66,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     sky_environment_feature_ =
         std::make_unique<SkyEnvironmentFeature>(device_, shaders, desc.atmosphere);
     fog_feature_ = std::make_unique<FogFeature>(device_, shaders, desc.atmosphere);
+    cloud_feature_ = std::make_unique<CloudFeature>(device_, shaders, desc.atmosphere);
     terrain_feature_ = std::make_unique<TerrainFeature>(device_, shaders, desc.entity_id_output);
     // Only the scene's renderer, the one that culls lights, draws vegetation.
     vegetation_feature_ = std::make_unique<VegetationFeature>(device_, shaders, desc.light_culling,
@@ -93,6 +95,7 @@ void SceneRenderer::create_frame_resources() {
     record_offsets_.environment = place(sizeof(lighting::EnvironmentParams));
     record_offsets_.atmosphere = place(sizeof(lighting::AtmosphereParams));
     record_offsets_.fog = place(sizeof(lighting::FogParams));
+    record_offsets_.clouds = place(sizeof(lighting::CloudParams));
     record_offsets_.terrain = place(sizeof(TerrainParams));
     record_offsets_.vegetation = place(sizeof(VegetationParams));
     record_offsets_.lights = place(lighting::kMaxLights * sizeof(lighting::LightData));
@@ -117,6 +120,7 @@ void SceneRenderer::create_frame_resources() {
         create_black({.width = 1, .height = 1, .array_layers = rhi::kCubeFaceCount, .cube = true});
     black_volume_ = create_black({.width = 1, .height = 1, .depth = 2}); // the smallest 3D image
     frame_->black_volume = black_volume_;
+    frame_->black_image = black_image_;
 }
 
 void SceneRenderer::create_instance_buffers(std::uint32_t capacity) {
@@ -318,6 +322,12 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     if (input.upload_environment) {
         fog_record_ = fog_feature_->prepare(*frame_, input);
     }
+    frame_->stats.clouds_active = false;
+    frame_->stats.clouds_recorded = false;
+    cloud_record_ = {};
+    if (input.upload_environment) {
+        cloud_record_ = cloud_feature_->prepare(*frame_, input);
+    }
 
     materials_.assign(input.materials.begin(), input.materials.end());
     if (materials_.size() > gpu_layouts::kMaxMaterials) {
@@ -375,6 +385,7 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         sizeof(environment_record_.params));
     put(record_offsets_.atmosphere, &atmosphere_record_, sizeof(atmosphere_record_));
     put(record_offsets_.fog, &fog_record_, sizeof(fog_record_));
+    put(record_offsets_.clouds, &cloud_record_, sizeof(cloud_record_));
     put(record_offsets_.terrain, &terrain_record_, sizeof(terrain_record_));
     put(record_offsets_.vegetation, &frame_->vegetation, sizeof(frame_->vegetation));
     const std::size_t light_bytes = std::span(frame_->lights.lights).size_bytes();
@@ -401,6 +412,7 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     frame_->atmosphere_record =
         record(record_offsets_.atmosphere, sizeof(lighting::AtmosphereParams));
     frame_->fog_record = record(record_offsets_.fog, sizeof(lighting::FogParams));
+    frame_->cloud_record = record(record_offsets_.clouds, sizeof(lighting::CloudParams));
     frame_->vegetation_record = record(record_offsets_.vegetation, sizeof(VegetationParams));
     frame_block_ = {
         {"lights", frame_->light_records},
@@ -492,6 +504,10 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
         vegetation_feature_->draw(cmd, *frame_);
         grass_feature_->draw(cmd, *frame_);
     });
+    // Without the prepasses there is no sky to light them.
+    if (view.prepasses && !frame_->heatmap) {
+        cloud_feature_->add_passes(graph, textures, *frame_);
+    }
     post_feature_->add_passes(graph, textures, *frame_);
 }
 

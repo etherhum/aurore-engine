@@ -32,6 +32,10 @@ PostPushConstants pc;
 struct PassResources {
     Texture2D<float4> scene_color;
     DepthTexture2D scene_depth;
+    // Half the size, black in a frame without clouds: their light (rgb, pre-exposed) with their
+    // transmittance (a), and how far they are (r, kilometres times 1 - transmittance).
+    Texture2D<float4> cloud_color;
+    Texture2D<float4> cloud_distance;
 };
 
 ParameterBlock<PassResources> pass;
@@ -121,6 +125,27 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
     return color * transmittance + inscattering;
 }
 
+// The clouds (ADR-0055) over `color`, which is final but for the tone map: `limit` is how far the
+// surface behind them is, or how far the background is fogged. The fog and the haze in front of the
+// clouds cover them as they would a surface at the clouds' distance.
+float3 apply_clouds(float3 color, float2 uv, float3 direction, bool surface, float limit,
+                    float exposure) {
+    const float4 clouds = pass.cloud_color.SampleLevel(frame.linear_clamp, uv, 0.0);
+    const float hidden = 1.0 - clouds.a;
+    if (!(hidden > 1e-3)) {
+        return color;
+    }
+    const float distance =
+        pass.cloud_distance.SampleLevel(frame.linear_clamp, uv, 0.0).r / hidden * 1000.0;
+    if (surface && distance > limit) {
+        return color; // the surface is in front of them
+    }
+    float3 cloud = apply_fog(clouds.rgb / hidden, uv, direction, min(distance, limit), exposure);
+    cloud = apply_aerial_perspective(cloud, uv, pc.camera_position.xyz + direction * distance,
+                                     exposure);
+    return color * clouds.a + cloud * hidden;
+}
+
 [shader("fragment")] float4 main(FragmentInput input) : SV_Target {
     const float2 uv = input.position.xy / max(pc.screen_size, float2(1.0, 1.0));
     const int3 texel = int3(int2(input.position.xy), 0);
@@ -140,6 +165,9 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
         const float distance = length(offset);
         color = apply_fog(color, uv, offset / max(distance, 1e-6), distance, exposure);
         color = apply_aerial_perspective(color, uv, position, exposure);
+        if ((pc.fog_flags & kPostClouds) != 0u) {
+            color = apply_clouds(color, uv, offset / max(distance, 1e-6), true, distance, exposure);
+        }
     } else {
         // The background (no surface): fogged to the background fog distance along the pixel's ray
         // (far_plane carries SceneRenderer's background_fog_distance, ADR-0036 section 4).
@@ -147,6 +175,9 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
             mul(float4(uv * 2.0 - 1.0, 0.5, 1.0), pc.inverse_view_projection);
         const float3 direction = normalize(far_point.xyz / far_point.w - pc.camera_position.xyz);
         color = apply_fog(color, uv, direction, pc.far_plane, exposure);
+        if ((pc.fog_flags & kPostClouds) != 0u) {
+            color = apply_clouds(color, uv, direction, false, pc.far_plane, exposure);
+        }
     }
     return float4(aces_approx(color), 1.0);
 }

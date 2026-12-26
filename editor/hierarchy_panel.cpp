@@ -192,7 +192,7 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
         if (kit::item_clicked()) {
             selection.clear();
         }
-        kit::tooltip("The environment, the sky, the exposure, the fog and the wind");
+        kit::tooltip("The environment, the sky, the exposure, the fog, the clouds and the wind");
     }
     kit::separator();
 

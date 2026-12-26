@@ -1,4 +1,5 @@
 #include <aurore/lighting/atmosphere.hpp>
+#include <aurore/lighting/clouds.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/fog.hpp>
 #include <aurore/lighting/light_data.hpp>
@@ -755,6 +756,27 @@ TEST_CASE("layouts/fog.slang lays FogParams out like the C++ struct",
     }
 }
 
+TEST_CASE("the cloud march lays CloudParams out like the C++ struct",
+          "[shader_system][shader_ports][clouds]") {
+    using aurore::lighting::CloudParams;
+    REQUIRE_FALSE(compile_with("cloud_march.comp.slang", ShaderStage::Compute, "cloud_params", {})
+                      .bytes.empty());
+    const nlohmann::json reflection = reflection_json_in("cloud_params");
+    const std::pair<const char*, std::size_t> fields[] = {
+        {"base_height", offsetof(CloudParams, base_height)},
+        {"inverse_thickness", offsetof(CloudParams, inverse_thickness)},
+        {"kind", offsetof(CloudParams, kind)},
+        {"coverage", offsetof(CloudParams, coverage)},
+        {"drift", offsetof(CloudParams, drift)},
+        {"density", offsetof(CloudParams, density)},
+        {"flags", offsetof(CloudParams, flags)},
+    };
+    for (const auto& [name, offset] : fields) {
+        CAPTURE(name);
+        CHECK(field_offset(reflection, "clouds", name) == static_cast<long>(offset));
+    }
+}
+
 TEST_CASE("layouts/terrain.slang lays TerrainParams out like the C++ struct",
           "[shader_system][shader_ports][terrain]") {
     // 0037:T002a (ADR-0035 sections 2 and 6): the terrain layer record is a generated layout
@@ -1008,6 +1030,11 @@ TEST_CASE("the passes that produce a frame's resources name what they read in th
           {"destination", BindingKind::StorageTexture, TextureShape::Texture3D},
           sampler},
          16},
+        {"cloud_noise.comp.slang",
+         "cloud_noise_block",
+         {{"destination", BindingKind::StorageTexture, TextureShape::Texture3D}},
+         16},
+        {"cloud_map.comp.slang", "cloud_map_block", {flat}, 16},
         {"vegetation_cull.comp.slang",
          "vegetation_cull",
          {{"params", BindingKind::ReadOnlyBuffer}, {"vegetation", BindingKind::StorageBuffer}},
@@ -1029,11 +1056,12 @@ TEST_CASE("the passes that produce a frame's resources name what they read in th
     }
 }
 
-TEST_CASE("the full-screen passes and the fog injection read the frame block",
+TEST_CASE("the full-screen passes, the fog injection and the cloud march read the frame block",
           "[shader_system][shader_ports][atmosphere][fog]") {
     for (const auto& [file, stage, scratch] :
          {std::tuple{"post_process.frag.slang", ShaderStage::Fragment, "post_frame"},
           std::tuple{"fog_inject.comp.slang", ShaderStage::Compute, "fog_inject_frame"},
+          std::tuple{"cloud_march.comp.slang", ShaderStage::Compute, "cloud_march_frame"},
           std::tuple{"atmosphere_check.frag.slang", ShaderStage::Fragment, "check_frame"}}) {
         CAPTURE(file);
         const auto compiled = compile_with(file, stage, scratch, {});
@@ -1042,7 +1070,9 @@ TEST_CASE("the full-screen passes and the fog injection read the frame block",
         if (std::string_view(file) == "post_process.frag.slang") {
             check_block(compiled.reflection, "pass",
                         {{"scene_color", BindingKind::SampledTexture},
-                         {"scene_depth", BindingKind::SampledTexture}});
+                         {"scene_depth", BindingKind::SampledTexture},
+                         {"cloud_color", BindingKind::SampledTexture},
+                         {"cloud_distance", BindingKind::SampledTexture}});
         }
     }
 }

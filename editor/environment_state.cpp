@@ -2,6 +2,7 @@
 
 #include <aurore/core/logging.hpp>
 
+#include <array>
 #include <exception>
 #include <utility>
 
@@ -111,6 +112,24 @@ atmosphere_settings_for(const scene_io::Scene& scene) noexcept {
     return lighting::AtmosphereSettings{
         .aerosol_density = sky->aerosol_density,
         .ground_albedo = {sky->ground_albedo[0], sky->ground_albedo[1], sky->ground_albedo[2]}};
+}
+
+std::optional<lighting::CloudSettings> cloud_settings_for(const scene_io::Scene& scene) noexcept {
+    const std::optional<world::CloudSettings>& clouds = scene.clouds();
+    if (!clouds.has_value()) {
+        return std::nullopt;
+    }
+    const std::array<float, 3>& wind = scene.wind().velocity;
+    return lighting::CloudSettings{.low = {.coverage = clouds->low_coverage,
+                                           .kind = clouds->low_kind,
+                                           .base_height = clouds->low_base_height,
+                                           .thickness = clouds->low_thickness},
+                                   .high = {.coverage = clouds->high_coverage,
+                                            .kind = clouds->high_kind,
+                                            .base_height = clouds->high_base_height,
+                                            .thickness = clouds->high_thickness},
+                                   .density = clouds->density,
+                                   .wind = {wind[0], wind[1], wind[2]}};
 }
 
 std::optional<lighting::FogSettings> fog_settings_for(const scene_io::Scene& scene) noexcept {

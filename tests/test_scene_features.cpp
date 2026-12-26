@@ -57,6 +57,7 @@ struct Fixture {
         frame.lights.has_sun = true;
         frame.lights.lights[0].position_or_direction[1] = -1.0F;
         frame.shadows_enabled = true;
+        frame.black_image = device.create_sampled_image({.width = 1, .height = 1}, {});
     }
 
     const Frame& record(const std::function<void(rg::RenderGraph&)>& add) {
@@ -374,6 +375,8 @@ TEST_CASE("the post module resolves the scene's targets into the view's output",
     REQUIRE(binds.size() == 1);
     CHECK(binds[0].sampled("scene_color") == scene_targets.color_image);
     CHECK(binds[0].sampled("scene_depth") == scene_targets.depth_image);
+    CHECK(binds[0].sampled("cloud_color") == f.frame.black_image);
+    CHECK(binds[0].sampled("cloud_distance") == f.frame.black_image);
     for (const rhi::ImageHandle image : {scene_targets.color_image, scene_targets.depth_image}) {
         CHECK(frame.state_changes(image).back().second == State::ShaderReadOnly);
     }

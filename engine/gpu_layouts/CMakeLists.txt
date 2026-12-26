@@ -3,6 +3,7 @@
 # definition; the modules that own a record alias it. Data only: this target links nothing.
 set(_layout_modules
     atmosphere
+    clouds
     demo
     environment
     fog
