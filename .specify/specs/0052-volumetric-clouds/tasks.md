@@ -23,7 +23,7 @@ Status: APPROVED
   Evidence: 2026-12-26, M2 Pro, macos-debug at 7f59bc08: `aurore_gpu_tests "[gpu]"` 38/38 (with the new case: compute write, upload and reads across the border) and `aurore_tests "[gpu][rhi]"` 16/16 with Metal API and shader validation; CTest -L rhi 192/192. Vulkan: compiled by CI only, its GPU run is in T011. No golden run: nothing uses the sampler or the format yet.
   PR: https://github.com/etherhum/aurore-engine/pull/71
 
-- [ ] T002 — Save clouds and weather in the scene.
+- [~] T002 — Save clouds and weather in the scene.
   Weight: heavy
   Host: any
   Depends on: T001
