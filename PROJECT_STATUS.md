@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M36
 - Feature: 0052-volumetric-clouds
-- Task: 0052:T008
+- Task: 0052:T009
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0052-t008-thin-clouds
-- Integration base: 8af6a644eb1c645dbb2a0ea889bb1945a1556f86
+- Phase: implementation
+- Branch: feature/0052-t009-weather
+- Integration base: 22c355738fa94c9aa02b9170691737b60ec17b14
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t008-thin-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0052:T009 (Change the weather) [Host: mac] on branch `feature/0052-t009-weather`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t008-thin-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0052:T009 (Change the weather) [Host: mac] on branch `feature/0052-t009-weather`.

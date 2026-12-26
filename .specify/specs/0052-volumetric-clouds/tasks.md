@@ -119,7 +119,7 @@ Status: APPROVED
   Cost: at coverage 0 no pass, no lookup and no image (test); at 0.6 the march at High takes 1.53 to 1.79 ms, 1.48 to 1.78 without, means of 60 frames in the editor. Alone in the sky they skip the shadow map. No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/78
 
-- [ ] T009 — Change the weather.
+- [~] T009 — Change the weather.
   Weight: heavy
   Host: mac
   Depends on: T008
