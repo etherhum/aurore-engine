@@ -2,7 +2,7 @@
 
 Milestone: M50
 Feature-ID: F5001
-Status: APPROVED
+Status: COMPLETE
 
 ## Shared task contract
 
@@ -81,7 +81,7 @@ Status: APPROVED
   FLIP against the Mac set: `foliage` 0.095 misses the limit of 0.075; `grass` 0.051, `grass_low` 0.063. Cause, proven in research.md: meshoptimizer was fused on the Mac. Fixed by an overlay port, algorithm number 2 and a test of three plants, which fails with a fused library. The human chose "Fix now, Mac task next (Recommended)": T005a renews the Mac set. The first CI run failed on both Macs: the test compared vertex numbers, which follow the host's tangents; it now compares places. Not run here: the Mac's images.
   PR: https://github.com/etherhum/aurore-engine/pull/68
 
-- [~] T005a — Renew the Mac references of the plants.
+- [x] T005a — Renew the Mac references of the plants.
   Weight: light
   Host: mac
   Depends on: T005
@@ -90,8 +90,11 @@ Status: APPROVED
   Read: research.md "On Windows (T005)", KI-0029, .agents/procedures/live-editor-check.md.
   Acceptance: The six other scenes change no pixel. The human approves the three new images. `golden compare` exits 0 on the Mac, so every scene is under the FLIP limit against the Windows set. The limits of KI-0029 do not grow.
   Validation: MG, P.
+  Evidence: 2026-12-26, M2 Pro, code of 116bd5ad: three new Mac references, made with the plants that both hosts share. The six other scenes change no pixel. `golden compare` exits 0 in Release and in Debug with Metal's API validation, without an error in the logs; FLIP against Windows: `foliage` 0.039, `grass` 0.042, `grass_low` 0.049 (limit 0.075). CTest 1593/1593 on macos-debug (one case failed until `git lfs pull` had fetched the Windows images, then passed).
+  The runs still take two images, inside the limits of KI-0029, which do not grow. Frame times did not move (medians of three runs at 2462x1184: 3.31, 5.87 and 7.13 ms). The human was shown the old, the new and the Windows images side by side and accepted (2026-12-26, "J'accepte, livre la PR").
+  PR: https://github.com/etherhum/aurore-engine/pull/69
 
-- [~] T006 — Converge M50.
+- [x] T006 — Converge M50.
   Weight: light
   Host: mac
   Depends on: T005a
@@ -100,3 +103,6 @@ Status: APPROVED
   Read: spec.md, plan.md, ADR-0053, docs/architecture/overview.md.
   Acceptance: Every requirement has evidence, and the human demo of plan.md runs from its commands.
   Validation: MG on the final code, the full CI matrix, P.
+  Evidence: 2026-12-26: R1 to R7 have evidence in T001 to T005a; the review and the accepted limits are in plan.md, "Convergence (T006)". No code changed. README, notices, KI-0029 and the frame times were corrected. `golden compare` nine of nine on the final code. The full matrix runs on the final head and is linked in the PR.
+  Demo, from its commands in Release, driven by the CLI: the tree at 7, 22 and 45 m and back, about 120 frames per second, plants moving in the wind at each distance, clean exit, no error in the log. The human accepted the images and the demo ("J'accepte, livre la PR"). Not recorded: a click on a distant plant; the test on the GPU checks the entity that picking reads.
+  PR: https://github.com/etherhum/aurore-engine/pull/69
