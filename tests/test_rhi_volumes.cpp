@@ -92,14 +92,22 @@ TEST_CASE("kMaxVolumeExtent admits a view-sized froxel volume of any render targ
 TEST_CASE("3D image data counts every depth slice", "[rhi][volume]") {
     SampledImageDesc desc = volume_desc(4, 8);
     desc.height = 2;
-    CHECK(sampled_image_data_bytes(desc) == std::size_t{4} * 2 * 8 * kSampledImageTexelBytes);
+    CHECK(sampled_image_data_bytes(desc) == std::size_t{4} * 2 * 8 * 8);
     CHECK(image_error(desc, sampled_image_data_bytes(desc)).empty());
-    CHECK(!image_error(desc, std::size_t{4} * 2 * kSampledImageTexelBytes).empty());
+    CHECK(!image_error(desc, std::size_t{4} * 2 * 8).empty());
+    // With 8 bits per channel, half of it.
+    desc.format = Format::R8G8B8A8_UNORM;
+    CHECK(sampled_image_data_bytes(desc) == std::size_t{4} * 2 * 8 * 4);
+    CHECK(image_error(desc, std::size_t{4} * 2 * 8 * 4).empty());
+    CHECK(!image_error(desc, std::size_t{4} * 2 * 8 * 8).empty());
+    aurore::test::CountingDevice device;
+    CHECK(device.create_sampled_image(desc, std::vector<std::byte>(256)).valid());
+    CHECK_FALSE(device.create_sampled_image(desc, std::vector<std::byte>(512)).valid());
     // A 2D image is unchanged by the depth factor.
     SampledImageDesc flat{};
     flat.width = 4;
     flat.height = 2;
-    CHECK(sampled_image_data_bytes(flat) == std::size_t{4} * 2 * kSampledImageTexelBytes);
+    CHECK(sampled_image_data_bytes(flat) == std::size_t{4} * 2 * 8);
 }
 
 TEST_CASE("CPU uploads check the whole byte range before writing", "[rhi][buffer]") {

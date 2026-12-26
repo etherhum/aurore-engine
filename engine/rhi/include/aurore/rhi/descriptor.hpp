@@ -73,8 +73,17 @@ inline constexpr std::uint32_t kMaxSampledImageLayers = 64;
 // Faces of a cube image (SampledImageDesc::cube needs exactly this many array layers).
 inline constexpr std::uint32_t kCubeFaceCount = 6;
 
-// Bytes per texel of the only sampled-image format today, R16G16B16A16_SFLOAT.
-inline constexpr std::size_t kSampledImageTexelBytes = 8;
+// Bytes per texel of a sampled-image format, 0 for a format create_sampled_image refuses.
+[[nodiscard]] constexpr std::size_t sampled_image_texel_bytes(Format format) noexcept {
+    switch (format) {
+    case Format::R16G16B16A16_SFLOAT:
+        return 8;
+    case Format::R8G8B8A8_UNORM:
+        return 4;
+    default:
+        return 0;
+    }
+}
 
 // Largest width, height and depth of a 3D sampled image (SampledImageDesc::depth > 1, ADR-0033
 // section 2 amendment): a view-sized froxel volume of 8-pixel tiles covers any render target
@@ -87,6 +96,7 @@ inline constexpr std::uint32_t kMaxVolumeExtent = 2048;
 // Storage usage, for writing by a compute pass, CommandList::bind_group), outside the bindless
 // texture table (ADR-0023 section 4): an environment cube, its BRDF lookup, or any HDR
 // 2D image. It takes no bindless slot and is released with Device::destroy_image.
+//  - `format` is R16G16B16A16_SFLOAT, or R8G8B8A8_UNORM for values in [0, 1] such as noise.
 //  - `mip_levels` counts the levels the image holds (a chain is never generated: the caller
 //    supplies every level in `data`, or writes them later).
 //  - `array_layers` is 1 for a 2D image, 6 for a cube; `cube` selects a cube view (exactly 6
@@ -135,7 +145,7 @@ sampled_image_data_bytes(const SampledImageDesc& desc) noexcept {
         total += static_cast<std::size_t>(sampled_image_mip_extent(desc.width, level)) *
                  sampled_image_mip_extent(desc.height, level) *
                  sampled_image_mip_extent(desc.depth, level) * desc.array_layers *
-                 kSampledImageTexelBytes;
+                 sampled_image_texel_bytes(desc.format);
     }
     return total;
 }
@@ -144,8 +154,8 @@ sampled_image_data_bytes(const SampledImageDesc& desc) noexcept {
 // acceptable to Device::create_sampled_image, otherwise a static description of the first problem.
 [[nodiscard]] constexpr const char* sampled_image_desc_error(const SampledImageDesc& desc,
                                                              std::size_t data_bytes) noexcept {
-    if (desc.format != Format::R16G16B16A16_SFLOAT) {
-        return "format must be R16G16B16A16_SFLOAT";
+    if (sampled_image_texel_bytes(desc.format) == 0) {
+        return "format must be R16G16B16A16_SFLOAT or R8G8B8A8_UNORM";
     }
     if (desc.width == 0 || desc.height == 0) {
         return "extent must not be zero";

@@ -180,7 +180,8 @@ struct ShaderBindings {
 
 // Samplers the device owns.
 enum class StaticSampler {
-    LinearClamp, // trilinear, clamp to edge, no anisotropy
+    LinearClamp,  // trilinear, clamp to edge, no anisotropy
+    LinearRepeat, // the same, but repeats: a lookup across the border filters with the other side
     // A SamplerComparisonState for a shadow map: passes where the reference is less than the
     // filtered depth, and everywhere outside the image (a border at the greatest depth).
     ShadowCompare,

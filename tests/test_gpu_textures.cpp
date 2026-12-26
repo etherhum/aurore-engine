@@ -321,6 +321,101 @@ ParameterBlock<PassResources> pass;
     log.check_clean();
 }
 
+TEST_CASE("an 8-bit 3D image is written, uploaded and repeated across its border",
+          "[.][gpu][rhi]") {
+    const test::GpuLog log;
+    {
+        test::GpuBench bench;
+        rhi::Device& device = bench.device();
+        const rhi::SampledImageDesc desc{.width = 6,
+                                         .height = 5,
+                                         .format = rhi::Format::R8G8B8A8_UNORM,
+                                         .usage = kStorage,
+                                         .depth = 4};
+        std::vector<std::uint32_t> written;
+        std::vector<std::uint32_t> sampled;
+        // Halfway to the next texel. After the last one comes the first.
+        const auto middle = [](std::uint32_t i, std::uint32_t size) {
+            return i + 1 < size ? 10 * i + 5 : 5 * i;
+        };
+        for (std::uint32_t z = 0; z < desc.depth; ++z) {
+            for (std::uint32_t y = 0; y < desc.height; ++y) {
+                for (std::uint32_t x = 0; x < desc.width; ++x) {
+                    written.push_back(10 * x + (10 * y << 8U) + (10 * z << 16U) + (255U << 24U));
+                    sampled.push_back(middle(x, desc.width) + (middle(y, desc.height) << 8U) +
+                                      (middle(z, desc.depth) << 16U) + (255U << 24U));
+                }
+            }
+        }
+        const rhi::ImageHandle image = device.create_sampled_image(desc, {});
+        const rhi::ImageHandle uploaded =
+            device.create_sampled_image(desc, std::as_bytes(std::span(written)));
+        REQUIRE(image.valid());
+        REQUIRE(uploaded.valid());
+        const rhi::PipelineHandle write = bench.compute_pipeline(R"(
+struct PassResources { [format("rgba8")] RWTexture3D<float4> image; };
+ParameterBlock<PassResources> pass;
+[shader("compute")][numthreads(6, 5, 4)] void main(uint3 id : SV_DispatchThreadID) {
+    pass.image[id] = float4(float3(id) * 10.0 / 255.0, 1.0);
+}
+)");
+        // The texels, then the points between them, some turns of the image away.
+        const rhi::PipelineHandle read = bench.compute_pipeline(R"(
+struct PassResources {
+    Texture3D<float4> image;
+    SamplerState linear_repeat;
+    RWStructuredBuffer<uint> texels;
+};
+ParameterBlock<PassResources> pass;
+uint packed(float4 texel) {
+    const uint4 bytes = uint4(round(texel * 255.0));
+    return bytes.x + (bytes.y << 8) + (bytes.z << 16) + (bytes.w << 24);
+}
+[shader("compute")][numthreads(6, 5, 4)] void main(uint3 id : SV_DispatchThreadID) {
+    const uint index = (id.z * 5 + id.y) * 6 + id.x;
+    const float3 uvw = float3(id + 1) / float3(6.0, 5.0, 4.0) + float3(1.0, -2.0, 3.0);
+    pass.texels[index] = packed(pass.image.Load(int4(id, 0)));
+    pass.texels[120 + index] = packed(pass.image.SampleLevel(pass.linear_repeat, uvw, 0.0));
+}
+)");
+        std::vector<std::uint32_t> expected = written;
+        expected.insert(expected.end(), sampled.begin(), sampled.end());
+        for (const rhi::ImageHandle source : {image, uploaded}) {
+            CAPTURE(source == uploaded);
+            const rhi::BufferHandle texels = bench.buffer(expected.size() * 4);
+            REQUIRE(device.run_compute_job([&](rhi::CommandList& cmd) {
+                if (source == image) {
+                    cmd.transition_image(image, ResourceState::Undefined,
+                                         ResourceState::ComputeWrite);
+                    cmd.bind_pipeline(write);
+                    cmd.bind_group(write, "pass",
+                                   {{"image", rhi::StorageTextureView{.image = image}}});
+                    cmd.dispatch(1, 1, 1);
+                    cmd.transition_image(image, ResourceState::ComputeWrite,
+                                         ResourceState::ComputeShaderReadOnly);
+                }
+                cmd.bind_pipeline(read);
+                cmd.bind_group(read, "pass",
+                               {{"image", rhi::SampledTextureView{.image = source}},
+                                {"linear_repeat", rhi::StaticSampler::LinearRepeat},
+                                {"texels", rhi::BufferRange{.buffer = texels}}});
+                cmd.dispatch(1, 1, 1);
+                if (source == image) {
+                    cmd.transition_image(image, ResourceState::ComputeShaderReadOnly,
+                                         ResourceState::ShaderReadOnly);
+                }
+            }));
+            CHECK(bench.difference(texels, expected) == "none");
+            device.destroy_buffer(texels);
+        }
+        device.destroy_image(image);
+        device.destroy_image(uploaded);
+        device.destroy_pipeline(write);
+        device.destroy_pipeline(read);
+    }
+    log.check_clean();
+}
+
 TEST_CASE("one draw reads many slots of the bindless table", "[.][gpu][rhi]") {
     const test::GpuLog log;
     {

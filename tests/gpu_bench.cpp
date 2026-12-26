@@ -416,7 +416,8 @@ rhi::BufferHandle GpuBench::texels(rhi::Texture texture, std::uint32_t width, st
 }
 
 rhi::BufferHandle GpuBench::texels(rhi::ImageHandle image, const rhi::SampledImageDesc& desc) {
-    const std::size_t count = rhi::sampled_image_data_bytes(desc) / rhi::kSampledImageTexelBytes;
+    const std::size_t count =
+        rhi::sampled_image_data_bytes(desc) / rhi::sampled_image_texel_bytes(desc.format);
     const rhi::BufferHandle result = buffer(count * 4 * sizeof(float));
     const rhi::PipelineHandle pipeline =
         cached(desc.depth > 1 ? kVolumeTexelShader : kLayerTexelShader, 16);

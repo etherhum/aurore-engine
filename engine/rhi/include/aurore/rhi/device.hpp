@@ -208,7 +208,7 @@ public:
     [[nodiscard]] virtual std::uint32_t free_texture_slots() const noexcept = 0;
 
     // Creates a GPU image for sampling outside the bindless texture table (ADR-0023 section 4):
-    // a 2D image, a 2D array or a cube (see SampledImageDesc), R16G16B16A16_SFLOAT with
+    // a 2D image, a 2D array, a cube or a 3D image (see SampledImageDesc) with
     // `desc.mip_levels` levels. It takes no bindless slot. A non-empty `data`
     // must be exactly sampled_image_data_bytes(desc) (every level, mip-major then layer-major);
     // it is copied before the call returns (render thread only) and every later frame, compute job

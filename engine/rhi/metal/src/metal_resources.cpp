@@ -252,7 +252,7 @@ ImageHandle MetalResources::create_sampled_image(const SampledImageDesc& desc,
             const MTL::Size size(sampled_image_mip_extent(desc.width, level),
                                  sampled_image_mip_extent(desc.height, level),
                                  sampled_image_mip_extent(desc.depth, level));
-            const std::size_t row_bytes = size.width * kSampledImageTexelBytes;
+            const std::size_t row_bytes = size.width * sampled_image_texel_bytes(desc.format);
             const std::size_t slice_bytes = row_bytes * size.height;
             for (std::uint32_t layer = 0; layer < desc.array_layers; ++layer) {
                 staged.copy.copyFromBuffer(&staged.buffer, offset, row_bytes, slice_bytes, size,

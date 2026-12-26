@@ -256,21 +256,22 @@ TEST_CASE("Metal sampled images hold every level, layer and slice", "[.][gpu][rh
     Bench bench;
     rhi::MetalDevice& device = bench.device();
     std::mt19937 random(11); // NOLINT(bugprone-random-generator-seed): reproducible
-    const std::array<rhi::SampledImageDesc, 5> descs{
+    const std::array<rhi::SampledImageDesc, 6> descs{
         {{.width = 16, .height = 16, .mip_levels = 5, .array_layers = 6, .cube = true},
          {.width = 17, .height = 9, .depth = 5},
          {.width = 33, .height = 20, .mip_levels = 6, .array_layers = 3},
          {.width = 5, .height = 7, .mip_levels = 3},
-         {.width = 1200, .height = 1100}}}; // above a staging block
+         {.width = 1200, .height = 1100}, // above a staging block
+         {.width = 17, .height = 9, .format = rhi::Format::R8G8B8A8_UNORM, .depth = 5}}};
     constexpr std::array kTypes{MTL::TextureTypeCube, MTL::TextureType3D, MTL::TextureType2DArray,
-                                MTL::TextureType2D, MTL::TextureType2D};
+                                MTL::TextureType2D,   MTL::TextureType2D, MTL::TextureType3D};
     for (std::size_t i = 0; i < descs.size(); ++i) {
         CAPTURE(i);
         const Bytes data = random_bytes(random, rhi::sampled_image_data_bytes(descs.at(i)));
         const rhi::ImageHandle image = device.create_sampled_image(descs.at(i), data);
         REQUIRE(image.valid());
         CHECK(device.resources().find(image)->texture->textureType() == kTypes.at(i));
-        CHECK((bench.read(image, rhi::kSampledImageTexelBytes) == data));
+        CHECK((bench.read(image, rhi::sampled_image_texel_bytes(descs.at(i).format)) == data));
         device.destroy_image(image);
     }
     // Without data, for a compute pass to write.

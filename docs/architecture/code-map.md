@@ -44,7 +44,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1755 | 21k |
-| `rhi` | core, platform_common | 77 | 12130 | 147k |
+| `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7252 | 98k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 195 | 28087 | 337k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 227 | 70230 | 890k |
+| `tests/` | 227 | 70341 | 892k |
 | `shaders/` | 67 | 4872 | 64k |
 
 ### Most-included project headers
@@ -91,7 +91,7 @@ Read these in ranges.
 | `editor/editor_app.cpp` | 2102 |
 | `editor/edit_history.cpp` | 1314 |
 | `engine/residency/src/residency_manager.cpp` | 1197 |
-| `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |
+| `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 961 |
 | `engine/render_graph/src/render_graph.cpp` | 877 |
 | `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
