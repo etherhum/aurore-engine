@@ -212,7 +212,7 @@ int main() {
             input.fog = fog;
             input.shadows_enabled = fog == nullptr;
             input.reset_fog_history = true;
-            input.time_seconds = kFogCheckTime;
+            input.time_seconds = fog != nullptr ? kFogCheckTime : 0.0; // it drifts from its start
             renderer.begin_frame(input);
             if (fog != nullptr) {
                 fog_jitters.push_back(renderer.frame_stats().fog_jitter);
