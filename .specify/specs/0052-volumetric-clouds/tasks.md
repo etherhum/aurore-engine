@@ -133,7 +133,7 @@ Status: APPROVED
   Live editor: the section, `weather.choose`, undo, Play and Stop; `weather.next` is refused while a sequence plays. The cloud map, made again each frame of a change, takes 0.085 ms. The states' final look is T010's. No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/79
 
-- [ ] T010 — Set the look, with a cloud scene.
+- [~] T010 — Set the look, with a cloud scene.
   Weight: heavy
   Host: mac
   Depends on: T009
@@ -150,7 +150,7 @@ Status: APPROVED
   Host: windows
   Depends on: T010
   Requirements: spec.md R9, R10
-  Scope: The GPU suite with T001's case, the Windows references of the new cases, the FLIP comparison with the Mac, frame times on the RX 7900 XTX, fixes.
+  Scope: The GPU suite with T001's case, the Windows references of the new cases (then remove their `windows_pending` from suite.json), the FLIP comparison with the Mac, frame times on the RX 7900 XTX, fixes.
   Read: ADR-0052, tests/golden/suite.json.
   Acceptance: The nine present cases change no pixel. The new ones stay under the FLIP limit and the human accepts them. Vulkan validation is clean.
   Validation: G, P.

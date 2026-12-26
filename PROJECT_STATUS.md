@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M36
 - Feature: 0052-volumetric-clouds
-- Task: 0052:T009
+- Task: 0052:T010
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0052-t009-weather
-- Integration base: ff6903b64c1788323c579949a752cad8584331ec
+- Phase: implementation
+- Branch: feature/0052-t010-look
+- Integration base: bb5645c25db463b80d7214a8ed39a3e4c2966962
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t009-weather`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0052:T010 (Set the look, with a cloud scene) [Host: mac] on branch `feature/0052-t010-look`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t009-weather`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0052:T010 (Set the look, with a cloud scene) [Host: mac] on branch `feature/0052-t010-look`.
