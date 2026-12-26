@@ -90,7 +90,7 @@ Status: APPROVED
   GPU ms of the map with its blur, macos-release, display sync off by a temporary patch, medians of 600 frames, clock not fixed: Low 0.23, Medium 0.39, High 0.58 to 0.64, Ultra 1.04. No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/76
 
-- [ ] T007 — Light the scene with the cloudy sky.
+- [~] T007 — Light the scene with the cloudy sky.
   Weight: heavy
   Host: mac
   Depends on: T006
