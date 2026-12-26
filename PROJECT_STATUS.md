@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0052-volumetric-clouds
 - Task: 0052:T005
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0052-t005-inside-clouds
-- Integration base: 9273e289898544394d4fa86951819a61821f049f
+- Integration base: 276d3048a99c1adc3e93f005bb27d4bd6d2a6db2
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0052:T005 (Fill the inside of the clouds) [Host: mac] on branch `feature/0052-t005-inside-clouds`.
+- Resume: Run `/next`: deliver 0052:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t005-inside-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0052:T005 (Fill the inside of the clouds) [Host: mac] on branch `feature/0052-t005-inside-clouds`.
+**Only allowed action:** `/next` — deliver 0052:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t005-inside-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
