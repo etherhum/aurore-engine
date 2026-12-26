@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0052-volumetric-clouds
 - Task: 0052:T003
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0052-t003-draw-clouds
 - Integration base: c4a024bf16ab988829f00ad7656d3ed299848e83
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0052:T003 (Draw the clouds) [Host: mac] on branch `feature/0052-t003-draw-clouds`.
+- Resume: Run `/next`: deliver 0052:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t003-draw-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0052:T003 (Draw the clouds) [Host: mac] on branch `feature/0052-t003-draw-clouds`.
+**Only allowed action:** `/next` — deliver 0052:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t003-draw-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
