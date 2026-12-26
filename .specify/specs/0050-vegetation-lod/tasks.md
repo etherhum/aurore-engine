@@ -67,7 +67,7 @@ Status: APPROVED
   `golden compare` passes for all nine scenes against the Mac set, but still ends in failure: `foliage` (0.145) and `grass_low` (0.096) exceed the FLIP limit of 0.075 against the Windows images, which predate the versions. T005 renews those and must check this again. Not run: Windows.
   PR: https://github.com/etherhum/aurore-engine/pull/67
 
-- [ ] T005 — Prove it on Windows and renew the references.
+- [~] T005 — Prove it on Windows and renew the references.
   Weight: light
   Host: windows
   Depends on: T004

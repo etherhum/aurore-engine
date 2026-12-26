@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M50
 - Feature: 0050-vegetation-lod
-- Task: 0050:T004
-- Execution host: mac
-- Phase: publication
-- Branch: feature/0050-t004-plant-limits
-- Integration base: dae7ee768710aeba06d419fc8e701d2f68ff89af
+- Task: 0050:T005
+- Execution host: windows
+- Phase: implementation
+- Branch: feature/0050-t005-windows-plants
+- Integration base: 9ba487c6268d6899fb3efdc689fee51cfc03dd12
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0050:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t004-plant-limits`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0050:T005 (Prove it on Windows and renew the references) [Host: windows] on branch `feature/0050-t005-windows-plants`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0050:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t004-plant-limits`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0050:T005 (Prove it on Windows and renew the references) [Host: windows] on branch `feature/0050-t005-windows-plants`.
