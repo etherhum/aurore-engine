@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 195 | 28087 | 337k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 227 | 70220 | 890k |
+| `tests/` | 227 | 70230 | 890k |
 | `shaders/` | 67 | 4872 | 64k |
 
 ### Most-included project headers
