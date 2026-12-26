@@ -66,3 +66,21 @@ From [mac-frame-times.md](../../../docs/performance/mac-frame-times.md), High, 2
 - **Weather that changes breaks two present rules:**
   - `fog_history_usable` drops the fog's history when a setting differs, so in a transition it would be dropped every frame;
   - `fog_noise_offset` is the wind times the whole time, so a change of wind would make the fog jump. The drift must add up frame by frame.
+
+## On Windows (T011)
+
+2026-12-27, RX 7900 XTX, Windows 11, `msvc-release`, 1920x1080. Median GPU time of a frame in ms over 351 frames, two runs, which differ by 0.01 ms at most. A temporary patch logged the times and presented without waiting for the display.
+The clouds' own passes are the means of the march, history, shadow map with its blur and sky cube. The GPU clock was not fixed.
+
+| View, at High | Frame | Clouds' own passes |
+| --- | --- | --- |
+| terrain, no weather | 0.67 | 0 |
+| cloud scene: Clear, Few clouds | 0.59, 0.73 | 0.10, 0.25 |
+| cloud scene: Scattered, Overcast, Stormy | 1.03, 0.97, 1.05 | 0.34, 0.26, 0.35 |
+| cloud scene, beside a cloud | 0.88 | 0.40 |
+| forest, no weather | 1.22 | 0 |
+| forest: Few clouds, Scattered, Stormy | 1.43, 1.74, 1.73 | 0.23, 0.32, 0.31 |
+
+Scattered takes 0.50, 0.69, 1.03 and 1.62 ms from Low to Ultra. The Mac's times are in [mac-frame-times.md](../../../docs/performance/mac-frame-times.md#under-clouds); the views may differ slightly, so compare the size, not the digits.
+
+Worst FLIP tile of the Windows images against the Mac set (limit 0.075): `clouds_noon` 0.061, `clouds_sunset` 0.030, `clouds_inside` 0.028.

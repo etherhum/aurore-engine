@@ -118,7 +118,7 @@ MTL_SHADER_VALIDATION=1 scripts/dev.sh editor
 
 ### Scenarios and golden images
 
-Both work as [on Windows](../../tools/aurore_cli/README.md), from the root of the repository, and need a GPU with Metal 4 and a user session. All nine cases take about a minute and a half:
+Both work as [on Windows](../../tools/aurore_cli/README.md), from the root of the repository, and need a GPU with Metal 4 and a user session. A case takes about ten seconds:
 
 ```bash
 build/macos-debug/tools/aurore_cli/aurore golden compare

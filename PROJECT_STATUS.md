@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M36
 - Feature: 0052-volumetric-clouds
-- Task: 0052:T010
-- Execution host: mac
-- Phase: publication
-- Branch: feature/0052-t010-look
-- Integration base: c8b32a7901858a70c7b1e0567387f02e10649eb5
+- Task: 0052:T011
+- Execution host: windows
+- Phase: implementation
+- Branch: feature/0052-t011-windows-clouds
+- Integration base: 8ffe678bcd789581262d624a9775ecf88f669791
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T010's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t010-look`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0052:T011 (Prove the clouds on Windows) [Host: windows] on branch `feature/0052-t011-windows-clouds`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T010's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t010-look`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0052:T011 (Prove the clouds on Windows) [Host: windows] on branch `feature/0052-t011-windows-clouds`.
