@@ -165,7 +165,8 @@ Fixture make_fixture() {
     scene.set_wind(aurore::world::WindSettings{.velocity = {0.5F, 0.0F, -2.0F}, .gustiness = 0.7F});
     // And the clouds and the weather (ADR-0055, 0052:T002).
     scene.set_clouds(aurore::world::CloudSettings{.low_coverage = 0.8F});
-    scene.set_weather(aurore::world::Weather{.states = {{.name = "Clear", .conditions = {}}}});
+    scene.set_weather(
+        aurore::world::Weather{.states = {{.name = "Clear", .conditions = {}}}, .sequence = {}});
     return f;
 }
 
