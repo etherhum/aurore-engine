@@ -2,6 +2,7 @@
 
 #include <aurore/core/logging.hpp>
 
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <utility>
@@ -114,12 +115,31 @@ atmosphere_settings_for(const scene_io::Scene& scene) noexcept {
         .ground_albedo = {sky->ground_albedo[0], sky->ground_albedo[1], sky->ground_albedo[2]}};
 }
 
-std::optional<lighting::CloudSettings> cloud_settings_for(const scene_io::Scene& scene) noexcept {
-    const std::optional<world::CloudSettings>& clouds = scene.clouds();
+SceneAir scene_air(const scene_io::Scene& scene, std::optional<double> play_seconds) {
+    if (!scene.weather().has_value()) {
+        return {.clouds = scene.clouds(), .fog = scene.fog(), .wind = scene.wind()};
+    }
+    const world::Weather& weather = *scene.weather();
+    const world::WeatherConditions now = play_seconds.has_value()
+                                             ? world::weather_at(weather, *play_seconds)
+                                             : weather.states[weather.current].conditions;
+    SceneAir air{.clouds = {}, .fog = {}, .wind = now.wind};
+    if (std::max({now.clouds.low_coverage, now.clouds.high_coverage, now.clouds.thin_coverage}) >
+        0.0F) {
+        air.clouds = now.clouds;
+    }
+    if (now.fog.density > 0.0F) {
+        air.fog = now.fog;
+    }
+    return air;
+}
+
+std::optional<lighting::CloudSettings> cloud_settings_for(const SceneAir& air) noexcept {
+    const std::optional<world::CloudSettings>& clouds = air.clouds;
     if (!clouds.has_value()) {
         return std::nullopt;
     }
-    const std::array<float, 3>& wind = scene.wind().velocity;
+    const std::array<float, 3>& wind = air.wind.velocity;
     return lighting::CloudSettings{.low = {.coverage = clouds->low_coverage,
                                            .kind = clouds->low_kind,
                                            .base_height = clouds->low_base_height,
@@ -133,8 +153,8 @@ std::optional<lighting::CloudSettings> cloud_settings_for(const scene_io::Scene&
                                    .wind = {wind[0], wind[1], wind[2]}};
 }
 
-std::optional<lighting::FogSettings> fog_settings_for(const scene_io::Scene& scene) noexcept {
-    const std::optional<world::FogSettings>& fog = scene.fog();
+std::optional<lighting::FogSettings> fog_settings_for(const SceneAir& air) noexcept {
+    const std::optional<world::FogSettings>& fog = air.fog;
     if (!fog.has_value()) {
         return std::nullopt;
     }
@@ -146,7 +166,7 @@ std::optional<lighting::FogSettings> fog_settings_for(const scene_io::Scene& sce
         .anisotropy = fog->anisotropy,
         .noise_strength = fog->noise_strength,
         .noise_scale = fog->noise_scale,
-        .wind = {scene.wind().velocity[0], scene.wind().velocity[1], scene.wind().velocity[2]},
+        .wind = {air.wind.velocity[0], air.wind.velocity[1], air.wind.velocity[2]},
         .volumetric_distance = fog->volumetric_distance};
 }
 

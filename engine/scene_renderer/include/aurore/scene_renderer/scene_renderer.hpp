@@ -125,13 +125,13 @@ struct FrameInput {
     const lighting::CloudSettings* clouds = nullptr;
     // Drop the temporal history of the fog (ADR-0034 section 5, 0036:T002a) and of the clouds
     // (ADR-0055) this frame: the caller sets it when the scene changed under the camera (a scene
-    // load, Play start and Stop) and when the clouds were edited. The renderer resets on its own
-    // for an exposure or size change, a camera cut and a change of the fog's settings
+    // load, Play start and Stop) and when the fog, the clouds or the weather were edited, never
+    // for a weather that changes by itself. The renderer resets on its own for an exposure or size
+    // change and a camera cut
     // (lighting::fog_history_usable, lighting::cloud_history_usable).
     bool reset_fog_history = false;
-    // The clock of the fog's animated noise (seconds, any origin; 0036:T002a): its drift is
-    // wind * time_seconds (lighting::fog_noise_offset). Non-finite counts as 0. The clouds move by
-    // their wind times what it advances between two frames.
+    // The clock of the wind (seconds, any origin). The noise of the fog and the clouds move by
+    // their wind times what it advances between two frames. Non-finite counts as 0.
     double time_seconds = 0.0;
     // With a sky (0035:T002): draw it, with the sun disc, as the background of the view in place of
     // the environment's (ADR-0033 section 1). Only when the renderer was created with

@@ -21,6 +21,7 @@ namespace {
 
 constexpr std::uint32_t kNoiseGroupEdge = 4; // numthreads(4, 4, 4) of cloud_noise
 constexpr std::uint32_t kGroupEdge = 8;      // numthreads(8, 8, 1) of the others
+constexpr float kOtherStart = 0.1F; // a march that starts farther off, as a part of the way
 
 void put_vec3(float (&destination)[3], const glm::vec3& value) noexcept {
     destination[0] = value.x;
@@ -199,11 +200,12 @@ lighting::CloudParams CloudFeature::prepare(FrameView& frame, const FrameInput& 
                                 ? volume_distance
                                 : 0.0F;
     const float last_near_end = std::exchange(last_near_end_, frame.near_clouds_end);
-    // The last frame's march began elsewhere, which only shows with clouds there.
+    // The last frame's march began elsewhere, which only shows with clouds there. A change of
+    // weather moves the start a little each frame.
+    const float farthest_start = std::max(last_near_end, frame.near_clouds_end);
     const bool other_start =
-        last_near_end != frame.near_clouds_end &&
-        lighting::clouds_within(*settings, frame.camera.position.y,
-                                std::max(last_near_end, frame.near_clouds_end));
+        std::abs(last_near_end - frame.near_clouds_end) > kOtherStart * farthest_start &&
+        lighting::clouds_within(*settings, frame.camera.position.y, farthest_start);
     frame.stats.cloud_history_used =
         same_size && !other_start && history_[history_index_].written() &&
         lighting::cloud_history_usable(last, key_, input.reset_fog_history);

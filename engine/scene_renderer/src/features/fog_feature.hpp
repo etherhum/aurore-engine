@@ -91,7 +91,10 @@ private:
     std::uint64_t frame_index_ = 0;
     // This frame's.
     lighting::FogHistoryKey key_{};
-    glm::vec3 noise_offset_{0.0F};
+    glm::dvec3 noise_drift_{0.0};      // lattice units
+    std::optional<double> drift_time_; // the clock of the last frame, with fog or without
+    float history_distance_ = 0.0F;    // the end of the volume that is the history
+    float distance_ = 0.0F;            // this frame's
     bool injected_this_frame_ = false;
 };
 

@@ -86,15 +86,26 @@ private:
 [[nodiscard]] std::optional<lighting::AtmosphereSettings>
 atmosphere_settings_for(const scene_io::Scene& scene) noexcept;
 
-// The renderer's fog settings for the scene's volumetric height fog (ADR-0034 sections 3 and 7,
-// 0036:T002): the scene's `fog` entry member for member, or none when the scene has no fog. Pass a
-// pointer to the value as FrameInput::fog.
-[[nodiscard]] std::optional<lighting::FogSettings>
-fog_settings_for(const scene_io::Scene& scene) noexcept;
+// What the scene has of clouds, fog and wind at a moment: its own, or those of its weather, which
+// replace them (ADR-0055 Decision 7). A coverage of 0 is no clouds and a density of 0 no fog.
+struct SceneAir {
+    std::optional<world::CloudSettings> clouds;
+    std::optional<world::FogSettings> fog;
+    world::WindSettings wind;
+};
+// `play_seconds` is the time since Play started, which the weather's sequence follows; none
+// outside Play, where the weather is its current state.
+[[nodiscard]] SceneAir scene_air(const scene_io::Scene& scene,
+                                 std::optional<double> play_seconds = {});
 
-// The renderer's settings for the scene's clouds (ADR-0055), which its wind moves, or none. Pass a
+// The renderer's fog settings for the scene's volumetric height fog (ADR-0034 sections 3 and 7,
+// 0036:T002): the air's fog member for member, or none. Pass a
+// pointer to the value as FrameInput::fog.
+[[nodiscard]] std::optional<lighting::FogSettings> fog_settings_for(const SceneAir& air) noexcept;
+
+// The renderer's settings for the air's clouds (ADR-0055), which its wind moves, or none. Pass a
 // pointer to the value as FrameInput::clouds.
 [[nodiscard]] std::optional<lighting::CloudSettings>
-cloud_settings_for(const scene_io::Scene& scene) noexcept;
+cloud_settings_for(const SceneAir& air) noexcept;
 
 } // namespace aurore::editor

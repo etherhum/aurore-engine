@@ -20,6 +20,11 @@ void draw_fog_section(scene_io::Scene& scene, EditHistory& history);
 // "Clouds" (ADR-0055): the switch, the two layers and their density. They need the computed sky.
 void draw_clouds_section(scene_io::Scene& scene, EditHistory& history);
 
+// "Weather" (ADR-0055 Decision 7): the switch, the states with their clouds, fog and wind, the
+// current one, and the sequence that Play follows. The sections of the scene's own clouds, fog and
+// wind, which it replaces, then have no fields.
+void draw_weather_section(scene_io::Scene& scene, EditHistory& history);
+
 // "Wind" (ADR-0037 section 5): the plants, the grass, the fog and the clouds share it.
 void draw_wind_section(scene_io::Scene& scene, EditHistory& history);
 

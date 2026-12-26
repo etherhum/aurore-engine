@@ -119,7 +119,7 @@ Status: APPROVED
   Cost: at coverage 0 no pass, no lookup and no image (test); at 0.6 the march at High takes 1.53 to 1.79 ms, 1.48 to 1.78 without, means of 60 frames in the editor. Alone in the sky they skip the shadow map. No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/78
 
-- [ ] T009 — Change the weather.
+- [x] T009 — Change the weather.
   Weight: heavy
   Host: mac
   Depends on: T008
@@ -128,8 +128,10 @@ Status: APPROVED
   Read: engine/lighting/src/fog.cpp (fog_history_usable, fog_noise_offset), shaders/wind.slang, editor/play_session.hpp, editor/fog_authoring.hpp, editor/scene_clock.hpp.
   Acceptance: In Play the sky goes from clear to overcast and back; clouds, fog, plants, shadows and ambient light change without a jump or flicker. Stop restores the scene. The same clock gives the same frame. A scene without weather changes no pixel.
   Validation: M with -L world, -L editor and -L lighting, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at a3e6d2d3: CTest -L "world|lighting|editor|scene_renderer|gpu_layouts|shader_system" 1246/1246; clang-tidy and format pass. `golden compare` passes: foliage 2, grass 145 and grass_low 124 pixels, the others identical (KI-0029). At f1810241 `atmosphere_check` passes: the drifted fog matches its CPU reference.
+  Play from clear to overcast and back in 4 s changes, sky and vegetation scenes, a frame every 4 to 9: nothing jumps; the fastest change is the clouds covering the sun, over some 8 frames, seen frame by frame. Two runs give identical frames (4 compared). Stop gives the scene back. Logs clean, a run to stormy also with shader validation.
+  Live editor: the section, `weather.choose`, undo, Play and Stop; `weather.next` is refused while a sequence plays. The cloud map, made again each frame of a change, takes 0.085 ms. The states' final look is T010's. No Vulkan GPU run (T011).
+  PR: https://github.com/etherhum/aurore-engine/pull/79
 
 - [ ] T010 — Set the look, with a cloud scene.
   Weight: heavy

@@ -727,7 +727,8 @@ TEST_CASE("layouts/fog.slang lays FogParams out like the C++ struct",
              << "RWStructuredBuffer<float4> output;\n"
              << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
              << "    const FogParams p = fog[0];\n"
-             << "    output[0] = float4(p.albedo + p.wind, p.density + p.base_height + "
+             << "    output[0] = float4(p.albedo, p.last_volumetric_distance + p.density + "
+                "p.base_height + "
                 "p.height_falloff + p.anisotropy + p.volumetric_distance + p.noise_strength + "
                 "p.noise_scale + p.near_distance + float(p.slice_count) + float(p.flags));\n"
              << "}\n";
@@ -746,7 +747,7 @@ TEST_CASE("layouts/fog.slang lays FogParams out like the C++ struct",
         {"height_falloff", offsetof(FogParams, height_falloff)},
         {"anisotropy", offsetof(FogParams, anisotropy)},
         {"volumetric_distance", offsetof(FogParams, volumetric_distance)},
-        {"wind", offsetof(FogParams, wind)},
+        {"last_volumetric_distance", offsetof(FogParams, last_volumetric_distance)},
         {"noise_strength", offsetof(FogParams, noise_strength)},
         {"noise_scale", offsetof(FogParams, noise_scale)},
         {"near_distance", offsetof(FogParams, near_distance)},

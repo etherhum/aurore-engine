@@ -95,6 +95,7 @@
 #include "view_toolbar.hpp"
 #include "viewport_panel.hpp"
 #include "viewport_pick.hpp"
+#include "weather_authoring.hpp"
 
 using aurore::platform::Application;
 using aurore::platform::Key;
@@ -409,6 +410,10 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
             return current_menu_state().gizmo_active || terrain_tool_.stroke.has_value() ||
                    plant_tool_.stroke.has_value();
         },
+        [this] { return play_session_.playing(); });
+    register_weather_commands(
+        commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
+        [this]() -> EditHistory& { return active_history(); },
         [this] { return play_session_.playing(); });
     apply_user_settings();
     register_session_commands(commands_, *device_, *transients_);
@@ -1963,11 +1968,19 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             editor::background_for_view(view_mode, environment_frame.background);
         const std::optional<aurore::lighting::AtmosphereSettings> atmosphere =
             editor::atmosphere_settings_for(*editor_scene_);
-        const std::optional<aurore::lighting::FogSettings> fog =
-            editor::fog_settings_for(*editor_scene_);
+        // The weather, which Play's sequence changes on the simulation's clock.
+        const editor::SceneAir air = editor::scene_air(
+            *editor_scene_, play_session_.playing()
+                                ? std::optional(play_session_.simulation_seconds())
+                                : std::nullopt);
+        const std::optional<aurore::lighting::FogSettings> fog = editor::fog_settings_for(air);
         const std::optional<aurore::lighting::CloudSettings> clouds =
-            editor::cloud_settings_for(*editor_scene_);
-        if (std::exchange(last_clouds_, editor_scene_->clouds()) != editor_scene_->clouds()) {
+            editor::cloud_settings_for(air);
+        if (editor_scene_->clouds() != last_clouds_ || editor_scene_->fog() != last_fog_ ||
+            editor_scene_->weather() != last_weather_) {
+            last_clouds_ = editor_scene_->clouds();
+            last_fog_ = editor_scene_->fog();
+            last_weather_ = editor_scene_->weather();
             reset_fog_history_ = true;
         }
         // The stored plants, culled and drawn on the GPU (0038:T003).
@@ -1994,7 +2007,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         // The stored plants, culled and drawn on the GPU (0038:T003), and the grass.
         const scene_renderer::VegetationInput* vegetation = vegetation_feed_.update(
             editor_scene_->registry(), scene_assets_, view_mode, draw_material_,
-            error_draw_material_, editor_scene_->wind(),
+            error_draw_material_, air.wind,
             editor::GrassFrame{.material = grass_draw_material_, .pushers = grass_pushers});
         renderer_->begin_frame(scene_renderer::FrameInput{
             .camera = render_camera,

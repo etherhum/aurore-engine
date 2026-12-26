@@ -124,6 +124,38 @@ TEST_CASE("a weather without a sequence stays in its current state", "[world][we
     CHECK_FALSE(world::weather_is_valid(weather));
 }
 
+TEST_CASE("the ready weather has five states within what the fields offer, and one volume of fog",
+          "[world][weather]") {
+    Weather weather = world::ready_weather();
+    CHECK(world::weather_is_valid(weather));
+    CHECK(weather.sequence.empty());
+    std::vector<std::string> names;
+    const auto within = []<typename Owner>(Owner& owner) {
+        for (const world::Field<Owner>& field : world::fields_of<Owner>()) {
+            for (const float number : world::field_numbers(field, owner)) {
+                CAPTURE(field.name, number);
+                CHECK(number >= std::max(field.valid.low, field.offered.low));
+                CHECK(number <= std::min(field.valid.high, field.offered.high));
+            }
+        }
+    };
+    const world::FogSettings fog = weather.states[0].conditions.fog;
+    for (world::WeatherState& state : weather.states) {
+        CAPTURE(state.name);
+        names.push_back(state.name);
+        within(state.conditions.clouds);
+        within(state.conditions.fog);
+        within(state.conditions.wind);
+        // A change of these would move the noise far from the origin, and the gusts.
+        CHECK(state.conditions.fog.noise_scale == fog.noise_scale);
+        CHECK(state.conditions.fog.volumetric_distance == fog.volumetric_distance);
+        CHECK(state.conditions.wind.velocity[0] > 0.0F);
+        CHECK(state.conditions.wind.velocity[2] == 0.0F);
+    }
+    CHECK(names ==
+          std::vector<std::string>{"Clear", "Few clouds", "Scattered", "Overcast", "Stormy"});
+}
+
 TEST_CASE("a sequence holds each state, changes to the next one and starts again",
           "[world][weather]") {
     const Weather weather = three_states(); // 10 + 5, 0 + 4 and 3 + 8 seconds

@@ -177,18 +177,16 @@ struct FogViewRays {
 
 // What the history depends on, recorded with every fog frame.
 struct FogHistoryKey {
-    FogSettings settings{};
     float ev100 = 0.0F; // the volumes are pre-exposed
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     glm::vec3 camera_position{0.0F};
     glm::vec3 camera_forward{0.0F, 0.0F, -1.0F}; // unit
-    bool clouds = false;                         // the frame has clouds, which the volume may hold
 };
 // Whether the previous fog frame's history may be blended into the current one: not when a reset is
-// requested (a scene load, Play start or Stop), there is no previous frame, the settings, exposure
-// or volume size changed, the clouds came or went, or the camera cut (kFogHistoryCutDistance,
-// kFogHistoryCutCosine).
+// requested (a scene load, Play start or Stop, an edit), there is no previous frame, the exposure
+// or volume size changed, or the camera cut (kFogHistoryCutDistance, kFogHistoryCutCosine). The
+// settings do not count: a weather that changes them each frame must keep its history.
 [[nodiscard]] bool fog_history_usable(const std::optional<FogHistoryKey>& previous,
                                       const FogHistoryKey& current, bool reset_requested) noexcept;
 
@@ -199,10 +197,11 @@ using gpu_layouts::kFogNoisePeriod;
 // Tiling 3D value noise in [0, 1) at `p` (lattice units): an integer hash of the lattice corners
 // (wrapped to the period) blended with a quintic fade. Mirrored exactly by fog_common.slang.
 [[nodiscard]] float fog_noise(const glm::vec3& p) noexcept;
-// The noise's drift after `time_seconds`: wind * time / noise_scale in lattice units, wrapped into
-// [0, kFogNoisePeriod) in double precision so a long session keeps its float precision. Zero when
-// the noise is off (noise_scale <= 0).
-[[nodiscard]] glm::vec3 fog_noise_offset(const FogParams& params, double time_seconds) noexcept;
+// `drift`, in lattice units, after `seconds` more of the wind of `settings`, which must be valid:
+// wrapped into [0, kFogNoisePeriod) per axis. Adding it up frame by frame keeps the noise in place
+// when the wind changes. Seconds that are not finite or not positive add nothing.
+[[nodiscard]] glm::dvec3 fog_noise_drift_after(const glm::dvec3& drift, const FogSettings& settings,
+                                               double seconds) noexcept;
 // The density factor of the noise at `position`: max(0, 1 + noise_strength * (2 n - 1)) with
 // n = fog_noise(position / noise_scale - noise_offset); 1 when the strength or scale is zero. Its
 // mean over a period is about 1 (the lattice values are uniform), so the noise moves the fog

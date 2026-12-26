@@ -210,6 +210,7 @@ add_executable(aurore_cpu_tests
     test_editor_environment.cpp
     test_editor_sky.cpp
     test_editor_clouds.cpp
+    test_editor_weather.cpp
     test_editor_fog.cpp
     test_editor_terrain_authoring.cpp
     test_editor_terrain_paint.cpp

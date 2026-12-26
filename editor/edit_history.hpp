@@ -288,6 +288,9 @@ public:
     // The scene's clouds (ADR-0055), the same. nullopt is "no clouds".
     void record_clouds(const std::optional<world::CloudSettings>& before,
                        const std::optional<world::CloudSettings>& after);
+    // The scene's weather (ADR-0055 Decision 7), the same. nullopt is "no weather".
+    void record_weather(const std::optional<world::Weather>& before,
+                        const std::optional<world::Weather>& after);
     // The scene's wind (ADR-0037 section 5, 0038:T002), recorded and merged the same way.
     void record_wind(const world::WindSettings& before, const world::WindSettings& after);
 
@@ -489,8 +492,9 @@ private:
                      SettingEdit<std::optional<world::SkySettings>>,
                      SettingEdit<std::optional<world::FogSettings>>,
                      SettingEdit<std::optional<world::CloudSettings>>,
-                     SettingEdit<world::WindSettings>, PhysicsEdit, TerrainEdit, TerrainHeightsEdit,
-                     TerrainWeightsEdit, VegetationEdit, VegetationInstancesEdit>;
+                     SettingEdit<std::optional<world::Weather>>, SettingEdit<world::WindSettings>,
+                     PhysicsEdit, TerrainEdit, TerrainHeightsEdit, TerrainWeightsEdit,
+                     VegetationEdit, VegetationInstancesEdit>;
 
     struct Stored {
         Entry entry;
@@ -508,8 +512,8 @@ private:
     void end_group() noexcept;
     void push(Entry entry);
     void evict() noexcept;
-    // Records one scene-level setting change (environment, exposure, sky, fog, clouds or wind),
-    // merging into the open environment interaction's entry while it is the newest.
+    // Records one scene-level setting change (environment, exposure, sky, fog, clouds, weather or
+    // wind), merging into the open environment interaction's entry while it is the newest.
     template <typename Value> void record_setting(const Value& before, const Value& after);
     bool replay(scene_io::Scene& current_scene, SelectionState& selection, bool undoing);
     // One entry. Adds the entity that it affected to `affected`: null when it left none.

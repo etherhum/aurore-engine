@@ -52,6 +52,10 @@ struct Weather {
     [[nodiscard]] friend bool operator==(const Weather&, const Weather&) = default;
 };
 
+// The weather of a scene that gets one: clear, few clouds, scattered, overcast and stormy, with few
+// clouds first and no sequence. Their winds blow the same way, and their fogs have the same volume.
+[[nodiscard]] Weather ready_weather();
+
 // Whether there is a state, and `current` and every step name one.
 [[nodiscard]] bool weather_is_valid(const Weather& weather) noexcept;
 
