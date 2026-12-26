@@ -147,7 +147,7 @@ Status: APPROVED
   1080p, High: cloud scene 4.6 to 6.3 ms, forest under clouds 8.2 to 10.5 ms (6.7 without weather); 2462x1184 not measured. The human accepted the five states, the three references and no goal for now on 2026-12-26 ("Accept and deliver"). No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/80
 
-- [~] T011 — Prove the clouds on Windows.
+- [x] T011 — Prove the clouds on Windows.
   Weight: heavy
   Host: windows
   Depends on: T010
@@ -158,8 +158,8 @@ Status: APPROVED
   Validation: G, P.
   Evidence: 2026-12-27, RX 7900 XTX, Windows 11, msvc-debug, engine code of 8ffe678b (no code changes): `golden compare`, the nine earlier cases 0 changed pixels. FLIP of the new images against the Mac set, worst tile: `clouds_noon` 0.061, `clouds_sunset` 0.030, `clouds_inside` 0.028 (limit 0.075). They repeat every byte, also with clobbered transient memory and with async compute on and off. The hidden [gpu] cases pass (39, 2 and 2), with the cloud and 8-bit 3D image cases; CTest of lighting, scene_renderer, gpu_layouts, shader_system and rhi 425/425, and the `[cli]` cases. Every golden log: validation on, no validation message.
   Flight from 985 to 2035 m through a cloud at 3.5 m a frame: over 147 frames a frame differs from the mean of its neighbours by 0.5 to 0.72 of 255, without a spike. The sequence played once through its five states, and Stop. Live editor: four levels, five states, undo, Play, Stop, a clean exit; no warning in these logs. The pointer was not used by hand. The whole CTest suite, clang-tidy and the sanitizers: CI.
-  1080p, High, msvc-release: cloud scene 0.59 to 1.05 ms, forest under clouds 1.43 to 1.74 ms (1.22 without weather); table in research.md, "On Windows (T011)". Acceptance of the three images by the human: pending.
-  PR: pending
+  1080p, High, msvc-release: cloud scene 0.59 to 1.05 ms, forest under clouds 1.43 to 1.74 ms (1.22 without weather); table in research.md, "On Windows (T011)". The human was shown the three images beside the Mac ones and accepted them on 2026-12-27 ("Accept and deliver").
+  PR: https://github.com/etherhum/aurore-engine/pull/81
 
 - [ ] T012 — Converge M36.
   Weight: light
