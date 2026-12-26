@@ -35,6 +35,8 @@ How does the engine draw fewer triangles for plants that are far away or in a sh
 - The images of `grass`, `grass_low` and `foliage` change, so the references of both hosts are made again and approved by the human.
 - Meshes take more memory: the added indices and leaves, within the residency budget.
 - The first opening of a scene draws the original plants until their versions are ready.
+- Both hosts make the same versions. An overlay port compiles meshoptimizer without fused multiply-adds on the Mac, as the project compiles its own code
+  (amendment of 2026-12-26, approved by the human in 0050:T005). It must follow vcpkg's port when the baseline moves.
 
 ## Rejected alternatives
 
