@@ -38,10 +38,12 @@ float covered(const CloudSettings& settings) {
     constexpr int kSide = 16;
     const CloudParams params = make_cloud_params(settings, {});
     int hidden = 0;
-    for (int i = 0; i < kSide * kSide; ++i) {
-        const float x = (static_cast<float>(i % kSide) * kCloudMapExtent / kSide) + 137.0F;
-        const float z = (static_cast<float>(i / kSide) * kCloudMapExtent / kSide) + 71.0F;
-        hidden += depth_above(params, x, z) > 1.0F ? 1 : 0;
+    for (int row = 0; row < kSide; ++row) {
+        for (int column = 0; column < kSide; ++column) {
+            const float x = (static_cast<float>(column) * kCloudMapExtent / kSide) + 137.0F;
+            const float z = (static_cast<float>(row) * kCloudMapExtent / kSide) + 71.0F;
+            hidden += depth_above(params, x, z) > 1.0F ? 1 : 0;
+        }
     }
     return static_cast<float>(hidden) / (kSide * kSide);
 }
