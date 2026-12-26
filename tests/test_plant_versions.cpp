@@ -163,11 +163,22 @@ std::vector<std::uint32_t> bytes_of(const assets::PlantVersions& made) {
     return bytes;
 }
 
-// One number for the triangles, places and errors of the versions. Not the attributes, which are
-// copies of the source's.
-std::uint64_t shape_of(assets::PlantVersions made) {
-    made.attributes.clear();
-    const std::vector<std::uint32_t> words = bytes_of(made);
+// One number for the versions of a mesh: the place and texture coordinates of each corner, and the
+// errors. Not the vertex numbers: they follow the welding of the tangents, which differs by host.
+std::uint64_t shape_of(const assets::MeshData& mesh) {
+    std::vector<std::uint32_t> words;
+    for (const assets::MeshVersion& version : mesh.versions) {
+        words.insert(words.end(), {version.sub_mesh, version.first_index, version.index_count,
+                                   std::bit_cast<std::uint32_t>(version.error)});
+        for (const std::uint32_t vertex :
+             std::span{mesh.indices}.subspan(version.first_index, version.index_count)) {
+            const auto& p = mesh.positions[vertex];
+            const auto& uv = mesh.attributes[vertex].uv;
+            for (const float value : {p[0], p[1], p[2], uv[0], uv[1]}) {
+                words.push_back(std::bit_cast<std::uint32_t>(value));
+            }
+        }
+    }
     return aurore::core::hash_block(std::as_bytes(std::span{words}));
 }
 
@@ -275,15 +286,14 @@ TEST_CASE("The plants of the Sandbox get the same simplified versions on every h
     const std::filesystem::path plants =
         std::filesystem::path{AURORE_SANDBOX_DIR} / "Assets" / "Vegetation";
     for (const auto& [file, shape] :
-         {Plant{.file = "fern_02/fern_02_1k.gltf", .shape = 0xD5DAEB7728A00E58ULL},
-          Plant{.file = "shrub_01/shrub_01_1k.gltf", .shape = 0x20F726F9F3D2F915ULL},
-          Plant{.file = "fir_sapling/fir_sapling_1k.gltf", .shape = 0x97D2FE6DD76790BBULL}}) {
+         {Plant{.file = "fern_02/fern_02_1k.gltf", .shape = 0xBF7D48CD115E3D33ULL},
+          Plant{.file = "shrub_01/shrub_01_1k.gltf", .shape = 0xE63D7527A08CD6C4ULL},
+          Plant{.file = "fir_sapling/fir_sapling_1k.gltf", .shape = 0x005B8520E32C3250ULL}}) {
         CAPTURE(file);
         assets::MeshData mesh = assets::import_gltf_mesh(plants / file).mesh;
         const std::size_t indices = mesh.indices.size();
-        const assets::PlantVersions made = assets::make_plant_versions(mesh);
-        CHECK(shape_of(made) == shape);
-        assets::add_plant_versions(mesh, made);
+        assets::add_plant_versions(mesh, assets::make_plant_versions(mesh));
+        CHECK(shape_of(mesh) == shape);
         check_versions(mesh, indices);
         // A part with enough triangles has a version of about a sixteenth.
         for (std::uint32_t part = 0; part < mesh.sub_meshes.size(); ++part) {
