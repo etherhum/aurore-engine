@@ -241,6 +241,13 @@ generator in `tests/test_vegetation_scene.cpp` rebuilds it byte for byte with it
 (`vegetation_scene.terrain.<hash16>.r16`, `.splat` and `vegetation_scene.vegetation.<hash16>.veg`,
 named after their content since 0043:T005).
 
+### `Scenes/cloud_scene.json` (0052:T010, ADR-0055)
+
+Added 2026-12-26, project-authored from the content above. `Scenes/terrain_scene.json`, unchanged,
+under the five ready weather states. In Play a sequence shows each for 20 s and takes 20 s to reach
+the next; in the editor the Weather section of the Sky panel chooses one. The generator in
+`tests/test_cloud_scene.cpp` rebuilds it byte for byte with its two terrain sidecar files.
+
 ## Environments (0024:T002, ADR-0023 sections 1 and 2)
 
 Added 2026-11-28. An environment asset is a Radiance `.hdr` file (RGBE, run-length encoded,

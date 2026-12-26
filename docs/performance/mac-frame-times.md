@@ -25,6 +25,23 @@ Median GPU time of a frame in ms, with the lowest and highest run in brackets. 2
 - **CPU:** 0.2 to 1.6 ms per frame, never the limit. Recording the indirect draws takes 8 to 12 µs for 53 to 64 draws (34 µs in `grass_low` at full density), so it needs no work.
 - **GPU memory:** 406 to 696 MiB at 1080p, 454 to 757 MiB at full density. Measured before the plants had simplified versions, which add to the vegetation scenes.
 
+## Under clouds
+
+0052:T010, 2026-12-26, on AC power: median GPU time in ms of 350 frames at 1920x1080 with display sync off, two runs (they differ by 0.25 ms at most).
+
+| View, at High | Frame | Clouds' own passes |
+| --- | --- | --- |
+| terrain, no weather | 5.2 | 0 |
+| cloud scene: Clear, Few clouds | 4.6, 4.8 | 1.2, 2.0 |
+| cloud scene: Scattered, Overcast, Stormy | 6.1, 5.7, 6.3 | 2.2, 1.9, 2.5 |
+| cloud scene, beside a cloud | 6.1 | 2.9 |
+| forest, no weather | 6.7 | 0 |
+| forest: Few clouds, Scattered, Stormy | 8.2, 10.0, 10.5 | 1.5, 2.1, 2.4 |
+
+- **Quality:** Scattered takes 4.6, 4.5, 6.1 and 7.6 ms from Low to Ultra.
+- **The forest** also pays 1 ms in its main pass, where each plant reads the clouds' shadow.
+- The view of the terrain is not the golden one, so its row does not compare with the table above.
+
 ## Method
 
 A temporary patch logged the CPU and GPU times of each frame and drew into a texture instead of the window, so that nothing waited for the display.

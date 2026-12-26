@@ -14,13 +14,15 @@ static const float3 kCloudAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIn
 // How far towards the sun the clouds are looked up (m), in steps that double. The clouds' shadow map
 // holds those beyond.
 static const float kLightDistance = 1575.0;
+// The lookups no farther apart than this (m) see the detail noise, which gives the billows relief.
+static const float kLightDetailStep = 110.0;
 // The phase of light scattered once, and of light scattered many times: the second loses less on its
 // way and has less direction.
 static const float kForward = 0.8;
 static const float kForwardFloor = 0.05; // 1/sr, light scattered back
 static const float kManyForward = 0.3;
 static const float kManyExtinction = 0.12;
-static const float kManyWeight = 2.0;
+static const float kManyWeight = 2.8;
 static const float kSkyWeight = 1.0;
 
 // The sun's transmittance through the atmosphere at a point `offset` from the camera.
@@ -93,7 +95,7 @@ float3 cloud_light(CloudImages images, AtmosphereParams air, CloudRayLight ray,
             offset + air.sun_direction * (light_distance + light_step * 0.5);
         towards_sun += cloud_extinction(images, camera_position + light_offset,
                                         cloud_altitude(light_offset, camera_position.y, radius),
-                                        false) *
+                                        light_step <= kLightDetailStep) *
                        light_step;
         light_distance += light_step;
         light_step *= 2.0;

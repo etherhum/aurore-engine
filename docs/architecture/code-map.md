@@ -37,7 +37,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 247 | 3k |
-| `lighting` | core, gpu_layouts, rhi, render_graph | 11 | 2711 | 38k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 11 | 2735 | 38k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2531 | 26k |
@@ -51,17 +51,17 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
 | `stb_image` | - | 1 | 7 | <1k |
-| `world` | core, ecs, physics_types | 24 | 2856 | 35k |
+| `world` | core, ecs, physics_types | 24 | 2855 | 35k |
 
 ### Other trees
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
 | `editor/` | 199 | 28790 | 346k |
-| `tools/` | 38 | 4135 | 47k |
+| `tools/` | 38 | 4144 | 47k |
 | `samples/` | 6 | 1943 | 27k |
-| `tests/` | 233 | 72465 | 919k |
-| `shaders/` | 81 | 6470 | 85k |
+| `tests/` | 234 | 72626 | 921k |
+| `shaders/` | 81 | 6557 | 86k |
 
 ### Most-included project headers
 
@@ -70,10 +70,10 @@ Changing one needs a grep of its includers.
 | Header | Including files |
 |---|---|
 | `aurore/world/components.hpp` | 96 |
-| `aurore/scene_io/scene.hpp` | 81 |
+| `aurore/scene_io/scene.hpp` | 82 |
 | `aurore/core/logging.hpp` | 65 |
 | `editor/edit_history.hpp` | 62 |
-| `aurore/core/utf8.hpp` | 59 |
+| `aurore/core/utf8.hpp` | 60 |
 | `aurore/rhi/device.hpp` | 57 |
 | `aurore/core/asset_id.hpp` | 56 |
 | `aurore/ecs/registry.hpp` | 55 |

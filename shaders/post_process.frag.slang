@@ -27,6 +27,11 @@ import layouts.lighting;
 
 // The lit shader's ambient term without an environment (lit_common.slang's kAmbientColor).
 static const float3 kAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
+static const float kInversePi = 0.31830989;
+// The camera leaves the shade of the clouds over this height above their base (m).
+static const float kCloudLayerDepth = 1000.0;
+// Over this distance the light of the air takes the place of what lies behind (m).
+static const float kHazeDistance = 20000.0;
 
 [[vk::push_constant]]
 PostPushConstants pc;
@@ -48,6 +53,64 @@ struct FragmentInput {
     float2 ndc : TEXCOORD0;
 };
 
+// The light below a closed layer of clouds, which the air there has in place of a clear sky's.
+struct CoveredLight {
+    float closed;   // how far it takes the place of the clear sky's, 0 under an open one
+    float3 air;     // the radiance of air too deep to see through, the same in every direction
+    float3 ground;  // what is left of the light on the ground, as a part of a clear sky's
+};
+
+CoveredLight light_under_clouds() {
+    CoveredLight light;
+    light.closed = 0.0;
+    light.air = float3(0.0, 0.0, 0.0);
+    light.ground = float3(1.0, 1.0, 1.0);
+    if ((pc.fog_flags & kPostClouds) == 0u) {
+        return light;
+    }
+    const CloudShadowParams clouds = frame.cloud_shadow[0];
+    light.closed = clouds.cover * (1.0 - smoothstep(clouds.ceiling, clouds.ceiling + kCloudLayerDepth,
+                                                    pc.camera_position.xyz.y));
+    if (!(light.closed > 0.0)) {
+        return light;
+    }
+    const float3 up = float3(0.0, 1.0, 0.0);
+    const float intensity = frame.environment[0].intensity;
+    const LightData sun = frame.lights[0];
+    const float travel_length = max(length(sun.position_or_direction), 1e-6);
+    const float3 direct = sun.color * (sun.intensity * kInversePi *
+                                       max(-sun.position_or_direction.y / travel_length, 0.0));
+    const float3 clear =
+        max(evaluate_environment_diffuse_sh(frame.clear_sky_diffuse[0], up), 0.0) * intensity + direct;
+    const float3 cloudy =
+        max(evaluate_environment_diffuse_sh(frame.environment_diffuse[0], up), 0.0) * intensity +
+        direct * clouds.open;
+    light.ground = lerp(light.ground, saturate(cloudy / max(clear, 1e-6)), light.closed);
+    // The air scatters what comes from every direction: the mean of the environment, and the sun.
+    light.air = max(frame.environment_diffuse[0].coefficients[0].rgb, 0.0) * intensity +
+                sun.color * (sun.intensity * clouds.open * 0.25 * kInversePi);
+    return light;
+}
+
+// The clear sky or the far ground along `direction`, pre-exposed, as it is seen from below the clouds.
+float3 cover_background(float3 color, float3 direction, float exposure, CoveredLight under) {
+    if (!(under.closed > 0.0)) {
+        return color;
+    }
+    const float radius = frame.atmosphere[0].bottom_radius / kAtmosphereKilometresPerSceneUnit;
+    const float height = max(pc.camera_position.xyz.y, 0.0);
+    if (direction.y < -sqrt(2.0 * height / radius)) {
+        return color * under.ground;
+    }
+    // How far the ray goes below the clouds: far away the air hides what lies behind it.
+    const float room = max(frame.cloud_shadow[0].ceiling - height, 0.0);
+    const float path =
+        2.0 * room /
+        max(direction.y + sqrt(direction.y * direction.y + 2.0 * room / radius), 1e-6);
+    const float share = under.closed * (1.0 - exp(-path / kHazeDistance));
+    return lerp(color, under.air * exposure, share);
+}
+
 // textured_mesh.frag.slang's former apply_aerial_perspective, from a reconstructed position: the
 // radiance is attenuated by the mean transmittance to the camera and the in-scattered sunlight,
 // times `exposure`, is added; nearer than the first slice's centre the volume fades to no effect.
@@ -67,6 +130,20 @@ float3 apply_aerial_perspective(float3 color, float2 uv, float3 world_position, 
     const float transmittance = lerp(1.0, haze.a, weight);
     const float3 inscattering = haze.rgb * params.sun_illuminance * weight;
     return color * transmittance + inscattering * exposure;
+}
+
+// The same below a closed layer of clouds: the air sends their light in place of the clear sky's.
+float3 apply_haze(float3 color, float2 uv, float3 world_position, float exposure,
+                  CoveredLight under) {
+    const float3 clear = apply_aerial_perspective(color, uv, world_position, exposure);
+    if (!(under.closed > 0.0)) {
+        return clear;
+    }
+    // The haze over white less the haze over black is its transmittance.
+    const float3 through =
+        apply_aerial_perspective(float3(1.0, 1.0, 1.0), uv, world_position, exposure) -
+        apply_aerial_perspective(float3(0.0, 0.0, 0.0), uv, world_position, exposure);
+    return lerp(clear, color * through + under.air * exposure * (1.0 - through), under.closed);
 }
 
 // The in-scattered radiance (rgb, pre-exposed) and transmittance (a) of the integrated fog volume
@@ -202,7 +279,7 @@ void enlarge_clouds(float2 uv, float surface, out float4 color, out float distan
 // surface behind them is, or how far the background is fogged. The fog and the haze in front of the
 // clouds cover them as they would a surface at the clouds' distance.
 float3 apply_clouds(float3 color, float2 uv, float3 direction, bool surface, float limit,
-                    float exposure) {
+                    float exposure, CoveredLight under) {
     float4 clouds;
     float weighted_distance;
     enlarge_clouds(uv, surface ? min(limit, kCloudFadeEnd) : kCloudFadeEnd, clouds,
@@ -216,8 +293,7 @@ float3 apply_clouds(float3 color, float2 uv, float3 direction, bool surface, flo
         return color; // the surface is in front of them
     }
     float3 cloud = apply_fog(clouds.rgb / hidden, uv, direction, min(distance, limit), exposure);
-    cloud = apply_aerial_perspective(cloud, uv, pc.camera_position.xyz + direction * distance,
-                                     exposure);
+    cloud = apply_haze(cloud, uv, pc.camera_position.xyz + direction * distance, exposure, under);
     return color * clouds.a + cloud * hidden;
 }
 
@@ -240,6 +316,7 @@ float3 apply_near_clouds(float3 color, float2 uv, float distance) {
         return float4(scene.rgb, 1.0);
     }
     const float exposure = environment_exposure(frame.environment[0]);
+    const CoveredLight under = light_under_clouds();
     float3 color = scene.rgb;
     const float depth = pass.scene_depth.Load(texel);
     // Reverse-Z (ADR-0036 section 1, 0037:T003d): the scene renderer clears its depth to 0 (the far
@@ -250,9 +327,10 @@ float3 apply_near_clouds(float3 color, float2 uv, float distance) {
         const float3 offset = position - pc.camera_position.xyz;
         const float distance = length(offset);
         color = apply_fog(color, uv, offset / max(distance, 1e-6), distance, exposure);
-        color = apply_aerial_perspective(color, uv, position, exposure);
+        color = apply_haze(color, uv, position, exposure, under);
         if ((pc.fog_flags & kPostClouds) != 0u) {
-            color = apply_clouds(color, uv, offset / max(distance, 1e-6), true, distance, exposure);
+            color = apply_clouds(color, uv, offset / max(distance, 1e-6), true, distance, exposure,
+                                 under);
         }
         color = apply_near_clouds(color, uv, distance);
     } else {
@@ -261,9 +339,10 @@ float3 apply_near_clouds(float3 color, float2 uv, float distance) {
         const float4 far_point =
             mul(float4(uv * 2.0 - 1.0, 0.5, 1.0), pc.inverse_view_projection);
         const float3 direction = normalize(far_point.xyz / far_point.w - pc.camera_position.xyz);
+        color = cover_background(color, direction, exposure, under);
         color = apply_fog(color, uv, direction, pc.far_plane, exposure);
         if ((pc.fog_flags & kPostClouds) != 0u) {
-            color = apply_clouds(color, uv, direction, false, pc.far_plane, exposure);
+            color = apply_clouds(color, uv, direction, false, pc.far_plane, exposure, under);
         }
         color = apply_near_clouds(color, uv, frame.fog[0].volumetric_distance);
     }

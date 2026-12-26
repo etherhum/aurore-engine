@@ -364,3 +364,30 @@ TEST_CASE("the light crosses a layer once, on its way down", "[lighting][clouds]
     const glm::vec2 over = span(4000.0F, 0.0F);
     CHECK_FALSE(over.y > over.x);
 }
+
+TEST_CASE("The shadow record tells how far the clouds close the sky and what they let through",
+          "[lighting][clouds]") {
+    const glm::vec3 sun(0.0F, 1.0F, 0.0F);
+    CloudSettings settings;
+    settings.low = {.coverage = 0.0F, .kind = 0.5F, .base_height = 900.0F, .thickness = 900.0F};
+    settings.high = {.coverage = 0.0F, .kind = 0.5F, .base_height = 4000.0F, .thickness = 900.0F};
+    settings.density = 0.03F;
+    const CloudShadowParams none = make_cloud_shadow_params(settings, {}, sun, 512);
+    CHECK(none.cover == 0.0F);
+    CHECK(none.open == 1.0F);
+
+    settings.high.coverage = 0.3F;
+    CHECK(make_cloud_shadow_params(settings, {}, sun, 512).cover == 0.0F);
+    CHECK(make_cloud_shadow_params(settings, {}, sun, 512).ceiling == 4000.0F);
+
+    settings.low.coverage = 1.0F;
+    const CloudShadowParams closed = make_cloud_shadow_params(settings, {}, sun, 512);
+    CHECK(closed.cover == 1.0F);
+    CHECK(closed.ceiling == 900.0F);
+    CHECK(closed.open > 0.0F);
+    CHECK(closed.open < 0.05F);
+    // A lower sun has more cloud to cross. Without a sun the sky is as closed.
+    const glm::vec3 low = glm::normalize(glm::vec3(1.0F, 0.2F, 0.0F));
+    CHECK(make_cloud_shadow_params(settings, {}, low, 512).open < closed.open);
+    CHECK(make_cloud_shadow_params(settings, {}, -sun, 512).cover == 1.0F);
+}

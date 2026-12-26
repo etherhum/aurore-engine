@@ -14,7 +14,9 @@ namespace {
 
 // The constants of shaders/cloud_common.slang.
 constexpr float kShapeCarve = 0.7F;
-constexpr float kDetailCarve = 0.45F;
+constexpr float kDetailCarve = 0.7F;
+constexpr float kFineScale = 4.0F;
+constexpr float kFineWeight = 0.3F;
 constexpr glm::vec2 kShapeRange{0.7F, 0.95F};
 constexpr glm::vec2 kDetailRange{0.25F, 0.7F};
 constexpr float kEdgeSharpness = 2.5F;
@@ -282,11 +284,31 @@ glm::dvec3 cloud_drift_after(const glm::dvec3& drift, const glm::vec3& wind,
     return moved - (kExtent * glm::floor(moved / kExtent));
 }
 
+namespace {
+
+// The part of the light along `toward_sun` that a layer lets through, on average.
+[[nodiscard]] float layer_transmittance(const CloudLayerSettings& layer, float density,
+                                        float rise) noexcept {
+    // Its clouds are this dense on average, as a part of their heart.
+    constexpr float kMeanDensity = 0.35F;
+    const float depth =
+        density * kMeanDensity * layer.thickness * cloud_top(layer.kind) / std::max(rise, 0.05F);
+    return 1.0F - (layer.coverage * (1.0F - std::exp(-depth)));
+}
+
+} // namespace
+
 CloudShadowParams make_cloud_shadow_params(const CloudSettings& settings,
                                            const glm::vec3& camera_position,
                                            const glm::vec3& toward_sun,
                                            std::uint32_t size) noexcept {
     CloudShadowParams params{};
+    params.open = layer_transmittance(settings.low, settings.density, toward_sun.y) *
+                  layer_transmittance(settings.high, settings.density, toward_sun.y);
+    params.cover = glm::smoothstep(
+        0.4F, 0.9F, 1.0F - ((1.0F - settings.low.coverage) * (1.0F - settings.high.coverage)));
+    params.ceiling =
+        settings.low.coverage > 0.0F ? settings.low.base_height : settings.high.base_height;
     if (!(toward_sun.y > 0.0F) || size == 0) {
         return params;
     }
@@ -310,7 +332,6 @@ CloudShadowParams make_cloud_shadow_params(const CloudSettings& settings,
     params.inverse_extent = 1.0F / kCloudShadowExtent;
     params.centre_offset[0] = from_texel(right);
     params.centre_offset[1] = from_texel(up);
-    params.open = (1.0F - settings.low.coverage) * (1.0F - settings.high.coverage);
     return params;
 }
 
@@ -425,9 +446,12 @@ float cloud_extinction(const CloudParams& params, const glm::vec3& position,
     const glm::vec4 shape =
         sample_repeating(p / kCloudShapeExtent, kCloudShapeSize, false,
                          [](const glm::vec3& centre) { return cloud_shape_texel(centre); });
-    const glm::vec4 detail =
-        sample_repeating(p / kCloudDetailExtent, kCloudDetailSize, false,
-                         [](const glm::vec3& centre) { return cloud_detail_texel(centre); });
+    const auto detail_at = [](const glm::vec3& at) {
+        return sample_repeating(at, kCloudDetailSize, false,
+                                [](const glm::vec3& centre) { return cloud_detail_texel(centre); });
+    };
+    const glm::vec3 at = p / kCloudDetailExtent;
+    const glm::vec4 detail = glm::mix(detail_at(at), detail_at(at * kFineScale), kFineWeight);
     float sum = 0.0F;
     for (int i = 0; i < 2; ++i) {
         if (const float carved = carve_shape(amounts[i], shape); carved > 0.0F) {

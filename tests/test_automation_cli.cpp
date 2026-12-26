@@ -379,6 +379,18 @@ TEST_CASE("Golden images on a Mac match their own set and look like the Windows 
     std::ofstream(file) << suite.dump();
     CHECK(repository.noon("noon").code == 1);
 
+    // A new case has no Windows image until its task adds one, which it must name.
+    std::filesystem::remove(repository.root / "tests/golden/noon.png");
+    suite["noon"]["metal"]["max_changed"] = 1920 * 1080;
+    std::ofstream(file) << suite.dump();
+    CHECK(repository.noon("noon").code == 2);
+    suite["noon"]["windows_pending"] = "0052:T011";
+    std::ofstream(file) << suite.dump();
+    const auto pending = repository.noon("noon");
+    CHECK(pending.code == 0);
+    CHECK(noon(pending).at("windows") == "not compared: pending 0052:T011");
+    CHECK_FALSE(noon(pending).contains("flip_mean"));
+
     const auto crashed = repository.noon("noon", "FAKE_SIGNAL=ABRT");
     CHECK(crashed.code == 2);
     CHECK(crashed.reply.at("passed") == false);
@@ -395,7 +407,7 @@ TEST_CASE("A golden update on a Mac writes its own set only", "[cli][golden]") {
 
     const auto updated = repository.run({image}, {"golden", "update"});
     CHECK(updated.code == 0);
-    CHECK(updated.reply.at("updated").size() == 9);
+    CHECK(updated.reply.at("updated").size() == 12);
     CHECK(content(golden / "metal/noon.png") == content(FakeRepository::image("noon")));
     CHECK(content(golden / "metal/fog.png") == content(FakeRepository::image("noon")));
     CHECK(content(golden / "noon.png") == content(FakeRepository::image("sunset")));
