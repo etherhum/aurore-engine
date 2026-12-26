@@ -90,7 +90,7 @@ Status: APPROVED
   GPU ms of the map with its blur, macos-release, display sync off by a temporary patch, medians of 600 frames, clock not fixed: Low 0.23, Medium 0.39, High 0.58 to 0.64, Ultra 1.04. No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/76
 
-- [~] T007 — Light the scene with the cloudy sky.
+- [x] T007 — Light the scene with the cloudy sky.
   Weight: heavy
   Host: mac
   Depends on: T006
@@ -99,8 +99,10 @@ Status: APPROVED
   Read: engine/scene_renderer/src/features/sky_environment_feature.cpp, shaders/atmosphere_sky_cube.comp.slang, ADR-0033 section 4.
   Acceptance: A covered sky darkens and greys ambient light and reflections. No jump shows while clouds pass. The added time per frame is recorded.
   Validation: M with -L scene_renderer, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at 3f930efa: CTest -L "lighting|scene_renderer|editor|gpu_layouts|shader_system|render_graph|shadows" 1120/1120; the GPU cloud test, clang-tidy and format pass. `golden compare`: foliage 2, grass 144 and grass_low 124 pixels, the others identical, within KI-0029; it also passes with shader validation (FLIP only).
+  Scenarios, macos-release: a closed cover leaves a shaded wall 0.34 of its light and less blue (blue/red 0.86, 0.97 without clouds); reflections show the clouds. Flying 5 m a frame through clouds in fog, a frame differs from the mean of its neighbours by at most 0.44 of 255 at High and 0.48 at Low (4.8 and 5.7 without the fade); wind of 100 m/s at Low 0.013; still clouds 0. Live: Low, Ultra, High, Play, Stop; log clean, also with shader validation.
+  GPU ms added per frame while clouds move, display sync off by a temporary patch, 500 frames, clock not fixed, mean and 95th percentile: Low 0.41 and 1.54, Medium 0.38 and 1.35, High 0.51 and 1.08, Ultra 0.80 and 0.97. No Vulkan GPU run (T011).
+  PR: https://github.com/etherhum/aurore-engine/pull/77
 
 - [ ] T008 — Add the thin high clouds.
   Weight: light
