@@ -68,6 +68,30 @@ using gpu_layouts::CloudParams;
 [[nodiscard]] glm::dvec3 cloud_drift_after(const glm::dvec3& drift, const glm::vec3& wind,
                                            double seconds) noexcept;
 
+// --- The shadows ---------------------------------------------------------------------------------
+
+using gpu_layouts::kCloudShadowReadable;
+// The width of the shadow map around the camera (m).
+inline constexpr float kCloudShadowExtent = 12000.0F;
+
+// Defined in shaders/layouts/clouds.slang.
+using gpu_layouts::CloudShadowParams;
+
+// The shadow map, of `size` texels a side, of a camera for the unit direction `toward_sun`. Its
+// texels keep their places in the world while the camera moves, so that shadows do not swim. A
+// record of zeros when the sun is not above the horizon. Without kCloudShadowReadable, which the
+// caller sets.
+[[nodiscard]] CloudShadowParams make_cloud_shadow_params(const CloudSettings& settings,
+                                                         const glm::vec3& camera_position,
+                                                         const glm::vec3& toward_sun,
+                                                         std::uint32_t size) noexcept;
+// Where in the map, in [0, 1] inside it, the shadow of `position` lies.
+[[nodiscard]] glm::vec2 cloud_shadow_uv(const CloudShadowParams& params,
+                                        const glm::vec3& position) noexcept;
+// The part of the sun that reaches `position` where the map holds `texel`.
+[[nodiscard]] float cloud_shadow_visibility(const CloudShadowParams& params, const glm::vec3& texel,
+                                            const glm::vec3& position) noexcept;
+
 // --- The image over several frames ---------------------------------------------------------------
 
 // The start of the rays in frame `frame`, in [0, 1): frames in a row fill a step evenly.
@@ -122,5 +146,10 @@ struct CloudHistoryKey {
 // is the vertical part of its unit direction. The end is not after the start when it meets none.
 [[nodiscard]] glm::vec2 cloud_layer_span(float camera_height, float rise, float low, float high,
                                          float radius) noexcept;
+
+// The stretch over which a line through a point at `height` rises from the height `low` to `high`.
+// It may lie behind the point. Of a line that never sinks to `low`, from its lowest point.
+[[nodiscard]] glm::vec2 cloud_rising_span(float height, float rise, float low, float high,
+                                          float radius) noexcept;
 
 } // namespace aurore::lighting

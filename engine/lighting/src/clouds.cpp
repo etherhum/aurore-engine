@@ -20,6 +20,11 @@ constexpr glm::vec2 kDetailRange{0.25F, 0.7F};
 constexpr float kEdgeSharpness = 2.5F;
 constexpr float kMapBorder = 0.35F;
 constexpr float kMapSpread = 5.5F;
+constexpr float kShadowFade = 0.1F; // cloud_shadow.slang's
+
+[[nodiscard]] glm::vec3 vec3(const float (&values)[3]) noexcept {
+    return {values[0], values[1], values[2]};
+}
 
 [[nodiscard]] float saturate(float value) noexcept {
     return std::clamp(value, 0.0F, 1.0F);
@@ -262,6 +267,64 @@ glm::dvec3 cloud_drift_after(const glm::dvec3& drift, const glm::vec3& wind,
     return moved - (kExtent * glm::floor(moved / kExtent));
 }
 
+CloudShadowParams make_cloud_shadow_params(const CloudSettings& settings,
+                                           const glm::vec3& camera_position,
+                                           const glm::vec3& toward_sun,
+                                           std::uint32_t size) noexcept {
+    CloudShadowParams params{};
+    if (!(toward_sun.y > 0.0F) || size == 0) {
+        return params;
+    }
+    // Any axis across the light will do, as long as it stays while the sun does.
+    const glm::vec3 aside =
+        std::abs(toward_sun.x) < 0.9F ? glm::vec3(1.0F, 0.0F, 0.0F) : glm::vec3(0.0F, 0.0F, 1.0F);
+    const glm::vec3 right = glm::normalize(glm::cross(aside, toward_sun));
+    const glm::vec3 up = glm::cross(toward_sun, right);
+    const double texel = double{kCloudShadowExtent} / size;
+    const auto from_texel = [&](const glm::vec3& axis) {
+        const double along = glm::dot(glm::dvec3(camera_position), glm::dvec3(axis));
+        return static_cast<float>((along - (std::round(along / texel) * texel)) /
+                                  double{kCloudShadowExtent});
+    };
+    for (int axis = 0; axis < 3; ++axis) {
+        params.origin[axis] = camera_position[axis];
+        params.right[axis] = right[axis];
+        params.up[axis] = up[axis];
+        params.toward_sun[axis] = toward_sun[axis];
+    }
+    params.inverse_extent = 1.0F / kCloudShadowExtent;
+    params.centre_offset[0] = from_texel(right);
+    params.centre_offset[1] = from_texel(up);
+    params.open = (1.0F - settings.low.coverage) * (1.0F - settings.high.coverage);
+    return params;
+}
+
+glm::vec2 cloud_shadow_uv(const CloudShadowParams& params, const glm::vec3& position) noexcept {
+    const glm::vec3 offset = position - vec3(params.origin);
+    return (glm::vec2(glm::dot(offset, vec3(params.right)), glm::dot(offset, vec3(params.up))) *
+            params.inverse_extent) +
+           glm::vec2(params.centre_offset[0], params.centre_offset[1]) + 0.5F;
+}
+
+float cloud_shadow_visibility(const CloudShadowParams& params, const glm::vec3& texel,
+                              const glm::vec3& position) noexcept {
+    if ((params.flags & kCloudShadowReadable) == 0U) {
+        return 1.0F;
+    }
+    const glm::vec2 from_centre = glm::abs(cloud_shadow_uv(params, position) - 0.5F);
+    const float border = std::max(from_centre.x, from_centre.y) * 2.0F;
+    const float inside = saturate((1.0F - border) / kShadowFade);
+    float visibility = 1.0F;
+    if (const float hidden = texel.x; hidden > 0.0F) {
+        const float depth =
+            -glm::dot(position - vec3(params.origin), vec3(params.toward_sun)) * 0.001F;
+        const float half_length = std::max(texel.z / hidden, 0.001F);
+        visibility -=
+            hidden * saturate(0.5F + ((depth - (texel.y / hidden)) / (2.0F * half_length)));
+    }
+    return glm::mix(params.open, visibility, inside);
+}
+
 float cloud_ray_jitter(std::uint64_t frame) noexcept {
     constexpr double kGoldenRatio = 0.6180339887498949;
     const double turns = static_cast<double>(frame) * kGoldenRatio;
@@ -358,6 +421,16 @@ glm::vec2 cloud_layer_span(float camera_height, float rise, float low, float hig
         return {std::max(inner.has_value() ? inner->y : 0.0F, 0.0F), outer->y};
     }
     return {std::max(outer->x, 0.0F), inner.has_value() && inner->x > 0.0F ? inner->x : outer->y};
+}
+
+glm::vec2 cloud_rising_span(float height, float rise, float low, float high,
+                            float radius) noexcept {
+    const std::optional<glm::vec2> outer = shell_hits(height, rise, high, radius);
+    if (!outer.has_value()) {
+        return glm::vec2(0.0F);
+    }
+    const std::optional<glm::vec2> inner = shell_hits(height, rise, low, radius);
+    return {inner.has_value() ? inner->y : 0.5F * (outer->x + outer->y), outer->y};
 }
 
 } // namespace aurore::lighting

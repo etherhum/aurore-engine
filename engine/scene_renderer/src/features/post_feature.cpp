@@ -40,8 +40,9 @@ void PostFeature::add_passes(rg::RenderGraph& graph, const FrameTextures& textur
                                 .cloud_color = image_or_black(textures.cloud_color),
                                 .cloud_distance = image_or_black(textures.cloud_distance)});
                       }};
-    for (const rg::GraphImageHandle image : {textures.aerial_perspective, textures.fog_volume,
-                                             textures.cloud_color, textures.cloud_distance}) {
+    for (const rg::GraphImageHandle image :
+         {textures.aerial_perspective, textures.fog_volume, textures.cloud_color,
+          textures.cloud_distance, textures.cloud_shadow}) {
         if (image.valid()) {
             pass.images.push_back({.image = image});
         }

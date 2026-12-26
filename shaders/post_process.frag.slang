@@ -19,6 +19,7 @@ import layouts.frame;
 import layouts.lighting;
 #include "atmosphere_common.slang"
 #include "cloud_rays.slang"
+#include "cloud_shadow.slang"
 #include "environment_params.slang"
 #include "frame_block.slang"
 #include "fog_common.slang"
@@ -83,9 +84,37 @@ float4 sample_fog_volume(FogParams params, float2 uv, float distance) {
     return frame.fog_volume.SampleLevel(frame.linear_clamp, float3(uv, (s - 0.5) / count), 0.0);
 }
 
+// The part of the sun that the clouds leave to the fog on a ray between two distances, by what each
+// stretch sends to the camera: the shafts between clouds. The stretches grow with the distance, and
+// their places change from pixel to pixel, so that their ends do not show.
+float fog_cloud_visibility(FogParams params, CloudShadowParams clouds, float2 uv, float3 direction,
+                           float start, float end) {
+    static const uint kStretches = 16;
+    const float2 pixel = floor(uv * pc.screen_size);
+    const float place = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+    const float3 origin = pc.camera_position.xyz + direction * start;
+    const float length = min(end - start, 1.0 / clouds.inverse_extent);
+    float seen = 1.0; // the transmittance up to the stretch
+    float before = 0.0;
+    float lit = 0.0;
+    float all = 0.0;
+    for (uint i = 0; i < kStretches; ++i) {
+        const float part = float(i + 1) / float(kStretches);
+        const float after = length * part * part;
+        const float beyond = exp(-height_fog_optical_depth(params, origin, direction, after));
+        const float weight = max(seen - beyond, 1e-6);
+        lit += weight * cloud_shadow_visibility(clouds, frame.cloud_shadow_map, frame.linear_clamp,
+                                                origin + direction * lerp(before, after, place));
+        all += weight;
+        seen = beyond;
+        before = after;
+    }
+    return lit / all;
+}
+
 // The volumetric height fog (ADR-0034 sections 1 to 4) over [0, distance] of the ray from the
 // camera along `direction`: the volume up to the volumetric distance (when this frame wrote it;
-// before that the analytic fog covers the whole ray), the analytic fog lit by the unshadowed sun and
+// before that the analytic fog covers the whole ray), the analytic fog lit by the sun, which only clouds shade, and
 // the sky beyond it, composed front to back. Radiance is pre-exposed by `exposure`.
 float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, float exposure) {
     const FogParams params = frame.fog[0];
@@ -114,7 +143,12 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
         const LightData sun = frame.lights[0];
         const float travel_length = length(sun.position_or_direction);
         if (sun.intensity > 0.0 && travel_length > 0.0) {
-            incident += sun.color * sun.intensity *
+            const CloudShadowParams clouds = frame.cloud_shadow[0];
+            const float visibility =
+                (clouds.flags & kCloudShadowReadable) != 0u
+                    ? fog_cloud_visibility(params, clouds, uv, direction, analytic_start, distance)
+                    : 1.0;
+            incident += sun.color * (sun.intensity * visibility) *
                         henyey_greenstein_phase(params.anisotropy,
                                                 dot(direction, -sun.position_or_direction /
                                                                    travel_length));

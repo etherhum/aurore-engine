@@ -3,6 +3,7 @@
 // by a pass with the frame block.
 #include "atmosphere_common.slang"
 #include "cloud_common.slang"
+#include "cloud_shadow.slang"
 #include "environment_params.slang"
 #include "fog_common.slang"
 #include "frame_block.slang"
@@ -10,7 +11,8 @@
 // lit_common.slang's ambient term without an environment.
 static const float3 kCloudAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
 
-// How far towards the sun the clouds are looked up (m), in steps that double.
+// How far towards the sun the clouds are looked up (m), in steps that double. The clouds' shadow map
+// holds those beyond.
 static const float kLightDistance = 1575.0;
 // The phase of light scattered once, and of light scattered many times: the second loses less on its
 // way and has less direction.
@@ -89,6 +91,10 @@ float3 cloud_light(CloudImages images, AtmosphereParams air, CloudRayLight ray,
         light_distance += light_step;
         light_step *= 2.0;
     }
+    const float beyond = cloud_shadow_visibility(
+        frame.cloud_shadow[0], frame.cloud_shadow_map, frame.linear_clamp,
+        camera_position + offset + air.sun_direction * kLightDistance);
+    towards_sun -= log(max(beyond, 1e-4));
     const float3 sun = air.sun_illuminance * sun_through_air(air, offset, altitude, radius) *
                        ((ray.phase_once * exp(-towards_sun) +
                          ray.phase_many * exp(-towards_sun * kManyExtinction)) *

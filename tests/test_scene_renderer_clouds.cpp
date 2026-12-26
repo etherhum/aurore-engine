@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "counting_device.hpp"
+#include "frame_block.hpp"
 #include "log_capture.hpp"
 #include "view_graph.hpp"
 
@@ -83,8 +84,9 @@ template <typename Push> Push last_push(const Frame& frame) {
 
 test::GroupBind march_bind(const Frame& frame) {
     const std::vector<test::GroupBind> binds = frame.pass_binds();
-    const auto found = std::ranges::find_if(
-        binds, [](const test::GroupBind& bind) { return bind.sampled("shape").valid(); });
+    const auto found = std::ranges::find_if(binds, [](const test::GroupBind& bind) {
+        return bind.sampled("shape").valid() && bind.sampled("scene_depth").valid();
+    });
     REQUIRE(found != binds.end());
     return *found;
 }
@@ -117,7 +119,9 @@ bool post_draws_clouds(const Frame& frame) {
             gpu_layouts::kPostClouds) != 0;
 }
 
-const std::vector<std::string> kMarchOnly{"Cloud march", "Cloud history"};
+// Without the noise and the map, which stay.
+const std::vector<std::string> kMarchOnly{"Cloud shadows", "Cloud shadow blur", "Cloud march",
+                                          "Cloud history"};
 
 } // namespace
 
@@ -127,8 +131,9 @@ TEST_CASE("a frame with clouds marches them and the post pass draws them",
     SceneRenderer renderer(f.device, cloud_desc());
 
     const Frame& first = f.run(renderer);
-    CHECK(cloud_passes(first) ==
-          std::vector<std::string>{"Cloud noise", "Cloud map", "Cloud march", "Cloud history"});
+    CHECK(cloud_passes(first) == std::vector<std::string>{"Cloud noise", "Cloud map",
+                                                          "Cloud shadows", "Cloud shadow blur",
+                                                          "Cloud march", "Cloud history"});
     CHECK(renderer.frame_stats().clouds_active);
     CHECK(renderer.frame_stats().clouds_recorded);
     CHECK(post_draws_clouds(first));
@@ -164,8 +169,9 @@ TEST_CASE("a frame with clouds marches them and the post pass draws them",
     CHECK(cloud_passes(f.run(renderer)) == kMarchOnly);
     f.clouds.high.coverage = 0.5F;
     const Frame& changed = f.run(renderer);
-    CHECK(cloud_passes(changed) ==
-          std::vector<std::string>{"Cloud map", "Cloud march", "Cloud history"});
+    CHECK(cloud_passes(changed) == std::vector<std::string>{"Cloud map", "Cloud shadows",
+                                                            "Cloud shadow blur", "Cloud march",
+                                                            "Cloud history"});
     CHECK(march_record(f.device, changed).coverage[1] == 0.5F);
 }
 
@@ -396,4 +402,39 @@ TEST_CASE("the march starts at the camera while no volume holds the near clouds"
     // The start moves among clouds: the last frame has them twice, and does not count.
     CHECK(march_push(f.run(renderer)).start > 0.0F);
     CHECK_FALSE(renderer.frame_stats().cloud_history_used);
+}
+
+TEST_CASE("the clouds' shadows reach every pass that the sun lights", "[scene_renderer][clouds]") {
+    Fixture f;
+    SceneRenderer renderer(f.device, cloud_desc());
+    const auto shadow = [&] {
+        const test::FrameBlock block(f.device, renderer);
+        return std::pair(block.values().sampled("cloud_shadow_map"),
+                         f.device.read_record<lighting::CloudShadowParams>(
+                             block.values().range("cloud_shadow")));
+    };
+
+    // The first frame makes the map, and the next ones read it.
+    static_cast<void>(f.run(renderer));
+    CHECK(shadow().second.flags == 0);
+    static_cast<void>(f.run(renderer));
+    const auto [map, record] = shadow();
+    CHECK(record.flags == lighting::kCloudShadowReadable);
+    REQUIRE(f.device.sampled_image_desc(map) != nullptr);
+    CHECK(f.device.sampled_image_desc(map)->width == renderer.quality().clouds.shadow_size);
+
+    SECTION("another level has a map of its own size") {
+        REQUIRE_FALSE(renderer.set_quality(quality_profile(QualityLevel::Low)).has_value());
+        static_cast<void>(f.run(renderer));
+        CHECK(shadow().second.flags == 0);
+        static_cast<void>(f.run(renderer));
+        CHECK(f.device.sampled_image_desc(shadow().first)->width ==
+              quality_profile(QualityLevel::Low).clouds.shadow_size);
+    }
+    SECTION("no clouds, no shadow") {
+        f.input.clouds = nullptr;
+        CHECK(cloud_passes(f.run(renderer)).empty());
+        CHECK(shadow().second.flags == 0);
+        CHECK_FALSE(shadow().first == map);
+    }
 }

@@ -215,6 +215,20 @@ float2 cloud_layer_span(float camera_height, float rise, float low, float high, 
     return float2(max(outer.x, 0.0), meets_inner && inner.x > 0.0 ? inner.x : outer.y);
 }
 
+// The stretch, start and end in metres, over which a line through a point at `height` rises from the
+// height `low` to `high`. It may lie behind the point. Of a line that never sinks to `low`, from its
+// lowest point. The end is not after the start when there is none.
+float2 cloud_rising_span(float height, float rise, float low, float high, float radius) {
+    float2 outer;
+    float2 inner;
+    if (!cloud_shell_hits(height, rise, high, radius, outer)) {
+        return float2(0.0, 0.0);
+    }
+    return float2(cloud_shell_hits(height, rise, low, radius, inner) ? inner.y
+                                                                     : 0.5 * (outer.x + outer.y),
+                  outer.y);
+}
+
 // The images and the record that a cloud lookup reads.
 struct CloudImages {
     CloudParams params;

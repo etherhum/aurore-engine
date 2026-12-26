@@ -260,3 +260,74 @@ TEST_CASE("clouds are within reach between the base and the top of a layer that 
     settings.density = 0.0F;
     CHECK_FALSE(clouds_within(settings, 1500.0F, 128.0F));
 }
+
+TEST_CASE("the shadow map of the clouds stays in place in the world", "[lighting][clouds]") {
+    const CloudSettings settings;
+    constexpr std::uint32_t kSize = 512;
+    const glm::vec3 point(700.0F, 30.0F, -400.0F);
+    for (const glm::vec3& light : {glm::vec3(0.4F, 0.8F, -0.3F), glm::vec3(1.0F, 0.02F, 0.0F),
+                                   glm::vec3(0.0F, 1.0F, 0.0F)}) {
+        const glm::vec3 toward_sun = glm::normalize(light);
+        glm::vec2 first(0.0F);
+        for (int step = 0; step < 20; ++step) {
+            const glm::vec3 camera = glm::vec3(3.7F, 1.3F, -5.1F) * static_cast<float>(step);
+            const CloudShadowParams params =
+                make_cloud_shadow_params(settings, camera, toward_sun, kSize);
+            const glm::vec2 texel = cloud_shadow_uv(params, point) * static_cast<float>(kSize);
+            CHECK(texel.x > 0.0F);
+            CHECK(texel.y < static_cast<float>(kSize));
+            // The same part of a texel, whichever texel it is.
+            const glm::vec2 part = texel - glm::floor(texel);
+            if (step == 0) {
+                first = part;
+            }
+            const glm::vec2 moved = glm::abs(part - first);
+            CHECK(glm::min(moved.x, 1.0F - moved.x) < 0.01F);
+            CHECK(glm::min(moved.y, 1.0F - moved.y) < 0.01F);
+            // All points on the way to the sun share it.
+            CHECK(glm::distance(cloud_shadow_uv(params, point + (toward_sun * 3000.0F)),
+                                cloud_shadow_uv(params, point)) < 1e-4F);
+        }
+    }
+    CHECK(make_cloud_shadow_params(settings, point, {1.0F, 0.0F, 0.0F}, kSize).inverse_extent ==
+          0.0F);
+}
+
+TEST_CASE("the clouds shade what lies behind them, and part of what is among them",
+          "[lighting][clouds]") {
+    CloudSettings settings;
+    settings.low.coverage = 0.25F;
+    CloudShadowParams params =
+        make_cloud_shadow_params(settings, glm::vec3(0.0F), {0.0F, 1.0F, 0.0F}, 512);
+    // Clouds from 1.2 to 1.8 km up that hide 80% of the sun.
+    const glm::vec3 texel = glm::vec3(1.0F, -1.5F, 0.3F) * 0.8F;
+    CHECK(cloud_shadow_visibility(params, texel, glm::vec3(0.0F)) == 1.0F); // not readable yet
+    params.flags = kCloudShadowReadable;
+    const auto at = [&](float height) {
+        return cloud_shadow_visibility(params, texel, {0.0F, height, 0.0F});
+    };
+    CHECK(at(0.0F) == Approx(0.2F));
+    CHECK(at(1100.0F) == Approx(0.2F));
+    CHECK(at(1500.0F) == Approx(0.6F));
+    CHECK(at(1900.0F) == 1.0F);
+    CHECK(cloud_shadow_visibility(params, glm::vec3(0.0F), glm::vec3(0.0F)) == 1.0F);
+    // Beyond the map there is only the coverage to go by.
+    CHECK(cloud_shadow_visibility(params, texel, {kCloudShadowExtent, 0.0F, 0.0F}) ==
+          Approx(0.75F));
+}
+
+TEST_CASE("the light crosses a layer once, on its way down", "[lighting][clouds]") {
+    const auto span = [](float height, float rise) {
+        return cloud_rising_span(height, rise, 1200.0F, 3000.0F, kPlanet);
+    };
+    CHECK(span(0.0F, 1.0F).x == Approx(1200.0F).margin(1.0));
+    CHECK(span(0.0F, 1.0F).y == Approx(3000.0F).margin(1.0));
+    // From above, the layer lies behind.
+    CHECK(span(5000.0F, 1.0F).x == Approx(-3800.0F).margin(1.0));
+    CHECK(span(5000.0F, 1.0F).y == Approx(-2000.0F).margin(1.0));
+    // A line that passes over the base, from its lowest point.
+    CHECK(span(2000.0F, 0.0F).x == Approx(0.0F).margin(1.0));
+    CHECK(span(2000.0F, 0.0F).y > 100000.0F);
+    const glm::vec2 over = span(4000.0F, 0.0F);
+    CHECK_FALSE(over.y > over.x);
+}

@@ -360,6 +360,7 @@ private:
         std::size_t atmosphere = 0;
         std::size_t fog = 0;
         std::size_t clouds = 0;
+        std::size_t cloud_shadow = 0;
         std::size_t terrain = 0;
         std::size_t vegetation = 0;
         std::size_t lights = 0;
@@ -380,6 +381,7 @@ private:
     lighting::AtmosphereParams atmosphere_record_{};
     lighting::FogParams fog_record_{};
     lighting::CloudParams cloud_record_{};
+    lighting::CloudShadowParams cloud_shadow_record_{};
     TerrainParams terrain_record_{};
     std::vector<gpu_layouts::MaterialParams> materials_;
 

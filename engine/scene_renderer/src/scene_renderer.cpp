@@ -96,6 +96,7 @@ void SceneRenderer::create_frame_resources() {
     record_offsets_.atmosphere = place(sizeof(lighting::AtmosphereParams));
     record_offsets_.fog = place(sizeof(lighting::FogParams));
     record_offsets_.clouds = place(sizeof(lighting::CloudParams));
+    record_offsets_.cloud_shadow = place(sizeof(lighting::CloudShadowParams));
     record_offsets_.terrain = place(sizeof(TerrainParams));
     record_offsets_.vegetation = place(sizeof(VegetationParams));
     record_offsets_.lights = place(lighting::kMaxLights * sizeof(lighting::LightData));
@@ -328,8 +329,11 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     frame_->stats.clouds_recorded = false;
     frame_->stats.cloud_history_used = false;
     cloud_record_ = {};
+    cloud_shadow_record_ = {};
+    frame_->cloud_shadows = false;
     if (input.upload_environment) {
         cloud_record_ = cloud_feature_->prepare(*frame_, input, fog_record_.volumetric_distance);
+        cloud_shadow_record_ = cloud_feature_->prepare_shadow(*frame_, input, atmosphere_record_);
     }
 
     materials_.assign(input.materials.begin(), input.materials.end());
@@ -389,6 +393,7 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     put(record_offsets_.atmosphere, &atmosphere_record_, sizeof(atmosphere_record_));
     put(record_offsets_.fog, &fog_record_, sizeof(fog_record_));
     put(record_offsets_.clouds, &cloud_record_, sizeof(cloud_record_));
+    put(record_offsets_.cloud_shadow, &cloud_shadow_record_, sizeof(cloud_shadow_record_));
     put(record_offsets_.terrain, &terrain_record_, sizeof(terrain_record_));
     put(record_offsets_.vegetation, &frame_->vegetation, sizeof(frame_->vegetation));
     const std::size_t light_bytes = std::span(frame_->lights.lights).size_bytes();
@@ -416,6 +421,8 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         record(record_offsets_.atmosphere, sizeof(lighting::AtmosphereParams));
     frame_->fog_record = record(record_offsets_.fog, sizeof(lighting::FogParams));
     frame_->cloud_record = record(record_offsets_.clouds, sizeof(lighting::CloudParams));
+    frame_->cloud_shadow_record =
+        record(record_offsets_.cloud_shadow, sizeof(lighting::CloudShadowParams));
     frame_->vegetation_record = record(record_offsets_.vegetation, sizeof(VegetationParams));
     frame_block_ = {
         {"lights", frame_->light_records},
@@ -443,6 +450,9 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         {"fog", frame_->fog_record},
         {"fog_volume",
          image_or(frame_->stats.fog_volume_bound, fog_feature_->volume(), black_volume_)},
+        {"cloud_shadow", frame_->cloud_shadow_record},
+        {"cloud_shadow_map",
+         image_or(frame_->cloud_shadows, cloud_feature_->shadow_map(), black_image_)},
         {"linear_clamp", rhi::StaticSampler::LinearClamp}};
     scene_block_ = {
         {"materials", record(record_offsets_.materials,
