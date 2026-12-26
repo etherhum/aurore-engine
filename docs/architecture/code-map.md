@@ -45,22 +45,22 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1755 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
-| `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
+| `scene_io` | core, ecs, world, nlohmann_json | 23 | 3535 | 42k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7252 | 98k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
 | `stb_image` | - | 1 | 7 | <1k |
-| `world` | core, ecs, physics_types | 21 | 2502 | 31k |
+| `world` | core, ecs, physics_types | 24 | 2793 | 34k |
 
 ### Other trees
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 195 | 28087 | 337k |
+| `editor/` | 195 | 28089 | 337k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 227 | 70341 | 892k |
+| `tests/` | 228 | 70657 | 896k |
 | `shaders/` | 67 | 4872 | 64k |
 
 ### Most-included project headers
@@ -69,8 +69,8 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/world/components.hpp` | 95 |
-| `aurore/scene_io/scene.hpp` | 76 |
+| `aurore/world/components.hpp` | 96 |
+| `aurore/scene_io/scene.hpp` | 77 |
 | `aurore/core/logging.hpp` | 64 |
 | `aurore/core/utf8.hpp` | 59 |
 | `editor/edit_history.hpp` | 58 |
@@ -97,7 +97,7 @@ Read these in ranges.
 | `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
 | `samples/atmosphere_check/main.cpp` | 776 |
 | `engine/rhi/vulkan/src/vulkan_device.cpp` | 766 |
-| `engine/scene_io/src/scene.cpp` | 718 |
+| `engine/scene_io/src/scene.cpp` | 736 |
 | `editor/kit/widgets.cpp` | 666 |
 | `engine/scene_io/src/component_serialization.cpp` | 625 |
 

@@ -193,6 +193,16 @@ nlohmann::json migrate_scene_v5_to_v6(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v6_to_v7(nlohmann::json document) {
+    if (document_version(document) != 6) {
+        throw std::invalid_argument("scene migration: version 6 to 7 needs a version 6 document");
+    }
+    document.erase("clouds");
+    document.erase("weather");
+    document["version"] = 7;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -214,6 +224,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     }
     if (document_version(document) == 5) {
         document = migrate_scene_v5_to_v6(std::move(document));
+    }
+    if (document_version(document) == 6) {
+        document = migrate_scene_v6_to_v7(std::move(document));
     }
     return document;
 }

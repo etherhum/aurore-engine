@@ -2,6 +2,7 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 #include <aurore/ecs/view.hpp>
+#include <aurore/scene_io/cloud_settings.hpp>
 #include <aurore/scene_io/component_serialization.hpp>
 #include <aurore/scene_io/environment_settings.hpp>
 #include <aurore/scene_io/fog_settings.hpp>
@@ -9,6 +10,7 @@
 #include <aurore/scene_io/scene_migration.hpp>
 #include <aurore/scene_io/sidecars.hpp>
 #include <aurore/scene_io/sky_settings.hpp>
+#include <aurore/scene_io/weather.hpp>
 #include <aurore/scene_io/wind_settings.hpp>
 #include <aurore/world/terrain.hpp>
 #include <aurore/world/vegetation.hpp>
@@ -208,8 +210,8 @@ std::expected<nlohmann::json, core::Error> entity_to_json(const ecs::Registry& r
     return entity_json;
 }
 
-// The scene-level entries (ADR-0023, ADR-0033, ADR-0034, ADR-0037): the exposure and the wind are
-// always written, the environment, the sky and the fog only when the scene has them.
+// The scene-level entries (ADR-0023, ADR-0033, ADR-0034, ADR-0037, ADR-0055): the exposure and the
+// wind are always written, the others only when the scene has them.
 void settings_to_json(const Scene& scene, nlohmann::json& root) {
     if (scene.environment().has_value()) {
         root["environment"] = environment_settings_to_json(*scene.environment());
@@ -222,6 +224,12 @@ void settings_to_json(const Scene& scene, nlohmann::json& root) {
         root["fog"] = fog_settings_to_json(*scene.fog());
     }
     root["wind"] = wind_settings_to_json(scene.wind());
+    if (scene.clouds().has_value()) {
+        root["clouds"] = cloud_settings_to_json(*scene.clouds());
+    }
+    if (scene.weather().has_value()) {
+        root["weather"] = weather_to_json(*scene.weather());
+    }
 }
 
 std::expected<SaveDocument, core::Error> build_save_document(Scene& scene, std::string_view stem) {
@@ -505,14 +513,16 @@ validate_entities(const nlohmann::json& entities, const ecs::Registry& registry,
     return guids;
 }
 
-// The scene-level entries of a document; an absent key is the default (no environment, sky or
-// fog; the default exposure and wind), a malformed value one warning and the default.
+// The scene-level entries of a document; an absent key is the default (the default exposure and
+// wind, none of the others), a malformed value one warning and the default.
 struct SceneSettings {
     std::optional<world::EnvironmentSettings> environment;
     world::ExposureSettings exposure;
     std::optional<world::SkySettings> sky;
     std::optional<world::FogSettings> fog;
     world::WindSettings wind;
+    std::optional<world::CloudSettings> clouds;
+    std::optional<world::Weather> weather;
 };
 
 template <typename Parse>
@@ -556,6 +566,12 @@ SceneSettings read_settings(const nlohmann::json& root, const std::filesystem::p
     });
     read_setting(root, "wind", path, [&](const nlohmann::json& j) {
         return take(wind_settings_from_json(j), settings.wind);
+    });
+    read_setting(root, "clouds", path, [&](const nlohmann::json& j) {
+        return take(cloud_settings_from_json(j), settings.clouds);
+    });
+    read_setting(root, "weather", path, [&](const nlohmann::json& j) {
+        return take(weather_from_json(j), settings.weather);
     });
     return settings;
 }
@@ -703,7 +719,7 @@ std::expected<void, core::Error> Scene::load(const std::filesystem::path& path) 
     if (!guids) {
         return std::unexpected(std::move(guids.error()));
     }
-    const SceneSettings settings = read_settings(*root, path);
+    SceneSettings settings = read_settings(*root, path);
     if (auto created = create_entities(*this, *entities, *guids, path); !created) {
         return created;
     }
@@ -712,6 +728,8 @@ std::expected<void, core::Error> Scene::load(const std::filesystem::path& path) 
     sky_ = settings.sky;
     fog_ = settings.fog;
     wind_ = settings.wind;
+    clouds_ = settings.clouds;
+    weather_ = std::move(settings.weather);
     return {};
 }
 

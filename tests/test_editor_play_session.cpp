@@ -163,6 +163,9 @@ Fixture make_fixture() {
     scene.set_fog(aurore::world::FogSettings{.density = 0.07F, .base_height = 1.5F});
     // And the wind (ADR-0037 section 5, 0038:T002).
     scene.set_wind(aurore::world::WindSettings{.velocity = {0.5F, 0.0F, -2.0F}, .gustiness = 0.7F});
+    // And the clouds and the weather (ADR-0055, 0052:T002).
+    scene.set_clouds(aurore::world::CloudSettings{.low_coverage = 0.8F});
+    scene.set_weather(aurore::world::Weather{.states = {{.name = "Clear", .conditions = {}}}});
     return f;
 }
 
@@ -347,6 +350,10 @@ TEST_CASE("The Play copy carries every registered component, the hierarchy and t
     CHECK(copy.scene->sky() == f.scene->sky());
     CHECK(copy.scene->fog() == f.scene->fog());
     CHECK(copy.scene->wind() == f.scene->wind());
+    REQUIRE(copy.scene->clouds().has_value());
+    CHECK(copy.scene->clouds() == f.scene->clouds());
+    REQUIRE(copy.scene->weather().has_value());
+    CHECK(copy.scene->weather() == f.scene->weather());
     // The two authored bodies and the terrain's height field (0037:T001a).
     CHECK(count_physics_bodies(runtime).total == 3);
 }

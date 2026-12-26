@@ -1,25 +1,10 @@
 #include <aurore/scene_io/sky_settings.hpp>
 
-#include <cmath>
 #include <nlohmann/json.hpp>
 
+#include "json_numbers.hpp"
+
 namespace aurore::scene_io {
-
-namespace {
-
-// A finite JSON number as a float; nullopt for anything else (as environment_settings.cpp).
-std::optional<float> finite_number(const nlohmann::json& value) {
-    if (!value.is_number()) {
-        return std::nullopt;
-    }
-    const double number = value.get<double>();
-    if (!std::isfinite(number) || std::abs(number) > 3.0e38) {
-        return std::nullopt;
-    }
-    return static_cast<float>(number);
-}
-
-} // namespace
 
 nlohmann::json exposure_settings_to_json(const world::ExposureSettings& settings) {
     nlohmann::json json = nlohmann::json::object();

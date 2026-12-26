@@ -474,7 +474,6 @@ TEST_CASE("the version 4 to 5 migration moves the fog's wind into the scene wind
 
     CHECK_THROWS_AS(scene_io::migrate_scene_v4_to_v5(nlohmann::json{{"version", 3}}),
                     std::invalid_argument);
-    CHECK(scene_io::kSceneFileVersion == 6);
 }
 
 TEST_CASE("a version 4 fog scene loads with the same fog and the same drift",

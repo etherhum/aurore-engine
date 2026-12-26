@@ -17,10 +17,12 @@
 #include <span>
 #include <variant>
 
+#include "aurore/world/cloud_settings.hpp"
 #include "aurore/world/components.hpp"
 #include "aurore/world/environment_settings.hpp"
 #include "aurore/world/fog_settings.hpp"
 #include "aurore/world/sky_settings.hpp"
+#include "aurore/world/weather.hpp"
 #include "aurore/world/wind_settings.hpp"
 
 namespace aurore::world {
@@ -96,6 +98,9 @@ template <> std::span<const Field<ExposureSettings>> fields_of<ExposureSettings>
 template <> std::span<const Field<SkySettings>> fields_of<SkySettings>();
 template <> std::span<const Field<FogSettings>> fields_of<FogSettings>();
 template <> std::span<const Field<WindSettings>> fields_of<WindSettings>();
+template <> std::span<const Field<CloudSettings>> fields_of<CloudSettings>();
+// Its state is not described: choosing one needs the weather.
+template <> std::span<const Field<WeatherStep>> fields_of<WeatherStep>();
 
 // The numbers of `field`; none for a switch, a choice or a rotation.
 template <typename Owner>
@@ -166,6 +171,8 @@ inline constexpr float kMaxAuthoredFogBaseHeight = 1000.0F; // meters, below zer
 inline constexpr float kMaxAuthoredFogHeightFalloff = 10.0F;
 inline constexpr float kMinAuthoredFogNoiseScale = 0.1F; // meters
 inline constexpr float kMaxAuthoredFogNoiseScale = 1000.0F;
-inline constexpr float kMaxAuthoredWindSpeed = 100.0F; // m/s, per axis
+inline constexpr float kMaxAuthoredWindSpeed = 100.0F;    // m/s, per axis
+inline constexpr float kMaxAuthoredCloudDensity = 0.5F;   // 1/m: opaque after a few metres
+inline constexpr float kMaxAuthoredWeatherTime = 3600.0F; // s
 
 } // namespace aurore::world

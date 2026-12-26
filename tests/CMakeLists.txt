@@ -83,6 +83,7 @@ add_executable(aurore_cpu_tests
     test_scene_save_load.cpp
     test_scene_save_commit.cpp
     test_scene_migration.cpp
+    test_weather.cpp
     test_terrain.cpp
     test_terrain_collision.cpp
     test_asset_id.cpp

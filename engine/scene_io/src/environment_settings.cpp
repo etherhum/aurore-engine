@@ -1,8 +1,9 @@
 #include <aurore/scene_io/environment_settings.hpp>
 
-#include <cmath>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
+
+#include "json_numbers.hpp"
 
 namespace aurore::scene_io {
 
@@ -19,19 +20,6 @@ namespace {
 
 EnvironmentParse malformed(std::string error) {
     return {.settings = std::nullopt, .error = std::move(error)};
-}
-
-// A finite JSON number as a float; nullopt for anything else (a string, a boolean, null, an
-// infinity or NaN cannot occur in JSON text but can in a value built in memory).
-std::optional<float> finite_number(const nlohmann::json& value) {
-    if (!value.is_number()) {
-        return std::nullopt;
-    }
-    const double number = value.get<double>();
-    if (!std::isfinite(number) || std::abs(number) > 3.0e38) {
-        return std::nullopt;
-    }
-    return static_cast<float>(number);
 }
 
 } // namespace

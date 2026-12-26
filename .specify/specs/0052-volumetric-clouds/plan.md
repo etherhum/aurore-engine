@@ -4,7 +4,7 @@ Status: APPROVED (2026-12-26) — [decision batch](spec.md#decisions), [ADR-0055
 
 ## Design
 
-- **Maps and noise.** A cloud map of 512² with the density of both layers, tiling over 32 km, made again when coverage or seed change. Shape noise 128³ (Perlin-Worley and Worley), detail noise 32³. All computed on the GPU for the first scene with clouds.
+- **Maps and noise.** A cloud map of 512² with the density of both layers, tiling over 32 km, made again when coverage changes. Its seed is fixed: weather states with different seeds could not blend without a jump. Shape noise 128³ (Perlin-Worley and Worley), detail noise 32³. All computed on the GPU for the first scene with clouds.
 - **Density.** The map gives the place, a profile over the height gives the kind (flat, heaped, towering), the noise carves the edges. One shader file serves every pass, and a C++ twin in `lighting` is the reference of the tests.
 - **Near.** `fog_inject.comp.slang` adds the clouds' density to the fog's in the volume. A scene with clouds and no fog uses the volume with an empty fog.
 - **Far.** The march starts where the volume ends, or at the layer, with an offset that changes each frame. Its step is halved at the edge of a cloud, each step is integrated exactly, and it stops at the scene's depth or when nothing more shows. It returns light, transmittance and the depth weighted by transmittance.
