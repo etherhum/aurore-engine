@@ -72,6 +72,7 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/environment_diffuse_projection.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_noise.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_map.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/cloud_thin_map.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_march.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_history.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_shadow.comp.slang"

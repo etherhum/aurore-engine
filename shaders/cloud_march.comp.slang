@@ -17,6 +17,7 @@ struct PassResources {
     Texture2D<float4> map;
     Texture3D<float4> shape;
     Texture3D<float4> detail;
+    Texture2D<float4> thin; // black in a frame without thin clouds
     SamplerState linear_repeat;
     DepthTexture2D scene_depth;
     [format("rgba16f")]
@@ -73,6 +74,17 @@ uint chosen_pixel(uint2 square, uint2 half_size) {
     return first;
 }
 
+// Adds the thin clouds at `distance` behind what the ray has met. They count as no farther than where
+// the others start to fade: they have a fade of their own.
+void thin_layer(float4 layer, float distance, inout float3 light, inout float transmittance,
+                inout float weighted_distance, inout float weight) {
+    const float stopped = transmittance * (1.0 - layer.a);
+    light += layer.rgb * transmittance;
+    weighted_distance += min(distance, kCloudFadeStart) * stopped;
+    weight += stopped;
+    transmittance *= layer.a;
+}
+
 [shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= pc.width || id.y >= pc.height) {
         return;
@@ -100,10 +112,12 @@ uint chosen_pixel(uint2 square, uint2 half_size) {
         cloud_surface_distance(pass.scene_depth, pixel, scene_size, pc.depth_scale, pc.depth_offset,
                                dot(direction, normalize(pc.ray_centre.xyz)));
     float limit = surface;
+    float thin_limit = surface < kCloudFadeEnd ? surface : kCloudThinEnd;
     float2 ground;
     if (camera_height > 0.0 && cloud_shell_hits(camera_height, direction.y, 0.0, radius, ground) &&
         ground.x > 0.0) {
         limit = min(limit, ground.x);
+        thin_limit = min(thin_limit, ground.x);
     }
 
     // The layers, nearest first.
@@ -128,7 +142,19 @@ uint chosen_pixel(uint2 square, uint2 half_size) {
     // The fog's volume holds the clouds up to its end, and no stretch is marched twice where layers
     // overlap.
     float reached = pc.start;
-    for (uint span = 0; span < 2 && transmittance > kOpaque; ++span) {
+    // The thin clouds take their turn among the steps.
+    float thin = cloud_thin_distance(clouds, camera_height, direction.y, radius, thin_limit);
+    for (uint span = 0; span < 3 && transmittance > kOpaque; ++span) {
+        const bool last = span == 2; // only the thin clouds are left
+        if (thin < thin_limit && (last || (spans[span].y > spans[span].x && spans[span].x >= thin))) {
+            const float4 layer = cloud_thin_light(images, pass.thin, air, ray_light,
+                                                  pc.camera_position.xyz, direction, thin);
+            thin_layer(layer, thin, light, transmittance, weighted_distance, weight);
+            thin = kCloudThinEnd * 2.0; // done
+        }
+        if (last || !(spans[span].y > spans[span].x)) {
+            continue;
+        }
         const float end = min(spans[span].y, limit);
         const float longest = max(spans[span].y - spans[span].x, 0.0) / kSpanSteps;
         float t = max(spans[span].x, reached);
@@ -139,6 +165,12 @@ uint chosen_pixel(uint2 square, uint2 half_size) {
         uint empty = 0;
         while (t < end && steps < pc.max_steps && transmittance > kOpaque) {
             ++steps;
+            if (t >= thin) {
+                const float4 layer = cloud_thin_light(images, pass.thin, air, ray_light,
+                                                      pc.camera_position.xyz, direction, thin);
+                thin_layer(layer, thin, light, transmittance, weighted_distance, weight);
+                thin = kCloudThinEnd * 2.0; // done
+            }
             // A step stands for the stretch [t, t + length], looked up in its middle.
             const float fine = min(kNearStep + t * kStepGrowth, longest) * pc.step_scale;
             const float length = min((inside ? fine : fine * 2.0) * part, end - t);

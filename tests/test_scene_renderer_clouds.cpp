@@ -176,6 +176,40 @@ TEST_CASE("a frame with clouds marches them and the post pass draws them",
     CHECK(march_record(f.device, changed).coverage[1] == 0.5F);
 }
 
+TEST_CASE("the thin clouds add one lookup, and nothing where there are none",
+          "[scene_renderer][clouds]") {
+    Fixture f;
+    SceneRenderer renderer(f.device, cloud_desc());
+    const auto thin_width = [&](const Frame& frame) {
+        const auto* image = f.device.sampled_image_desc(march_bind(frame).sampled("thin"));
+        return image != nullptr ? image->width : 0U;
+    };
+    static_cast<void>(f.run(renderer));
+    const Frame& without = f.run(renderer);
+    CHECK(cloud_passes(without) == kMarchOnly);
+    CHECK(march_record(f.device, without).thin_coverage == 0.0F);
+    CHECK(thin_width(without) == 1); // the black image
+
+    // Their pattern is made once, whatever the coverage.
+    f.clouds.thin_coverage = 0.5F;
+    const Frame& first = f.run(renderer);
+    CHECK(cloud_passes(first) == std::vector<std::string>{"Cloud thin map", "Cloud shadows",
+                                                          "Cloud shadow blur", "Cloud march",
+                                                          "Cloud history"});
+    CHECK(march_record(f.device, first).thin_coverage == 0.5F);
+    f.clouds.thin_coverage = 0.8F;
+    const Frame& changed = f.run(renderer);
+    CHECK(cloud_passes(changed) == kMarchOnly);
+    CHECK(thin_width(changed) == lighting::kCloudThinMapSize);
+
+    // Alone in the sky they cast no shadow.
+    f.clouds.low.coverage = 0.0F;
+    const Frame& alone = f.run(renderer);
+    CHECK(cloud_passes(alone) ==
+          std::vector<std::string>{"Cloud map", "Cloud march", "Cloud history"});
+    CHECK(post_draws_clouds(alone));
+}
+
 TEST_CASE("a frame without clouds, or without the sky they need, records none",
           "[scene_renderer][clouds]") {
     Fixture f;

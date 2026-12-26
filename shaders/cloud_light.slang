@@ -114,3 +114,45 @@ float3 cloud_light(CloudImages images, AtmosphereParams air, CloudRayLight ray,
     return sun + 0.5 * kSkyWeight *
                      (ray.sky * lerp(0.35, 1.0, height) + ray.ground * lerp(0.6, 0.1, height));
 }
+
+// The thin clouds, which are high, show beyond the others (m).
+static const float kCloudThinEnd = 200000.0;
+
+// How far along a ray the thin clouds are, or `none` when it does not meet them before that.
+float cloud_thin_distance(CloudParams clouds, float camera_height, float rise, float radius,
+                          float none) {
+    float2 hits;
+    if (!(clouds.thin_coverage > 0.0) ||
+        !cloud_shell_hits(camera_height, rise, kCloudThinHeight, radius, hits)) {
+        return none;
+    }
+    const float distance = hits.x > 0.0 ? hits.x : hits.y;
+    return distance > 0.0 ? min(distance, none) : none;
+}
+
+// The light that the thin clouds at `distance` send to the camera (rgb), and their transmittance (a).
+float4 cloud_thin_light(CloudImages images, Texture2D<float4> pattern, AtmosphereParams air,
+                        CloudRayLight ray, float3 camera_position, float3 direction, float distance) {
+    const float radius = cloud_planet_radius(air);
+    const float3 offset = direction * distance;
+    const float2 texel =
+        pattern
+            .SampleLevel(images.linear_repeat,
+                         (camera_position + offset - images.params.drift).xz / kCloudMapExtent, 0.0)
+            .rg;
+    // Far streaks are finer than a pixel: they give way to their mean, and at last all fades.
+    const float streaks = lerp(texel.g, 0.5, smoothstep(40000.0, 120000.0, distance));
+    const float rise =
+        abs(dot(normalize(float3(offset.x, radius + kCloudThinHeight, offset.z)), direction));
+    // A flat layer has no inside: it is gone where the camera passes through it.
+    const float depth = cloud_thin_depth(float2(texel.r, streaks), images.params.thin_coverage) /
+                        max(rise, 0.25) * smoothstep(0.0, 1500.0, distance) *
+                        (1.0 - smoothstep(0.5 * kCloudThinEnd, kCloudThinEnd, distance));
+    if (!(depth > 0.0)) {
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
+    const float through = exp(-depth);
+    return float4(cloud_light(images, air, ray, camera_position, offset, kCloudThinHeight, 1.0) *
+                      (1.0 - through),
+                  through);
+}

@@ -61,6 +61,8 @@ public:
     void import_images(render_graph::RenderGraph& graph, FrameTextures& textures) const;
     // What a pass that marches the clouds names in its own block.
     [[nodiscard]] std::vector<rhi::BindGroupResource> resources(const FrameView& frame) const;
+    // The same for the thin clouds, which only the passes that see the whole sky draw.
+    [[nodiscard]] rhi::BindGroupResource thin_resource(const FrameView& frame) const;
     // The images that hold the clouds and their shadows, before the fog reads them.
     void add_image_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
                           const FrameView& frame);
@@ -69,12 +71,16 @@ public:
 
 private:
     [[nodiscard]] bool ensure_images();
+    [[nodiscard]] bool create_image(PersistentImage& image, std::uint32_t size,
+                                    std::uint32_t depth);
+    [[nodiscard]] bool ensure_thin_map();
     [[nodiscard]] bool images_written() const noexcept {
         return shape_.written && detail_.written && map_.written;
     }
     void record_noise(rhi::CommandList& cmd, PersistentImage& image, std::uint32_t kind,
                       std::uint32_t size);
     void record_map(rhi::CommandList& cmd);
+    void record_thin_map(rhi::CommandList& cmd);
     void record_shadow(rhi::CommandList& cmd, const FrameView& frame, rhi::ImageHandle destination);
     void record_shadow_blur(rhi::CommandList& cmd, rhi::ImageHandle source);
     // This frame's march, on the graph's images.
@@ -96,8 +102,9 @@ private:
     void record_history(rhi::CommandList& cmd, FrameView& frame, const March& images);
 
     rhi::Device& device_;
-    OwnedPipeline noise_pipeline_; // these six are invalid when not enabled
+    OwnedPipeline noise_pipeline_; // these seven are invalid when not enabled
     OwnedPipeline map_pipeline_;
+    OwnedPipeline thin_map_pipeline_;
     OwnedPipeline march_pipeline_;
     OwnedPipeline history_pipeline_;
     OwnedPipeline shadow_pipeline_;
@@ -106,6 +113,8 @@ private:
     PersistentImage shape_;
     PersistentImage detail_;
     PersistentImage map_;
+    PersistentImage thin_map_;              // for the first frame with thin clouds
+    bool thin_failed_ = false;              // reported once, not retried
     bool creation_failed_ = false;          // reported once, not retried
     lighting::CloudParams params_{};        // the last frame's that had clouds
     glm::vec2 coverage_{0.0F};              // this frame's

@@ -8,6 +8,7 @@ static const uint kCloudFlagHasClouds = 1; // CloudParams::flags
 static const uint kCloudMapSize = 512;
 static const uint kCloudShapeSize = 128;
 static const uint kCloudDetailSize = 32;
+static const uint kCloudThinMapSize = 1024;
 
 struct CloudParams {
     // Per layer, x the low one and y the high one.
@@ -19,8 +20,8 @@ struct CloudParams {
     float density; // 1/m in the heart of a cloud
     uint flags;
     uint light_steps; // lookups towards the sun for each point of a cloud
+    float thin_coverage; // the thin clouds'
     uint _pad0;
-    uint _pad1;
 };
 
 // The clouds' shadows: a square map seen from the sun, around the camera (cloud_shadow.slang).
@@ -69,6 +70,14 @@ struct CloudMapPushConstants {
     float2 coverage;
     uint size;
     uint _pad0;
+};
+
+// cloud_thin_map.comp.slang.
+struct CloudThinMapPushConstants {
+    uint size;
+    uint _pad0;
+    uint _pad1;
+    uint _pad2;
 };
 
 // cloud_march.comp.slang: the camera's rays (lighting::FogViewRays), the size in pixels of its images

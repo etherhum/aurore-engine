@@ -128,6 +128,7 @@ std::optional<lighting::CloudSettings> cloud_settings_for(const scene_io::Scene&
                                             .kind = clouds->high_kind,
                                             .base_height = clouds->high_base_height,
                                             .thickness = clouds->high_thickness},
+                                   .thin_coverage = clouds->thin_coverage,
                                    .density = clouds->density,
                                    .wind = {wind[0], wind[1], wind[2]}};
 }

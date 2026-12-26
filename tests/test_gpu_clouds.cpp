@@ -64,6 +64,22 @@ TEST_CASE("the clouds of the GPU are those of the CPU reference", "[.][gpu][clou
         const rhi::PipelineHandle make_map =
             pipeline("cloud_map.comp.slang", sizeof(gpu_layouts::CloudMapPushConstants));
         // Its extinction, and whether the same without the detail noise is there too.
+        const rhi::ImageHandle thin = image(lighting::kCloudThinMapSize, 1);
+        const rhi::PipelineHandle make_thin =
+            pipeline("cloud_thin_map.comp.slang", sizeof(gpu_layouts::CloudThinMapPushConstants));
+        const rhi::PipelineHandle read_thin = bench.compute_pipeline(R"(
+struct PassResources {
+    Texture2D<float4> thin;
+    StructuredBuffer<float2> expected;
+    RWStructuredBuffer<uint> wrong;
+};
+ParameterBlock<PassResources> pass;
+[shader("compute")][numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {
+    const int3 texel = int3(int((id.x * 37) % 1024), int((id.x * 91) % 1024), 0);
+    const float2 error = abs(pass.thin.Load(texel).rg - pass.expected[id.x]);
+    pass.wrong[id.x] = max(error.x, error.y) < 0.01 ? 0 : 1 + uint(max(error.x, error.y) * 1000.0);
+}
+)");
         const rhi::PipelineHandle read =
             bench.compute_pipeline("#include \"" AURORE_SHADERS_DIR "/cloud_common.slang\"\n"
                                    R"(
@@ -212,6 +228,32 @@ static const float kRadius = 6360000.0;
             cmd.dispatch(kPoints / 64, 1, 1);
         }));
         CHECK(bench.difference(wrong, std::vector<std::uint32_t>(kPoints, 0)) == "none");
+
+        std::vector<glm::vec2> pattern(kPoints);
+        for (std::uint32_t i = 0; i < kPoints; ++i) {
+            pattern[i] = lighting::cloud_thin_texel(
+                (glm::vec2((i * 37) % 1024, (i * 91) % 1024) + 0.5F) / 1024.0F);
+        }
+        const rhi::BufferHandle pattern_buffer = bench.buffer(std::as_bytes(std::span(pattern)));
+        const rhi::BufferHandle wrong_thin = bench.buffer(std::size_t{kPoints} * 4);
+        REQUIRE(device.run_compute_job([&](rhi::CommandList& cmd) {
+            cmd.transition_image(thin, ResourceState::Undefined, ResourceState::ComputeWrite);
+            cmd.bind_pipeline(make_thin);
+            cmd.bind_group(make_thin, "pass",
+                           {{"destination", rhi::StorageTextureView{.image = thin}}});
+            const gpu_layouts::CloudThinMapPushConstants push{.size = lighting::kCloudThinMapSize};
+            cmd.push_constants(make_thin, &push, sizeof(push));
+            cmd.dispatch(lighting::kCloudThinMapSize / 8, lighting::kCloudThinMapSize / 8, 1);
+            cmd.transition_image(thin, ResourceState::ComputeWrite,
+                                 ResourceState::ComputeShaderReadOnly);
+            cmd.bind_pipeline(read_thin);
+            cmd.bind_group(read_thin, "pass",
+                           {{"thin", rhi::SampledTextureView{.image = thin}},
+                            {"expected", rhi::BufferRange{.buffer = pattern_buffer}},
+                            {"wrong", rhi::BufferRange{.buffer = wrong_thin}}});
+            cmd.dispatch(kPoints / 64, 1, 1);
+        }));
+        CHECK(bench.difference(wrong_thin, std::vector<std::uint32_t>(kPoints, 0)) == "none");
 
         lighting::CloudShadowParams shadow = lighting::make_cloud_shadow_params(
             settings, {310.0F, 40.0F, -95.0F}, glm::normalize(glm::vec3(0.5F, 0.6F, -0.3F)), 256);
