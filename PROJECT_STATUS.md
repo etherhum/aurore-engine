@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M36
 - Feature: 0052-volumetric-clouds
-- Task: 0052:T007
+- Task: 0052:T008
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0052-t007-cloudy-sky-light
-- Integration base: 94a67255087a3907d585a4f64ee48c8fc5f8af7f
+- Phase: implementation
+- Branch: feature/0052-t008-thin-clouds
+- Integration base: dc139d5bcbcf933e34c1bb3cfa7cb495f57dc64f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T007's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t007-cloudy-sky-light`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0052:T008 (Add the thin high clouds) [Host: mac] on branch `feature/0052-t008-thin-clouds`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T007's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t007-cloudy-sky-light`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0052:T008 (Add the thin high clouds) [Host: mac] on branch `feature/0052-t008-thin-clouds`.
