@@ -4,6 +4,7 @@
 
 **All nine scenes stay under the 8.33 ms of 120 frames per second at full density.** The three vegetation scenes were 6 to 8 times slower before their plants had simplified versions
 ([0050:T004](../../.specify/specs/0050-vegetation-lod/tasks.md)): their rows are of 2026-12-26, on AC power, three runs per size. The others are unchanged.
+With the plants that both hosts share since 0050:T005 they did not move: 3.31, 5.87 and 7.13 ms at 2462x1184, on battery (0050:T005a).
 
 Median GPU time of a frame in ms, with the lowest and highest run in brackets. 2462x1184 is every pixel of the default viewport.
 

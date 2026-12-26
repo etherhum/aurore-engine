@@ -33,7 +33,7 @@ The scene format, the import sidecar, the render graph and the RHI interface do 
 
 - **Thin foliage or a changed outline.** T001 renders each version beside the original at the distance where it is used.
 - **Slow generation.** The five models hold about 2.7 million triangles in all. It runs on workers and once per machine.
-- **References.** The image of three scenes changes. T005 renews the Windows ones. Until T005a the Mac references are out of date, so `golden compare` fails on the Mac for these scenes.
+- **References.** The image of three scenes changes. T004 renewed the Mac ones, T005 the Windows ones, and T005a the Mac ones again with the plants that both hosts share.
 
 ## Validation
 
@@ -53,3 +53,23 @@ scripts/dev.sh build --preset macos-release
 ```bash
 scripts/dev.sh editor --preset macos-release --scene Assets/Scenes/vegetation_scene.json
 ```
+
+## Convergence (T006)
+
+The code of M50 was read against R1 to R7, this plan and ADR-0053. No code changed in T006.
+
+| Requirement | Evidence |
+| --- | --- |
+| R1, R6 | T001 and T002: made without an action, on workers, once per machine; the project's files do not change |
+| R2, R4 | T001 to T004: images beside the originals, 60 steps from 5 to 45 m without a jump, accepted in motion by the human |
+| R3 | T003: the shader and its C++ twin choose the same version for 6,000 plants in five views |
+| R5 | T004, T005a: 3.3, 5.9 and 7.1 ms at 2462x1184 (goal 8.33 ms); T005: 0.8 to 2.3 ms on the RX 7900 XTX |
+| R7 | T004, T005, T005a: the six other scenes keep every pixel, and `golden compare` passes on both hosts |
+
+Differences and limits:
+
+- **More than planned:** T005a, and an overlay port of meshoptimizer that must follow vcpkg's.
+- **Not timed:** Medium and Ultra. Ultra draws finer versions and may miss the goal on the M2 Pro.
+- **Small image variation on a Mac:** its limit was widened with the human's approval (KI-0029). Its cause is not proven.
+- **Tangents** still differ slightly between the hosts (research.md, "On Windows (T005)"), which no image limit sees.
+- **The cache only grows:** nothing deletes the files of an older algorithm or of a plant that is gone, about 60 MB for the Sandbox. The folder can be deleted at any time.

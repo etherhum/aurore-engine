@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M50
 - Feature: 0050-vegetation-lod
-- Task: 0050:T005
-- Execution host: windows
+- Task: 0050:T005a
+- Execution host: mac
 - Phase: publication
-- Branch: feature/0050-t005-windows-plants
-- Integration base: 9ba487c6268d6899fb3efdc689fee51cfc03dd12
+- Branch: feature/0050-t005a-t006-converge
+- Integration base: 116bd5adf855e2049e3fbdd5b13fe4b9b482a167
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0050:T005's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0050-t005-windows-plants`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0050:T005a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t005a-t006-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0050:T005's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0050-t005-windows-plants`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0050:T005a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t005a-t006-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
