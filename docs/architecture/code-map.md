@@ -57,10 +57,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 197 | 28222 | 339k |
+| `editor/` | 197 | 28292 | 340k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 232 | 72003 | 913k |
+| `tests/` | 232 | 72071 | 914k |
 | `shaders/` | 80 | 6313 | 83k |
 
 ### Most-included project headers
