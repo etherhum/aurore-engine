@@ -123,3 +123,6 @@ The project turns that off for its own code, but vcpkg compiled meshoptimizer wi
 | clang-cl with fusing, as on the Mac | 0.039 | 0.042 | 0.049 |
 
 An overlay port now turns the fusing off on the Mac, and a test holds the versions of three plants to the same values on both hosts. The Mac references still show the old plants: T005a renews them.
+
+MikkTSpace, also from vcpkg, is still fused on the Mac. Its tangents differ slightly, so the importer welds the shrub into 105,998 vertices there and 105,887 on Windows.
+The simplifier merges vertices by place and texture coordinates, so the versions stay the same; the test therefore compares places, not vertex numbers. Unfusing it would change every normal-mapped image of the Mac.
