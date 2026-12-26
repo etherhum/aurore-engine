@@ -34,11 +34,11 @@ struct CloudShadowParams {
     float3 up;
     uint flags;
     float3 toward_sun; // unit, as `right` and `up`
-    uint _pad0;
+    float cover; // how far the clouds close the sky, 0 for less than half of it and 1 for nearly all
     // From the centre of the map, which lies on a whole texel, to the camera, in widths of the map.
     float2 centre_offset;
-    uint _pad1;
-    uint _pad2;
+    float ceiling; // the base of the lowest clouds (m)
+    uint _pad0;
 };
 
 // cloud_shadow.comp.slang and cloud_shadow_blur.comp.slang.

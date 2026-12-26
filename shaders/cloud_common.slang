@@ -11,7 +11,10 @@ static const float kCloudShapeExtent = 4000.0;
 static const float kCloudDetailExtent = 500.0;
 // How much of a cloud the shape noise and the detail noise may carve away.
 static const float kCloudShapeCarve = 0.7;
-static const float kCloudDetailCarve = 0.45;
+static const float kCloudDetailCarve = 0.7;
+// The detail noise again, this many times finer, and its part in the whole.
+static const float kCloudFineScale = 4.0;
+static const float kCloudFineWeight = 0.3;
 // Where nearly all values of the two noises lie.
 static const float2 kCloudShapeRange = float2(0.7, 0.95);
 static const float2 kCloudDetailRange = float2(0.25, 0.7);
@@ -299,8 +302,11 @@ float cloud_extinction(CloudImages images, float3 position, float altitude, bool
         return 0.0;
     }
     if (with_detail) {
+        const float3 at = p / kCloudDetailExtent;
         const float4 detail =
-            images.detail.SampleLevel(images.linear_repeat, p / kCloudDetailExtent, 0.0);
+            lerp(images.detail.SampleLevel(images.linear_repeat, at, 0.0),
+                 images.detail.SampleLevel(images.linear_repeat, at * kCloudFineScale, 0.0),
+                 kCloudFineWeight);
         carved = float2(cloud_carve_detail(carved.x, detail, heights.x),
                         cloud_carve_detail(carved.y, detail, heights.y));
     }
