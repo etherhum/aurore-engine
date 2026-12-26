@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0052-volumetric-clouds
 - Task: 0052:T001
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0052-t001-repeat-sampler
 - Integration base: c989107318071d7087f8f87b5b37a76acf049092
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0052:T001 (Add a repeating sampler and 8-bit 3D images to the RHI) [Host: mac] on branch `feature/0052-t001-repeat-sampler`.
+- Resume: Run `/next`: deliver 0052:T001's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t001-repeat-sampler`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0052:T001 (Add a repeating sampler and 8-bit 3D images to the RHI) [Host: mac] on branch `feature/0052-t001-repeat-sampler`.
+**Only allowed action:** `/next` — deliver 0052:T001's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t001-repeat-sampler`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
