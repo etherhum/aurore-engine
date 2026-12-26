@@ -115,11 +115,15 @@ void write_map(const fs::path& path, const PixelDiff& diff, Json& result, const 
 
 // Every pixel against the set of this host, and what is visible against the Windows set. On
 // Windows they are one set and the pixels decide. Elsewhere both do (ADR-0052 Decision 2).
+// `windows_pending` names the task that will add the Windows image of a new case: until then only
+// the set of this host decides, and the report says so.
 Json compare(const std::string& name, const fs::path& out, const GoldenSet& set, int count,
-             int peak) {
+             int peak, const std::string& windows_pending) {
     const auto actual = read_png(out / "frame-00008.png");
-    const auto windows = read_png(kSuite / (name + ".png"));
     const bool own_set = !set.folder.empty();
+    const bool with_windows = !own_set || windows_pending.empty();
+    const auto windows =
+        with_windows ? read_png(kSuite / (name + ".png")) : std::vector<std::uint8_t>{};
     Json result = {{"passed", true}};
     if (set.not_exact.empty()) {
         const auto diff = compare_rgb(
@@ -131,6 +135,10 @@ Json compare(const std::string& name, const fs::path& out, const GoldenSet& set,
             result["passed"] = false;
             write_map(out / "difference.png", diff, result, "map");
         }
+    }
+    if (!with_windows) {
+        result["windows"] = "not compared: pending " + windows_pending;
+        return result;
     }
     const auto flip = flip_rgb(windows, actual, kWidth, kHeight);
     result["flip_mean"] = flip.mean;
@@ -206,7 +214,8 @@ int golden(std::span<const std::string> args, std::ostream& output) {
                 static_cast<void>(read_png(out / "frame-00008.png"));
                 continue;
             }
-            auto result = compare(name, out, set, count, peak);
+            auto result = compare(name, out, set, count, peak,
+                                  fixture.value("windows_pending", std::string()));
             passed = passed && result.at("passed").get<bool>();
             report["scenes"][name] = std::move(result);
         }

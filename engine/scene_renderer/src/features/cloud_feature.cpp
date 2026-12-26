@@ -231,7 +231,7 @@ lighting::CloudShadowParams CloudFeature::prepare_shadow(FrameView& frame, const
         *input.clouds, frame.camera.position,
         {air.sun_direction[0], air.sun_direction[1], air.sun_direction[2]}, size);
     if (!(params.inverse_extent > 0.0F)) {
-        return {};
+        return params; // no sun, no shadow
     }
     if (size != shadow_size_) {
         shadow_ = {}; // the old one goes before the new one comes
@@ -251,7 +251,7 @@ lighting::CloudShadowParams CloudFeature::prepare_shadow(FrameView& frame, const
         }
     }
     if (!shadow_.handle().valid()) {
-        return {};
+        return params;
     }
     shadow_wanted_ = true;
     planet_radius_ = air.bottom_radius / lighting::kAtmosphereKilometresPerSceneUnit;
