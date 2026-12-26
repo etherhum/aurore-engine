@@ -23,7 +23,7 @@ Status: APPROVED
   Evidence: 2026-12-26, M2 Pro, macos-debug at 7f59bc08: `aurore_gpu_tests "[gpu]"` 38/38 (with the new case: compute write, upload and reads across the border) and `aurore_tests "[gpu][rhi]"` 16/16 with Metal API and shader validation; CTest -L rhi 192/192. Vulkan: compiled by CI only, its GPU run is in T011. No golden run: nothing uses the sampler or the format yet.
   PR: https://github.com/etherhum/aurore-engine/pull/71
 
-- [~] T002 — Save clouds and weather in the scene.
+- [x] T002 — Save clouds and weather in the scene.
   Weight: heavy
   Host: any
   Depends on: T001
@@ -32,8 +32,8 @@ Status: APPROVED
   Read: engine/world/include/aurore/world/fog_settings.hpp, engine/scene_io/src/fog_settings.cpp, engine/scene_io/src/scene_migration.cpp, engine/world/include/aurore/world/fields.hpp.
   Acceptance: A version 6 scene loads unchanged, without clouds or weather. Both entries survive save and load. A malformed entry gives one warning and is dropped. The function is continuous over a whole sequence and gives the same result for the same time.
   Validation: M with -L scene_io and -L world, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at ff336572: CTest -L "scene_io|world|editor|rhi" 1178/1178. New cases: a version 6 scene loads without clouds or weather, both entries survive save and load, 21 malformed entries give one warning each and are dropped, and the weather is continuous over a whole sequence and equal for equal times. clang-tidy passes on the changed source files. Windows and the sanitizers: CI. No golden run: nothing is drawn, and the six scenes change only their version number.
+  PR: https://github.com/etherhum/aurore-engine/pull/72
 
 - [ ] T003 — Draw the clouds.
   Weight: heavy

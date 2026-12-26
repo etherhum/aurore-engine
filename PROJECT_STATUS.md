@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0052-volumetric-clouds
 - Task: 0052:T002
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0052-t002-cloud-weather-data
 - Integration base: 13a7395e7c9acb2c599d7868fe27bf70a8a5c534
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0052:T002 (Save clouds and weather in the scene) [Host: any] on branch `feature/0052-t002-cloud-weather-data`.
+- Resume: Run `/next`: deliver 0052:T002's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0052-t002-cloud-weather-data`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0052:T002 (Save clouds and weather in the scene) [Host: any] on branch `feature/0052-t002-cloud-weather-data`.
+**Only allowed action:** `/next` — deliver 0052:T002's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0052-t002-cloud-weather-data`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
