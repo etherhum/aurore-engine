@@ -81,7 +81,7 @@ Status: APPROVED
   FLIP against the Mac set: `foliage` 0.095 misses the limit of 0.075; `grass` 0.051, `grass_low` 0.063. Cause, proven in research.md: meshoptimizer was fused on the Mac. Fixed by an overlay port, algorithm number 2 and a test of three plants, which fails with a fused library. The human chose "Fix now, Mac task next (Recommended)": T005a renews the Mac set. The first CI run failed on both Macs: the test compared vertex numbers, which follow the host's tangents; it now compares places. Not run here: the Mac's images.
   PR: https://github.com/etherhum/aurore-engine/pull/68
 
-- [ ] T005a — Renew the Mac references of the plants.
+- [~] T005a — Renew the Mac references of the plants.
   Weight: light
   Host: mac
   Depends on: T005
@@ -91,7 +91,7 @@ Status: APPROVED
   Acceptance: The six other scenes change no pixel. The human approves the three new images. `golden compare` exits 0 on the Mac, so every scene is under the FLIP limit against the Windows set. The limits of KI-0029 do not grow.
   Validation: MG, P.
 
-- [ ] T006 — Converge M50.
+- [~] T006 — Converge M50.
   Weight: light
   Host: mac
   Depends on: T005a

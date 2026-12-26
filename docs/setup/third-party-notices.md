@@ -68,4 +68,5 @@ dependency (AGENTS.md section 7).
   [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer). Its `gltfpack` tool is not built.
 - **Licence:** MIT, copyright (c) 2016-2026 Arseny Kapoulkine. The port installs the text as its `copyright` file. A copy of
   the library must come with it.
-- **Alterations:** none; the port patches only the build of `gltfpack`.
+- **Alterations:** none in its source. Our overlay port (`vcpkg-overlays/meshoptimizer`) patches the build of `gltfpack`, as vcpkg does,
+  and turns fused multiply-adds off on the Mac, so that both hosts make the same plants (0050:T005).

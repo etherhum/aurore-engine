@@ -21,7 +21,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Physical sky with aerial perspective, driven by the sun's position and real light units
 - Volumetric fog with light shafts, computed in a camera-aligned volume
 - Terrain with level of detail, painted material layers, and sculpting in the editor
-- Vegetation culled and drawn by the GPU, with procedural grass and wind
+- Vegetation culled and drawn by the GPU, with procedural grass, wind and automatic simplified versions of plants
 - A render graph that places every barrier, shares transient memory and uses async compute
 - Shaders written in Slang, with hot reload in Debug builds
 
