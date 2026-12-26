@@ -1,0 +1,538 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Name": "Terrain",
+        "Terrain": {
+          "generator": {
+            "lacunarity": 2.0,
+            "octaves": 6,
+            "persistence": 0.5,
+            "seed": 7,
+            "wavelength_meters": 96.0
+          },
+          "height_scale": 30.0,
+          "heights_file": "cloud_scene.terrain.5543b3ff648f397a.r16",
+          "layers": [
+            {
+              "base_color": "d43569f1-df0b-492c-80f3-424b47d71a1d",
+              "blend_contrast": 0.6000000238418579,
+              "height": "916722af-17ad-4c25-9163-76123724762d",
+              "normal": "85a3b27e-bdee-4089-a9c3-e5d91a3eb4c6",
+              "roughness": "aab72e3a-f3e3-43d6-bd80-4d90c9f463e3",
+              "tiling_meters": 2.5,
+              "triplanar": false
+            },
+            {
+              "base_color": "5d55c04c-bd04-4b00-bfd2-894910360f91",
+              "blend_contrast": 0.4000000059604645,
+              "height": "228afcb6-13d8-4a59-b9df-03228d0cfa72",
+              "normal": "aaea15d6-5615-46d3-b3e3-521245baba0f",
+              "tiling_meters": 2.0,
+              "triplanar": false
+            },
+            {
+              "base_color": "2fe7f393-e86a-4f0c-b556-7ba8ca2aeb2e",
+              "blend_contrast": 0.800000011920929,
+              "height": "295fca68-9b90-456e-a657-53c0dd895bc3",
+              "normal": "b4dec445-457f-43c1-a287-d6d4088ee30f",
+              "roughness": "c7946fa2-343b-4f6f-8171-112bb5973581",
+              "tiling_meters": 6.0,
+              "triplanar": true
+            },
+            {
+              "blend_contrast": 0.5,
+              "tiling_meters": 4.0,
+              "triplanar": false
+            }
+          ],
+          "rules": {
+            "grass_height_max": 0.800000011920929,
+            "grass_height_min": 0.6000000238418579,
+            "grass_slope_max_degrees": 26.0,
+            "grass_slope_min_degrees": 12.0,
+            "rock_slope_max_degrees": 40.0,
+            "rock_slope_min_degrees": 28.0
+          },
+          "sample_count": 257,
+          "spacing": 0.5,
+          "weights_file": "cloud_scene.terrain.7f50dd2ce31fc966.splat"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            -16.811626434326172,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "5445525200000001",
+      "id": 0,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Light": {
+          "cast_shadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "intensity": 100000.0,
+          "range": 0.0,
+          "type": "directional"
+        },
+        "Name": "Sun",
+        "Transform": {
+          "position": [
+            0.0,
+            20.0,
+            0.0
+          ],
+          "rotation": [
+            -0.2698698937892914,
+            0.08112340420484543,
+            0.9188565015792847,
+            0.2762099802494049
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "5445525200000002",
+      "id": 1,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "CharacterController": {
+          "height": 1.7999999523162842,
+          "jump_height": 1.0,
+          "max_slope_degrees": 45.0,
+          "radius": 0.30000001192092896,
+          "step_height": 0.30000001192092896,
+          "walk_speed": 5.0
+        },
+        "Name": "Player",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "5445525200000003",
+      "id": 2,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Torso",
+        "Transform": {
+          "position": [
+            0.0,
+            0.699999988079071,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.4000000059604645,
+            1.399999976158142,
+            0.23999999463558197
+          ]
+        }
+      },
+      "guid": "5445525200000004",
+      "id": 3,
+      "parent_ref": 2
+    },
+    {
+      "components": {
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Head",
+        "Transform": {
+          "position": [
+            0.0,
+            1.600000023841858,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.30000001192092896,
+            0.30000001192092896,
+            0.30000001192092896
+          ]
+        }
+      },
+      "guid": "5445525200000005",
+      "id": 4,
+      "parent_ref": 2
+    },
+    {
+      "components": {
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Visor",
+        "Transform": {
+          "position": [
+            0.0,
+            1.6200000047683716,
+            -0.16500000655651093
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.20000000298023224,
+            0.07999999821186066,
+            0.05000000074505806
+          ]
+        }
+      },
+      "guid": "5445525200000006",
+      "id": 5,
+      "parent_ref": 2
+    },
+    {
+      "components": {
+        "Camera": {
+          "collision_radius": 0.20000000298023224,
+          "distance": 4.0,
+          "far": 200.0,
+          "follow_damping": 0.10000000149011612,
+          "fov_degrees": 60.0,
+          "max_pitch_degrees": 70.0,
+          "min_pitch_degrees": -60.0,
+          "near": 0.10000000149011612,
+          "pivot_height": 1.600000023841858,
+          "sensitivity": 0.0024999999441206455
+        },
+        "Name": "Follow Camera",
+        "Transform": {
+          "position": [
+            0.0,
+            3.0,
+            5.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "5445525200000007",
+      "id": 6,
+      "parent_ref": null
+    }
+  ],
+  "exposure": {
+    "ev100": 15.0
+  },
+  "fog": {
+    "albedo": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "anisotropy": 0.6000000238418579,
+    "base_height": -6.0,
+    "density": 0.014999999664723873,
+    "height_falloff": 0.11999999731779099,
+    "noise_scale": 16.0,
+    "noise_strength": 0.30000001192092896,
+    "volumetric_distance": 96.0
+  },
+  "sky": {
+    "aerosol_density": 1.0,
+    "ground_albedo": [
+      0.30000001192092896,
+      0.30000001192092896,
+      0.30000001192092896
+    ]
+  },
+  "version": 7,
+  "weather": {
+    "current": 1,
+    "sequence": [
+      {
+        "hold": 20.0,
+        "state": 0,
+        "transition": 20.0
+      },
+      {
+        "hold": 20.0,
+        "state": 1,
+        "transition": 20.0
+      },
+      {
+        "hold": 20.0,
+        "state": 2,
+        "transition": 20.0
+      },
+      {
+        "hold": 20.0,
+        "state": 3,
+        "transition": 20.0
+      },
+      {
+        "hold": 20.0,
+        "state": 4,
+        "transition": 20.0
+      }
+    ],
+    "states": [
+      {
+        "clouds": {
+          "density": 0.05000000074505806,
+          "high_base_height": 4500.0,
+          "high_coverage": 0.0,
+          "high_kind": 0.0,
+          "high_thickness": 800.0,
+          "low_base_height": 1400.0,
+          "low_coverage": 0.0,
+          "low_kind": 0.4000000059604645,
+          "low_thickness": 1200.0,
+          "thin_coverage": 0.15000000596046448
+        },
+        "fog": {
+          "albedo": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "anisotropy": 0.20000000298023224,
+          "base_height": 0.0,
+          "density": 0.0,
+          "height_falloff": 0.009999999776482582,
+          "noise_scale": 32.0,
+          "noise_strength": 0.30000001192092896,
+          "volumetric_distance": 128.0
+        },
+        "name": "Clear",
+        "wind": {
+          "gustiness": 0.15000000596046448,
+          "velocity": [
+            1.5,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "clouds": {
+          "density": 0.05000000074505806,
+          "high_base_height": 4500.0,
+          "high_coverage": 0.0,
+          "high_kind": 0.0,
+          "high_thickness": 800.0,
+          "low_base_height": 1400.0,
+          "low_coverage": 0.20000000298023224,
+          "low_kind": 0.5,
+          "low_thickness": 1400.0,
+          "thin_coverage": 0.25
+        },
+        "fog": {
+          "albedo": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "anisotropy": 0.20000000298023224,
+          "base_height": 0.0,
+          "density": 0.0,
+          "height_falloff": 0.009999999776482582,
+          "noise_scale": 32.0,
+          "noise_strength": 0.30000001192092896,
+          "volumetric_distance": 128.0
+        },
+        "name": "Few clouds",
+        "wind": {
+          "gustiness": 0.25,
+          "velocity": [
+            3.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "clouds": {
+          "density": 0.05000000074505806,
+          "high_base_height": 4500.0,
+          "high_coverage": 0.20000000298023224,
+          "high_kind": 0.0,
+          "high_thickness": 800.0,
+          "low_base_height": 1200.0,
+          "low_coverage": 0.44999998807907104,
+          "low_kind": 0.550000011920929,
+          "low_thickness": 1800.0,
+          "thin_coverage": 0.3499999940395355
+        },
+        "fog": {
+          "albedo": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "anisotropy": 0.20000000298023224,
+          "base_height": 0.0,
+          "density": 0.00019999999494757503,
+          "height_falloff": 0.009999999776482582,
+          "noise_scale": 32.0,
+          "noise_strength": 0.30000001192092896,
+          "volumetric_distance": 128.0
+        },
+        "name": "Scattered",
+        "wind": {
+          "gustiness": 0.3499999940395355,
+          "velocity": [
+            5.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "clouds": {
+          "density": 0.029999999329447746,
+          "high_base_height": 4500.0,
+          "high_coverage": 0.0,
+          "high_kind": 0.0,
+          "high_thickness": 800.0,
+          "low_base_height": 900.0,
+          "low_coverage": 0.8999999761581421,
+          "low_kind": 0.44999998807907104,
+          "low_thickness": 900.0,
+          "thin_coverage": 0.5
+        },
+        "fog": {
+          "albedo": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "anisotropy": 0.20000000298023224,
+          "base_height": 0.0,
+          "density": 0.0010000000474974513,
+          "height_falloff": 0.009999999776482582,
+          "noise_scale": 32.0,
+          "noise_strength": 0.30000001192092896,
+          "volumetric_distance": 128.0
+        },
+        "name": "Overcast",
+        "wind": {
+          "gustiness": 0.4000000059604645,
+          "velocity": [
+            6.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "clouds": {
+          "density": 0.029999999329447746,
+          "high_base_height": 4500.0,
+          "high_coverage": 0.5,
+          "high_kind": 0.0,
+          "high_thickness": 800.0,
+          "low_base_height": 600.0,
+          "low_coverage": 1.0,
+          "low_kind": 0.800000011920929,
+          "low_thickness": 1500.0,
+          "thin_coverage": 0.5
+        },
+        "fog": {
+          "albedo": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "anisotropy": 0.20000000298023224,
+          "base_height": 0.0,
+          "density": 0.003000000026077032,
+          "height_falloff": 0.009999999776482582,
+          "noise_scale": 32.0,
+          "noise_strength": 0.30000001192092896,
+          "volumetric_distance": 128.0
+        },
+        "name": "Stormy",
+        "wind": {
+          "gustiness": 0.800000011920929,
+          "velocity": [
+            14.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    ]
+  },
+  "wind": {
+    "gustiness": 0.0,
+    "velocity": [
+      1.0,
+      0.0,
+      0.5
+    ]
+  }
+}
