@@ -46,3 +46,7 @@ Revisit the order if a stage's T000 finds a missing prerequisite better built fi
 ## Amendment (2026-12-11, 0038:T006): the block pauses after M35
 
 Human disposition 2026-12-11 (chat, after T005b's delivery): asked "Should I narrow T006 to closing M35 only and leave the next milestone open for your new objective?", answered "yes"; the human will prompt a new milestone/objective to take priority after M35 ends. M35 (vegetation) closes without preparing the M36 bundle. M36 volumetric clouds, M37 GPU particles and the M25 nature reference-scene capstone stay in this order as deferred work, not cancelled; the next milestone is the human's new objective, approved in its own first task, and this block resumes only when the human chooses it again. A draft M36 bundle is parked unpublished on a local branch.
+
+## Amendment (2026-12-26): M36 resumes
+
+The human asked for M36 by `/objective` after M50. Its design is [ADR-0055](ADR-0055-volumetric-clouds.md), which adds weather states to the clouds. M37 and M25 stay deferred, in this order.

@@ -115,8 +115,8 @@ render loop + scene representation; Editor branches off once ECS + Scene
   sky and sun, M33 volumetric fog and light shafts, M34 terrain, M35 vegetation,
   M36 volumetric clouds, M37 particles, then M25 as the nature reference-scene
   capstone; it pulls bounded parts of Phases 16 and 17 forward. Paused after M35
-  (2026-12-11, ADR-0032 amendment): M36, M37 and M25 are deferred and the next
-  milestone is the human's new objective. See "Nature and
+  (2026-12-11, ADR-0032 amendment); the human resumed M36 on 2026-12-26, after
+  M50. M37 and M25 stay deferred. See "Nature and
   atmosphere block" below.
 - **Phase 14 — Animation**
 - **Phase 15 — Audio**
@@ -285,7 +285,7 @@ gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmospher
 | 2 / M33 / 17b-fog | 0036-volumetric-fog (COMPLETE 2026-12-07; design ADR-0034) | Volumetric fog and light shafts (with the temporal filtering and HDR target they need; ADR-0033 deferred the HDR target here). |
 | 3 / M34 / 17c-terrain | 0037-terrain (COMPLETE 2026-12-09; design ADR-0035, view range ADR-0036) | Terrain with layered dirt, grass and rock materials and its collision. |
 | 4 / M35 / 17d-vegetation | 0038-vegetation (COMPLETE 2026-12-11; design ADR-0037) | Vegetation: alpha-tested foliage, instancing, wind and scattering. |
-| 5 / M36 / 17e-clouds | deferred 2026-12-11 (ADR-0032 amendment; resumes when the human chooses it) | Volumetric clouds lit by the sky and sun. |
+| 5 / M36 / 17e-clouds | [0052-volumetric-clouds](.specify/specs/0052-volumetric-clouds/spec.md) (approved 2026-12-26, [ADR-0055](docs/decisions/ADR-0055-volumetric-clouds.md)) | Volumetric clouds lit by the sky and sun, made as in Red Dead Redemption 2, and weather that changes clouds, fog and wind. |
 | 6 / M37 / 16a-particles | reserved | GPU particles for the outdoor scene (dust, pollen, leaves). |
 | 7 / M25 / 12f-reference | 0027-reference-scene-acceptance (reserved) | The persistent nature reference scene as the block's capstone. |
 

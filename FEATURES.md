@@ -842,3 +842,9 @@ Bundle (APPROVED 2026-12-24, [ADR-0054](docs/decisions/ADR-0054-editor-interface
       cross-fade.
 
 Bundle (APPROVED 2026-12-24, [ADR-0053](docs/decisions/ADR-0053-plant-levels-of-detail.md)): [0050-vegetation-lod](.specify/specs/0050-vegetation-lod/spec.md) with R1-R7 and tasks T001-T006 and T005a.
+
+- [ ] F5201 — M36 volumetric clouds and weather: two layers of clouds and thin
+      high clouds in one system with the fog, their inside, shadows and sky light,
+      and weather states with a sequence.
+
+Bundle (APPROVED 2026-12-26, [ADR-0055](docs/decisions/ADR-0055-volumetric-clouds.md)): [0052-volumetric-clouds](.specify/specs/0052-volumetric-clouds/spec.md) with R1-R10 and tasks T001-T012.
