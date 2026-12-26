@@ -133,7 +133,7 @@ Status: APPROVED
   Live editor: the section, `weather.choose`, undo, Play and Stop; `weather.next` is refused while a sequence plays. The cloud map, made again each frame of a change, takes 0.085 ms. The states' final look is T010's. No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/79
 
-- [~] T010 — Set the look, with a cloud scene.
+- [x] T010 — Set the look, with a cloud scene.
   Weight: heavy
   Host: mac
   Depends on: T009
@@ -142,8 +142,10 @@ Status: APPROVED
   Read: tests/golden/suite.json, docs/performance/mac-frame-times.md, tests that generate terrain_scene.json.
   Acceptance: The human accepts the five states in motion and the references, beside photographs or images of Red Dead Redemption 2 kept outside Git. The human sees the frame times of the cloud scene and of a forest under clouds, and decides whether a goal is needed.
   Validation: M, MG with the new cases, U watched by the human, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug: CTest -L "world|lighting|editor|scene_renderer|gpu_layouts|shader_system" 1249/1249, the `[cli]` cases, clang-tidy and format pass. At c367b652 `golden compare` passes the 12 cases: foliage 2, grass 143 and grass_low 124 pixels (KI-0029), the others identical. The new ones have no Windows image yet (`windows_pending`, T011).
+  The sequence of `cloud_scene.json` played once through its five states on macos-release: log clean, ten frames looked at. The third case is beside a cloud, partly in its edge, so that the image shows more than grey.
+  1080p, High: cloud scene 4.6 to 6.3 ms, forest under clouds 8.2 to 10.5 ms (6.7 without weather); 2462x1184 not measured. The human accepted the five states, the three references and no goal for now on 2026-12-26 ("Accept and deliver"). No Vulkan GPU run (T011).
+  PR: https://github.com/etherhum/aurore-engine/pull/80
 
 - [ ] T011 — Prove the clouds on Windows.
   Weight: heavy
