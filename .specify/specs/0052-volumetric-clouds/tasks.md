@@ -76,7 +76,7 @@ Status: APPROVED
   GPU ms at 1300 m, macos-release, display sync off by a temporary patch, medians of 600 frames, clock not fixed (injection, integration, march): Low 0.11, 0.04, 0.43; High 0.91 to 1.03, 0.37, 1.46 to 1.60; Ultra 1.39, 0.57, 2.24. No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/75
 
-- [ ] T006 — Let the clouds shade the ground and the fog.
+- [~] T006 — Let the clouds shade the ground and the fog.
   Weight: heavy
   Host: mac
   Depends on: T005
