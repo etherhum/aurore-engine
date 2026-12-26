@@ -179,8 +179,11 @@ float sun_visibility(float3 position) {
     if ((pc.flags & kFogInjectHistory) != 0u) {
         // The froxel's centre (not its jittered sample) in the previous frame's volume.
         const float3 centre = pc.camera_position.xyz + direction * fog_froxel_distance(params, id.z);
+        // A change of weather may move the end of the volume.
+        FogParams last = params;
+        last.volumetric_distance = params.last_volumetric_distance;
         float3 coordinate;
-        if (fog_reproject(params, pc.to_previous_row0.xyz, pc.to_previous_row1.xyz, pc.to_previous_row2.xyz,
+        if (fog_reproject(last, pc.to_previous_row0.xyz, pc.to_previous_row1.xyz, pc.to_previous_row2.xyz,
                           pc.previous_position.xyz, centre, coordinate)) {
             result = lerp(pass.history.SampleLevel(pass.linear_clamp, coordinate, 0.0), result,
                           kFogHistoryWeight);

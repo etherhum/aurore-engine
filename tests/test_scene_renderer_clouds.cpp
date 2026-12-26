@@ -420,8 +420,9 @@ TEST_CASE("near the camera the fog's volume holds the clouds, and the march star
     CHECK(renderer.frame_stats().cloud_history_used);
     CHECK(renderer.frame_stats().fog_history_used);
 
-    // Clouds that go leave nothing in the volume.
+    // Clouds that an edit takes away leave nothing in the volume.
     f.input.clouds = nullptr;
+    f.input.reset_fog_history = true;
     const Frame& clear = f.run(renderer);
     CHECK_FALSE(draws_near(clear));
     CHECK_FALSE(renderer.frame_stats().fog_history_used);
@@ -539,9 +540,25 @@ TEST_CASE("the clouds light the scene through the sky's environment", "[scene_re
         // From the end of the first rebuild on, in every frame.
         CHECK(faded == 40 - builds[0] - static_cast<int>(kSkyEnvironmentSteps));
     }
-    SECTION("another weather and a moved camera too") {
+    SECTION("a weather that changes all the time keeps the same rest") {
+        f.clouds.wind = {};
+        std::vector<int> builds;
+        for (int i = 0; i < 40; ++i) {
+            f.clouds.low.coverage += 0.005F;
+            if (run().clouds_drawn) {
+                builds.push_back(i);
+            }
+        }
+        REQUIRE(builds.size() >= 3);
+        for (std::size_t i = 1; i < builds.size(); ++i) {
+            CHECK(builds[i] - builds[i - 1] == static_cast<int>(kSkyEnvironmentSteps + rest));
+        }
+    }
+    SECTION("edited clouds and a moved camera too") {
         f.clouds.low.coverage = 0.9F;
-        CHECK(run().clouds_drawn); // with the old map
+        f.input.reset_fog_history = true;
+        CHECK(run().clouds_drawn); // at once, with the old map
+        f.input.reset_fog_history = false;
         int builds = 0;
         for (std::uint32_t i = 0; i < 3 * kSkyEnvironmentSteps; ++i) {
             builds += run().clouds_drawn ? 1 : 0;
@@ -566,6 +583,7 @@ TEST_CASE("the clouds light the scene through the sky's environment", "[scene_re
     }
     SECTION("clouds that go before their build ran") {
         f.clouds.low.coverage = 0.9F;
+        f.input.reset_fog_history = true;
         renderer.begin_frame(f.input);
         f.input.clouds = nullptr;
         CHECK_FALSE(run().clouds_drawn);

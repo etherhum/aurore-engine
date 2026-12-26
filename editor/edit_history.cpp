@@ -101,6 +101,9 @@ void write_setting(scene_io::Scene& scene, const std::optional<world::FogSetting
 void write_setting(scene_io::Scene& scene, const std::optional<world::CloudSettings>& value) {
     scene.set_clouds(value);
 }
+void write_setting(scene_io::Scene& scene, const std::optional<world::Weather>& value) {
+    scene.set_weather(value);
+}
 void write_setting(scene_io::Scene& scene, const world::WindSettings& value) {
     scene.set_wind(value);
 }
@@ -181,6 +184,17 @@ void write_setting(scene_io::Scene& scene, const world::WindSettings& value) {
 }
 
 // The instances and parts a vegetation entry holds (an estimate of its variable part).
+[[nodiscard]] std::size_t weather_bytes(const std::optional<world::Weather>& weather) noexcept {
+    if (!weather.has_value()) {
+        return 0;
+    }
+    std::size_t bytes = weather->sequence.size() * sizeof(world::WeatherStep);
+    for (const world::WeatherState& state : weather->states) {
+        bytes += sizeof(world::WeatherState) + state.name.size();
+    }
+    return bytes;
+}
+
 [[nodiscard]] std::size_t
 vegetation_bytes(const std::optional<world::Vegetation>& vegetation) noexcept {
     if (!vegetation.has_value()) {
@@ -679,6 +693,11 @@ void EditHistory::record_clouds(const std::optional<world::CloudSettings>& befor
     record_setting(before, after);
 }
 
+void EditHistory::record_weather(const std::optional<world::Weather>& before,
+                                 const std::optional<world::Weather>& after) {
+    record_setting(before, after);
+}
+
 void EditHistory::record_wind(const world::WindSettings& before, const world::WindSettings& after) {
     record_setting(before, after);
 }
@@ -890,6 +909,9 @@ void EditHistory::push(Entry entry) {
             [](const auto&) -> std::size_t { return 0; },
             [](const NameEdit& edit) -> std::size_t {
                 return edit.before.value_or("").size() + edit.after.value_or("").size();
+            },
+            [](const SettingEdit<std::optional<world::Weather>>& edit) -> std::size_t {
+                return weather_bytes(edit.before) + weather_bytes(edit.after);
             },
             [](const TerrainEdit& edit) -> std::size_t {
                 return terrain_bytes(edit.before) + terrain_bytes(edit.after) +

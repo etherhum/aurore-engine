@@ -122,6 +122,8 @@ bool FogFeature::ensure_volumes(std::uint32_t width, std::uint32_t height, std::
 
 lighting::FogParams FogFeature::prepare(FrameView& frame, const FrameInput& input,
                                         const lighting::CloudSettings* clouds) {
+    const double now = std::isfinite(input.time_seconds) ? input.time_seconds : 0.0;
+    const double before = std::exchange(drift_time_, now).value_or(0.0);
     const bool fog = input.fog != nullptr && lighting::fog_settings_error(*input.fog) == nullptr;
     const lighting::FogSettings* settings = fog ? input.fog : &kNoFog;
     const bool near_clouds =
@@ -148,10 +150,8 @@ lighting::FogParams FogFeature::prepare(FrameView& frame, const FrameInput& inpu
     // The temporal part (ADR-0034 section 5): this frame's jitter and noise drift, and whether the
     // previous fog frame's injected volume may be blended in.
     stats.fog_jitter = lighting::fog_frame_jitter(frame_index_);
-    noise_offset_ = lighting::fog_noise_offset(
-        params, std::isfinite(input.time_seconds) ? input.time_seconds : 0.0);
+    noise_drift_ = lighting::fog_noise_drift_after(noise_drift_, *settings, now - before);
     key_ = {
-        .settings = *settings,
         .ev100 = std::isfinite(input.ev100)
                      ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100)
                      : core::kDefaultEv100,
@@ -159,11 +159,14 @@ lighting::FogParams FogFeature::prepare(FrameView& frame, const FrameInput& inpu
         .height = height,
         .camera_position = frame.camera.position,
         .camera_forward = glm::normalize(frame.camera.target - frame.camera.position),
-        .clouds = clouds != nullptr,
     };
     stats.fog_history_used =
         frame.fog_volumes && volumes_.injected[history_index_].written &&
         lighting::fog_history_usable(history_key_, key_, input.reset_fog_history);
+    distance_ = params.volumetric_distance;
+    if (stats.fog_history_used) {
+        params.last_volumetric_distance = history_distance_;
+    }
     return params;
 }
 
@@ -277,9 +280,10 @@ void FogFeature::record_injection(rhi::CommandList& cmd, const FrameView& frame,
                  (inputs.clouds ? gpu_layouts::kFogInjectClouds : 0U);
     push.near_plane = frame.camera.near_plane;
     push.far_plane = frame.cluster_range; // the lit shader's cluster range (ADR-0036 section 4)
-    push.noise_offset_x = noise_offset_.x;
-    push.noise_offset_y = noise_offset_.y;
-    push.noise_offset_z = noise_offset_.z;
+    const glm::vec3 noise_offset(noise_drift_);
+    push.noise_offset_x = noise_offset.x;
+    push.noise_offset_y = noise_offset.y;
+    push.noise_offset_z = noise_offset.z;
     if (use_history) {
         const glm::mat3 to_previous = lighting::fog_reprojection_matrix(history_rays_);
         put_vec3(push.previous_position, history_rays_.position);
@@ -296,6 +300,7 @@ void FogFeature::record_injection(rhi::CommandList& cmd, const FrameView& frame,
     history_index_ = target_index;
     history_key_ = key_;
     history_rays_ = rays;
+    history_distance_ = distance_;
     ++frame_index_;
     injected_this_frame_ = true;
 }

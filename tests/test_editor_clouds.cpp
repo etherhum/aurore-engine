@@ -103,7 +103,7 @@ TEST_CASE("cloud values stay in the loader's range, save and load", "[editor][cl
 TEST_CASE("the renderer gets the scene's clouds with its wind, in Play too", "[editor][clouds]") {
     scene_io::Scene scene;
     editor::EditHistory history;
-    CHECK_FALSE(editor::cloud_settings_for(scene).has_value());
+    CHECK_FALSE(editor::cloud_settings_for(editor::scene_air(scene)).has_value());
 
     editor::set_scene_clouds(scene, history,
                              CloudSettings{.low_coverage = 0.1F,
@@ -123,9 +123,9 @@ TEST_CASE("the renderer gets the scene's clouds with its wind, in Play too", "[e
         .thin_coverage = 0.7F,
         .density = 0.09F,
         .wind = {1.0F, 2.0F, 3.0F}};
-    CHECK(editor::cloud_settings_for(scene) == expected);
+    CHECK(editor::cloud_settings_for(editor::scene_air(scene)) == expected);
 
     // What Play runs is a copy; Stop gives the authored scene back.
     const editor::RuntimeCopy copy = editor::copy_scene_for_play(scene);
-    CHECK(editor::cloud_settings_for(*copy.scene) == expected);
+    CHECK(editor::cloud_settings_for(editor::scene_air(*copy.scene)) == expected);
 }

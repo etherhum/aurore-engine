@@ -128,7 +128,6 @@ TEST_CASE("make_fog_params copies the settings, sets the volume constants and th
     settings.anisotropy = -0.4F;
     settings.noise_strength = 0.25F;
     settings.noise_scale = 4.0F;
-    settings.wind = {1.0F, 2.0F, 3.0F};
     settings.volumetric_distance = 64.0F;
     const FogParams params = lighting::make_fog_params(settings);
     CHECK(params.density == 0.05F);
@@ -140,10 +139,8 @@ TEST_CASE("make_fog_params copies the settings, sets the volume constants and th
     CHECK(params.anisotropy == -0.4F);
     CHECK(params.noise_strength == 0.25F);
     CHECK(params.noise_scale == 4.0F);
-    CHECK(params.wind[0] == 1.0F);
-    CHECK(params.wind[1] == 2.0F);
-    CHECK(params.wind[2] == 3.0F);
     CHECK(params.volumetric_distance == 64.0F);
+    CHECK(params.last_volumetric_distance == 64.0F);
     CHECK(params.near_distance == lighting::kFogVolumeNearDistance);
     CHECK(params.slice_count == lighting::kFogVolumeSliceCount);
     CHECK(params.flags == lighting::kFogFlagHasFog);
@@ -610,8 +607,7 @@ TEST_CASE("the temporal blend keeps kFogHistoryWeight of the new frame", "[light
 }
 
 TEST_CASE("the fog history is usable only while nothing it depends on changed", "[lighting][fog]") {
-    const lighting::FogHistoryKey key{.settings = FogSettings{},
-                                      .ev100 = 15.0F,
+    const lighting::FogHistoryKey key{.ev100 = 15.0F,
                                       .width = 240,
                                       .height = 135,
                                       .camera_position = {0.0F, 2.0F, 0.0F},
@@ -621,9 +617,6 @@ TEST_CASE("the fog history is usable only while nothing it depends on changed", 
     CHECK_FALSE(lighting::fog_history_usable(std::nullopt, key, false));
 
     lighting::FogHistoryKey changed = key;
-    changed.settings.anisotropy = 0.7F;
-    CHECK_FALSE(lighting::fog_history_usable(key, changed, false));
-    changed = key;
     changed.ev100 = 14.0F;
     CHECK_FALSE(lighting::fog_history_usable(key, changed, false));
     changed = key;
@@ -685,14 +678,32 @@ TEST_CASE("the noise drifts with the wind, wrapped to its period, and modulates 
     settings.wind = {3.0F, 0.0F, -2.0F};
     const FogParams params = lighting::make_fog_params(settings);
 
-    CHECK(lighting::fog_noise_offset(params, 0.0) == glm::vec3(0.0F));
-    const glm::vec3 offset = lighting::fog_noise_offset(params, 10.0);
+    const auto drift = [&](const glm::dvec3& from, double seconds) {
+        return lighting::fog_noise_drift_after(from, settings, seconds);
+    };
+    const glm::dvec3 still{0.0};
+    CHECK(drift(still, 0.0) == still);
+    const glm::vec3 offset(drift(still, 10.0));
     CHECK(offset.x == Approx(7.5F)); // 3 * 10 / 4
     CHECK(offset.y == 0.0F);
     CHECK(offset.z == Approx(27.0F)); // -2 * 10 / 4 = -5, wrapped into [0, 32)
+    // Time that goes back, as when Play starts, or that is no number moves nothing.
+    CHECK(drift(glm::dvec3(offset), -4.0) == glm::dvec3(offset));
+    CHECK(drift(glm::dvec3(offset), std::numeric_limits<double>::quiet_NaN()) ==
+          glm::dvec3(offset));
+    // Many small steps are one long one, and another wind goes on from where the last one left.
+    glm::dvec3 steps{0.0};
+    for (int i = 0; i < 1000; ++i) {
+        steps = drift(steps, 0.01);
+    }
+    CHECK(steps.x == Approx(7.5));
+    CHECK(steps.z == Approx(27.0));
+    FogSettings turned = settings;
+    turned.wind = {-30.0F, 0.0F, 0.0F};
+    CHECK(lighting::fog_noise_drift_after(steps, turned, 0.1).x == Approx(6.75));
     // A long session keeps the offset in range and on the same lattice phase.
     const double long_time = 1.0e7 + 10.0;
-    const glm::vec3 late = lighting::fog_noise_offset(params, long_time);
+    const glm::vec3 late = glm::vec3(drift(still, long_time));
     for (int c = 0; c < 3; ++c) {
         CHECK(late[c] >= 0.0F);
         CHECK(late[c] < static_cast<float>(lighting::kFogNoisePeriod));

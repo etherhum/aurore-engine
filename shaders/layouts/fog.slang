@@ -13,7 +13,9 @@ struct FogParams {
     float height_falloff;      // 1/m
     float anisotropy;          // Henyey-Greenstein g
     float volumetric_distance; // the far end of the froxel volume
-    float3 wind;               // m/s
+    float last_volumetric_distance; // the end of the volume that is the history
+    float _pad0;
+    float _pad1;
     float noise_strength;
     float noise_scale;
     float near_distance; // the near end of the slice mapping
@@ -38,7 +40,7 @@ struct FogInjectPushConstants {
     PackedFloat3 ray_right;
     uint flags;
     PackedFloat3 ray_up;
-    float noise_offset_x; // lighting::fog_noise_offset
+    float noise_offset_x; // how far the wind has moved the noise (lighting::fog_noise_drift_after)
     PackedFloat3 previous_position;
     float noise_offset_y;
     PackedFloat3 to_previous_row0;

@@ -152,15 +152,17 @@ bool SkyEnvironmentFeature::build_wanted(const lighting::AtmosphereParams& sky,
     if (!clouds.has_value()) {
         return false;
     }
-    return !attempted_clouds_->same_but_for_movement(*clouds) ||
-           (rested_ >= rest && !attempted_clouds_->same_place(*clouds));
+    const bool changed = !attempted_clouds_->same_but_for_movement(*clouds);
+    return (edited_ && changed) ||
+           (rested_ >= rest && (changed || !attempted_clouds_->same_place(*clouds)));
 }
 
 EnvironmentRecord
 SkyEnvironmentFeature::prepare(FrameView& frame,
                                const std::optional<lighting::AtmosphereParams>& sky_view,
-                               const std::optional<SkyClouds>& clouds) {
+                               const std::optional<SkyClouds>& clouds, bool edited) {
     FrameStats& stats = frame.stats;
+    edited_ = edited_ || edited;
     steps_ = {};
     if (!build_active_) {
         ++rested_;
@@ -174,6 +176,7 @@ SkyEnvironmentFeature::prepare(FrameView& frame,
     }
     if (!build_active_ && sky_view.has_value() &&
         build_wanted(*sky_view, clouds, frame.quality.clouds.sky_light_rest)) {
+        edited_ = false;
         attempted_ = *sky_view;
         attempted_clouds_ = clouds;
         building_ = environments_[lit_].complete ? lit_ ^ 1U : lit_;

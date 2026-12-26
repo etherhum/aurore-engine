@@ -219,7 +219,10 @@ private:
     EnvironmentState environment_state_;
     PlaySession play_session_;
     bool reset_fog_history_ = true;
-    std::optional<world::CloudSettings> last_clouds_; // an edit of them drops their history
+    // An edit of these drops the histories of the fog and the clouds.
+    std::optional<world::CloudSettings> last_clouds_;
+    std::optional<world::FogSettings> last_fog_;
+    std::optional<world::Weather> last_weather_;
     SceneClock scene_clock_;
     PlayMouseCapture play_capture_;
     InputPanelModel input_panel_model_;

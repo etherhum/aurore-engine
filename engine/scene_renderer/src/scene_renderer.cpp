@@ -306,7 +306,8 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         // With a sky the sky's environment lights the frame in place of the image one (ADR-0033
         // section 4), and until it is built the frame has the constant ambient term.
         environment_record_ = sky_environment_feature_->prepare(
-            *frame_, atmosphere_feature_->sky_view_params(), cloud_feature_->sky_clouds(*frame_));
+            *frame_, atmosphere_feature_->sky_view_params(), cloud_feature_->sky_clouds(*frame_),
+            input.reset_fog_history);
     } else {
         sky_environment_feature_->skip();
         if (input.upload_environment) {

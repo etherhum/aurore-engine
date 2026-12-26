@@ -26,8 +26,8 @@ struct Sample {
     double seconds;
     double delta;
     float wind;
-    float fog_x;
-    float fog_z;
+    double fog_x;
+    double fog_z;
     bool operator==(const Sample&) const = default;
 };
 
@@ -36,9 +36,10 @@ std::vector<Sample> sequence(double step, float wall_delta, editor::ViewportPoin
     REQUIRE(scene.load(std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) /
                        "Assets/Scenes/vegetation_scene.json"));
     REQUIRE(scene.sky().has_value());
-    const auto settings = editor::fog_settings_for(scene);
+    const auto settings = editor::fog_settings_for(editor::scene_air(scene));
     REQUIRE(settings.has_value());
-    const auto fog = aurore::lighting::make_fog_params(*settings);
+    glm::dvec3 offset{0.0};
+    double before = 0.0;
     SceneClock clock(step, []() -> SceneClock::Steady::time_point {
         throw std::logic_error("Fixed frames must not sample the wall clock");
     });
@@ -48,7 +49,8 @@ std::vector<Sample> sequence(double step, float wall_delta, editor::ViewportPoin
         const auto layout = editor::viewport_layout(panel, editor::RenderSize{1920, 1080});
         REQUIRE(layout.has_value());
         const double seconds = clock.seconds();
-        const auto offset = aurore::lighting::fog_noise_offset(fog, seconds);
+        offset = aurore::lighting::fog_noise_drift_after(offset, *settings, seconds - before);
+        before = seconds;
         samples.push_back({layout->render, seconds, delta,
                            aurore::scene_renderer::wind_time_seconds(seconds), offset.x, offset.z});
         panel.x += 1.0F;

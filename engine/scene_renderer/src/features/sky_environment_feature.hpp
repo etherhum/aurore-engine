@@ -50,12 +50,13 @@ public:
     }
     // A frame with a sky, after its clouds: takes the finished rebuild, starts one when the sky
     // that `sky_view` holds (none before a frame wrote it) or the clouds are new, and chooses this
-    // frame's steps. Returns what lights the frame, inactive before the first build. A build that
-    // could not be made is logged and not retried before the sun, the settings or the clouds
-    // change.
+    // frame's steps. Clouds that the wind or the weather changes wait for the rest between two
+    // builds; `edited` ones do not. Returns what lights the frame, inactive before the first build.
+    // A build that could not be made is logged and not retried before the sun, the settings or the
+    // clouds change.
     [[nodiscard]] EnvironmentRecord
     prepare(FrameView& frame, const std::optional<lighting::AtmosphereParams>& sky_view,
-            const std::optional<SkyClouds>& clouds);
+            const std::optional<SkyClouds>& clouds, bool edited);
     // Whether what is kept belongs to another sky than `sky`.
     [[nodiscard]] bool outdated(const lighting::AtmosphereParams& sky) const noexcept;
     // Drops the environment: no frame is lit by it again.
@@ -167,6 +168,7 @@ private:
     // The sky and the clouds of the last build started: a failed one is not retried for them.
     std::optional<lighting::AtmosphereParams> attempted_;
     std::optional<SkyClouds> attempted_clouds_;
+    bool edited_ = false;      // since the last build started
     std::uint32_t rested_ = 0; // frames since the last build ended
 };
 

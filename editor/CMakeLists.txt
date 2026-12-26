@@ -74,6 +74,7 @@ add_library(aurore_editor_core STATIC
     view_png.cpp
     viewport_pick.cpp
     ui/image_registry.cpp
+    weather_authoring.cpp
 )
 
 find_package(Stb REQUIRED)

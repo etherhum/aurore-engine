@@ -39,6 +39,7 @@
 #include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "../editor/sky_authoring.hpp"
+#include "../editor/weather_authoring.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
@@ -328,6 +329,14 @@ TEST_CASE("with nothing selected, every drag on the scene's settings is at most 
     // Sky: exposure, haze, ground. Clouds: four values per layer and the density. Fog: eight values
     // and the colour. Wind: velocity, gustiness.
     CHECK(session.drag_over_panel(aurore::ecs::kNullEntity) >= 21);
+}
+
+TEST_CASE("every drag on the scene's weather is at most one undo step", "[editor][ui]") {
+    Session session;
+    editor::enable_scene_weather(session.scene, session.history, true);
+    REQUIRE(editor::add_weather_step(session.scene, session.history));
+    // Ten values of the clouds, eight of the fog, two of the wind and two of the step.
+    CHECK(session.drag_over_panel(aurore::ecs::kNullEntity) >= 22);
 }
 
 TEST_CASE("a drag in the picker of a colour is one undo step", "[editor][ui]") {

@@ -98,9 +98,7 @@ FogParams make_fog_params(const FogSettings& settings) noexcept {
         sanitize(settings.anisotropy, -kFogMaxAnisotropy, kFogMaxAnisotropy, defaults.anisotropy);
     params.volumetric_distance = sanitize(settings.volumetric_distance, kFogMinVolumetricDistance,
                                           kFogMaxVolumetricDistance, defaults.volumetric_distance);
-    params.wind[0] = sanitize(settings.wind.x, -kLargest, kLargest, defaults.wind.x);
-    params.wind[1] = sanitize(settings.wind.y, -kLargest, kLargest, defaults.wind.y);
-    params.wind[2] = sanitize(settings.wind.z, -kLargest, kLargest, defaults.wind.z);
+    params.last_volumetric_distance = params.volumetric_distance;
     params.noise_strength = sanitize(settings.noise_strength, 0.0F, 1.0F, defaults.noise_strength);
     params.noise_scale = core::is_finite(settings.noise_scale) && settings.noise_scale > 0.0F
                              ? std::min(settings.noise_scale, kLargest)
@@ -277,9 +275,8 @@ bool fog_history_usable(const std::optional<FogHistoryKey>& previous, const FogH
     if (reset_requested || !previous.has_value()) {
         return false;
     }
-    if (!(previous->settings == current.settings) || previous->ev100 != current.ev100 ||
-        previous->width != current.width || previous->height != current.height ||
-        previous->clouds != current.clouds) {
+    if (previous->ev100 != current.ev100 || previous->width != current.width ||
+        previous->height != current.height) {
         return false;
     }
     const float moved = glm::length(current.camera_position - previous->camera_position);
@@ -332,19 +329,15 @@ float fog_noise(const glm::vec3& p) noexcept {
     return glm::mix(near_z, far_z, t.z);
 }
 
-glm::vec3 fog_noise_offset(const FogParams& params, double time_seconds) noexcept {
-    if (!(params.noise_scale > 0.0F) || !std::isfinite(time_seconds)) {
-        return glm::vec3(0.0F);
+glm::dvec3 fog_noise_drift_after(const glm::dvec3& drift, const FogSettings& settings,
+                                 double seconds) noexcept {
+    if (!core::is_finite(seconds) || seconds <= 0.0) {
+        return drift;
     }
-    const double period = static_cast<double>(kFogNoisePeriod);
-    glm::vec3 offset{0.0F};
-    for (int axis = 0; axis < 3; ++axis) {
-        const double lattice = static_cast<double>(params.wind[axis]) * time_seconds /
-                               static_cast<double>(params.noise_scale);
-        const double wrapped = lattice - (period * std::floor(lattice / period));
-        offset[axis] = std::isfinite(wrapped) ? static_cast<float>(wrapped) : 0.0F;
-    }
-    return offset;
+    constexpr auto kPeriod = static_cast<double>(kFogNoisePeriod);
+    const glm::dvec3 moved =
+        drift + (glm::dvec3(settings.wind) * seconds / static_cast<double>(settings.noise_scale));
+    return moved - (kPeriod * glm::floor(moved / kPeriod));
 }
 
 float fog_density_modulation(const FogParams& params, const glm::vec3& position,

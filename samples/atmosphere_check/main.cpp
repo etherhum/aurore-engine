@@ -657,7 +657,8 @@ int main() {
                 glm::max(glm::vec3(fog_sh[0][0], fog_sh[0][1], fog_sh[0][2]), glm::vec3(0.0F));
             const float exposure = aurore::core::exposure_from_ev100(aurore::core::kDefaultEv100);
             const glm::mat4 inverse_view_projection = glm::inverse(camera.view_projection());
-            const glm::vec3 noise_offset = lighting::fog_noise_offset(fog_params, kFogCheckTime);
+            const glm::vec3 noise_offset(
+                lighting::fog_noise_drift_after(glm::dvec3(0.0), fog_settings, kFogCheckTime));
             // The columns of one frame's volume at slice jitter `jitter`, the noise included, with
             // or without the lamp.
             const auto fog_reference = [&](float jitter, bool with_lamp) {

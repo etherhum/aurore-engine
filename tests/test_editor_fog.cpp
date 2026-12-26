@@ -250,7 +250,7 @@ TEST_CASE("the renderer's fog drifts with the scene wind of a version 4 file",
     scene_io::Scene scene;
     REQUIRE(scene.load(path));
 
-    const auto fog = editor::fog_settings_for(scene);
+    const auto fog = editor::fog_settings_for(editor::scene_air(scene));
     REQUIRE(fog.has_value());
     CHECK(fog->wind.x == 1.0F);
     CHECK(fog->wind.y == 0.0F);

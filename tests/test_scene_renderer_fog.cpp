@@ -381,8 +381,8 @@ TEST_CASE("a preview renderer has no fog", "[scene_renderer][fog]") {
     }
 }
 
-TEST_CASE("the fog history is dropped on a reset, a settings, exposure or size change and a camera "
-          "cut",
+TEST_CASE("the fog history is dropped on a reset, an exposure or size change and a camera cut, not "
+          "when the settings change",
           "[scene_renderer][fog]") {
     test::CountingDevice device;
     device.enable_frames(true);
@@ -404,7 +404,7 @@ TEST_CASE("the fog history is dropped on a reset, a settings, exposure or size c
 
     lighting::FogSettings denser = settings;
     denser.density *= 2.0F;
-    CHECK_FALSE(history_used(fog_frame(&denser)));
+    denser.volumetric_distance *= 0.5F;
     CHECK(history_used(fog_frame(&denser)));
 
     FrameInput darker = fog_frame(&denser);
@@ -445,9 +445,9 @@ TEST_CASE("the fog injection is jittered per frame and its noise drifts with the
     SceneRenderer renderer(device, fog_desc());
     const lighting::FogSettings settings{
         .noise_strength = 0.5F, .noise_scale = 8.0F, .wind = {2.0F, 0.0F, -1.0F}};
-    const lighting::FogParams params = lighting::make_fog_params(settings);
 
     std::vector<float> jitters;
+    glm::dvec3 drift{0.0};
     for (std::uint64_t frame = 0; frame < lighting::kFogJitterSequenceLength; ++frame) {
         FrameInput input = fog_frame(&settings);
         input.time_seconds = 10.0 * static_cast<double>(frame);
@@ -455,7 +455,8 @@ TEST_CASE("the fog injection is jittered per frame and its noise drifts with the
         CAPTURE(frame);
         CHECK(renderer.frame_stats().fog_jitter == lighting::fog_frame_jitter(frame));
         CHECK(inject_float(recorded, 7) == renderer.frame_stats().fog_jitter);
-        const glm::vec3 offset = lighting::fog_noise_offset(params, input.time_seconds);
+        drift = lighting::fog_noise_drift_after(drift, settings, frame == 0 ? 0.0 : 10.0);
+        const glm::vec3 offset(drift);
         CHECK(inject_float(recorded, 15) == offset.x);
         CHECK(inject_float(recorded, 19) == offset.y);
         CHECK(inject_float(recorded, 23) == offset.z);
