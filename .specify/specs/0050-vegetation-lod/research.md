@@ -102,6 +102,24 @@ add 50 ms to an import of 2.3 s in Release, and 0.4 s to 6.2 s in Debug.
 - **No jump.** Over 60 steps from 5 to 45 m from a tree, the difference with the originals never changes suddenly. It stays under 1 of 255 levels on average.
 - **A shadow changes version only from one cascade to the next**, because the size of a cascade's texels does not depend on the distance. The shadows need no cross-fade.
 
-## Not known yet
+## On Windows (T005)
 
-- The frame times on the RX 7900 XTX: T005.
+2026-12-26, RX 7900 XTX, Windows 11, `msvc-release`, 2462x1184, High (`grass_low`: Low). Median GPU time of a frame in ms, lowest and highest of three runs. A temporary patch logged the times and presented without waiting for the display.
+
+| Scene | Before M50 (`162b2fc3`) | With the versions (`9ba487c6`) |
+| --- | --- | --- |
+| `foliage` | 7.12 to 7.20 | 1.37 to 2.28 |
+| `grass` | 7.68 to 7.78 | 1.27 to 1.36 |
+| `grass_low` | 4.28 to 4.57 | 0.75 to 1.27 |
+
+The slower runs with the versions also have frames as fast as the others: this load is too light to keep the GPU at its top clock.
+
+**The hosts made different plants.** Against the new Windows images, `foliage` of the Mac set reached 0.095 by FLIP, over the limit of 0.075. arm64 clang fuses `a * b + c` into one rounding.
+The project turns that off for its own code, but vcpkg compiled meshoptimizer without the flag. Proof on Windows, with meshoptimizer 1.2 built by clang-cl, worst tile against the Mac set of T004:
+
+| meshoptimizer | `foliage` | `grass` | `grass_low` |
+| --- | --- | --- | --- |
+| as shipped on Windows; clang-cl without fusing gives the same `foliage` image | 0.095 | 0.051 | 0.063 |
+| clang-cl with fusing, as on the Mac | 0.039 | 0.042 | 0.049 |
+
+An overlay port now turns the fusing off on the Mac, and a test holds the versions of three plants to the same values on both hosts. The Mac references still show the old plants: T005a renews them.
