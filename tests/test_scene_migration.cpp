@@ -144,7 +144,7 @@ TEST_CASE("the version 1 to 2 migration scales the intensities and adds the defa
     CHECK(v1 == version_1_document());
 }
 
-TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 6",
+TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 7",
           "[scene][migration]") {
     nlohmann::json v2 = scene_io::migrate_scene_v1_to_v2(version_1_document());
     CHECK_THROWS_AS(scene_io::migrate_scene_v1_to_v2(v2), std::invalid_argument);
@@ -154,17 +154,19 @@ TEST_CASE("the migration refuses a document that is not version 1, and the chain
     const nlohmann::json v6 = scene_io::migrate_scene_v5_to_v6(v5);
     CHECK_THROWS_AS(scene_io::migrate_scene_v5_to_v6(v4), std::invalid_argument);
     CHECK_THROWS_AS(scene_io::migrate_scene_v5_to_v6(v6), std::invalid_argument);
-    CHECK(scene_io::migrate_scene_document(v6) == v6);
-    CHECK(scene_io::migrate_scene_document(v5) == v6);
-    CHECK(scene_io::migrate_scene_document(v4) == v6);
-    CHECK(scene_io::migrate_scene_document(v3) == v6);
-    CHECK(scene_io::migrate_scene_document(v2) == v6);
-    CHECK(scene_io::migrate_scene_document(version_1_document()) == v6);
-    CHECK(scene_io::kSceneFileVersion == 6);
+    const nlohmann::json v7 = scene_io::migrate_scene_v6_to_v7(v6);
+    CHECK(scene_io::migrate_scene_document(v7) == v7);
+    CHECK(scene_io::migrate_scene_document(v6) == v7);
+    CHECK(scene_io::migrate_scene_document(v5) == v7);
+    CHECK(scene_io::migrate_scene_document(v4) == v7);
+    CHECK(scene_io::migrate_scene_document(v3) == v7);
+    CHECK(scene_io::migrate_scene_document(v2) == v7);
+    CHECK(scene_io::migrate_scene_document(version_1_document()) == v7);
+    CHECK(scene_io::kSceneFileVersion == 7);
 
     for (const nlohmann::json& bad :
          {nlohmann::json{{"version", 0}, {"entities", nlohmann::json::array()}},
-          nlohmann::json{{"version", 7}, {"entities", nlohmann::json::array()}},
+          nlohmann::json{{"version", 8}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", "1"}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", 1.5}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"entities", nlohmann::json::array()}}, nlohmann::json::array()}) {
@@ -173,7 +175,7 @@ TEST_CASE("the migration refuses a document that is not version 1, and the chain
     }
 }
 
-TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save as version 6",
+TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save as version 7",
           "[scene][migration][guid]") {
     const auto& directory = aurore::test::process_scratch_root();
     std::filesystem::create_directories(directory);
@@ -192,7 +194,7 @@ TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save
                                           {"components", {{"Transform", transform_json()}}}}}}};
         const auto migrated = scene_io::migrate_scene_document(legacy);
         CHECK(migrated == scene_io::migrate_scene_document(legacy));
-        REQUIRE(migrated.at("version") == 6);
+        REQUIRE(migrated.at("version") == 7);
         const auto& entities = migrated.at("entities");
         REQUIRE(entities.size() == 2);
         CHECK(entities.at(0).at("guid") != entities.at(1).at("guid"));
@@ -203,7 +205,7 @@ TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save
         CHECK(read_json(path) == legacy);
         REQUIRE(loaded.save(copy));
         const auto saved = read_json(copy);
-        CHECK(saved.at("version") == 6);
+        CHECK(saved.at("version") == 7);
         REQUIRE(saved.at("entities").size() == 2);
         for (const auto& entity : entities) {
             const auto id = entity.at("id").get<std::size_t>();
@@ -285,7 +287,7 @@ TEST_CASE("Scene::load migrates a version 1 file and a re-save keeps the current
 }
 
 TEST_CASE("Scene::load refuses a version it cannot read", "[scene][migration]") {
-    for (const int version : {0, 7}) {
+    for (const int version : {0, 8}) {
         CAPTURE(version);
         const auto path = temp_scene_path("bad_version");
         write_json(path, {{"version", version}, {"entities", nlohmann::json::array()}});

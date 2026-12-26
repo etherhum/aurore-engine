@@ -1789,7 +1789,7 @@
   "exposure": {
     "ev100": 15.0
   },
-  "version": 6,
+  "version": 7,
   "wind": {
     "gustiness": 0.25,
     "velocity": [

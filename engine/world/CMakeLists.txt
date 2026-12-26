@@ -6,6 +6,7 @@ add_library(aurore_world STATIC
     src/camera_eligibility.cpp
     src/terrain.cpp
     src/vegetation.cpp
+    src/weather.cpp
 )
 
 target_include_directories(aurore_world PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

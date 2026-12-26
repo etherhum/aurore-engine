@@ -3,10 +3,12 @@
 #include <aurore/core/error.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/world/cloud_settings.hpp>
 #include <aurore/world/environment_settings.hpp>
 #include <aurore/world/fog_settings.hpp>
 #include <aurore/world/hierarchy_components.hpp>
 #include <aurore/world/sky_settings.hpp>
+#include <aurore/world/weather.hpp>
 #include <aurore/world/wind_settings.hpp>
 
 #include <expected>
@@ -90,14 +92,34 @@ public:
         wind_ = wind;
     }
 
-    // Saves the scene as JSON format version 6 with persistent GUIDs (ADR-0040) and its terrain and
+    // The scene's volumetric clouds (ADR-0055): their presence turns them on. Saved as the optional
+    // root key `clouds`; load replaces them (absent key: none), a malformed value logs one warning
+    // and leaves none, as the fog.
+    [[nodiscard]] const std::optional<world::CloudSettings>& clouds() const noexcept {
+        return clouds_;
+    }
+    void set_clouds(const std::optional<world::CloudSettings>& clouds) noexcept {
+        clouds_ = clouds;
+    }
+
+    // The scene's weather (ADR-0055 Decision 7), which replaces the clouds, fog and wind above.
+    // Saved as the optional root key `weather` and loaded as the clouds. It must be valid
+    // (world::weather_is_valid).
+    [[nodiscard]] const std::optional<world::Weather>& weather() const noexcept {
+        return weather_;
+    }
+    void set_weather(std::optional<world::Weather> weather) noexcept {
+        weather_ = std::move(weather);
+    }
+
+    // Saves the scene as JSON format version 7 with persistent GUIDs (ADR-0040) and its terrain and
     // vegetation data in content-addressed sidecars beside it (ADR-0042 Decision 5): the sidecars
     // whose bytes changed are written first, each atomically, then the scene file is replaced
     // atomically, then the sidecars only the previous scene file referenced are removed. A failure
     // at any step returns the error and leaves the previous scene and its sidecars loadable.
     [[nodiscard]] std::expected<void, core::Error> save(const std::filesystem::path& path);
 
-    // Loads a scene file into this scene, migrating versions 1 to 5 in memory (ADR-0009). A file
+    // Loads a scene file into this scene, migrating versions 1 to 6 in memory (ADR-0009). A file
     // that cannot be read (Io), is not scene JSON or has a malformed entity list, id, GUID or
     // parent reference (Parse, Invalid), or has an unknown version (Unsupported) returns the error
     // and leaves this scene unchanged; GUIDs that clash with live entities are Invalid. An unusable
@@ -112,6 +134,8 @@ private:
     std::optional<world::SkySettings> sky_;
     std::optional<world::FogSettings> fog_;
     world::WindSettings wind_;
+    std::optional<world::CloudSettings> clouds_;
+    std::optional<world::Weather> weather_;
 };
 
 } // namespace aurore::scene_io
