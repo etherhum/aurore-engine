@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "../engine/scene_renderer/src/features/sky_environment_feature.hpp"
 #include "counting_device.hpp"
 #include "frame_block.hpp"
 #include "log_capture.hpp"
@@ -436,5 +437,104 @@ TEST_CASE("the clouds' shadows reach every pass that the sun lights", "[scene_re
         CHECK(cloud_passes(f.run(renderer)).empty());
         CHECK(shadow().second.flags == 0);
         CHECK_FALSE(shadow().first == map);
+    }
+}
+
+TEST_CASE("the clouds light the scene through the sky's environment", "[scene_renderer][clouds]") {
+    Fixture f;
+    f.clouds.wind = {10.0F, 0.0F, 0.0F};
+    SceneRenderer renderer(f.device, cloud_desc());
+    REQUIRE_FALSE(renderer.set_quality(quality_profile(QualityLevel::High)).has_value());
+    const std::uint32_t rest = renderer.quality().clouds.sky_light_rest;
+    // A frame's passes for the sky's light, and what then lights the scene and its clouds.
+    struct Light {
+        bool clouds_drawn = false; // into the source cube: a build starts
+        bool faded = false;
+        rhi::ImageHandle cube{};
+        rhi::BufferHandle diffuse{};
+        rhi::BufferHandle clear{};
+    };
+    const auto run = [&] {
+        const Frame& frame = f.run(renderer);
+        const auto ran = [&](std::string_view name) {
+            return std::ranges::any_of(frame.timings,
+                                       [&](const auto& pass) { return pass.name == name; });
+        };
+        const test::FrameBlock block(f.device, renderer);
+        CHECK(ran("Sky cube clouds") == ran("Clear sky diffuse"));
+        return Light{.clouds_drawn = ran("Sky cube clouds"),
+                     .faded = ran("Sky light fade"),
+                     .cube = block.image("environment_specular"),
+                     .diffuse = block.values().range("environment_diffuse").buffer,
+                     .clear = block.values().range("clear_sky_diffuse").buffer};
+    };
+
+    // The first build waits for the sky and for the images of the clouds, and is shown at once.
+    CHECK_FALSE(run().clouds_drawn);
+    const Light first = run();
+    CHECK(first.clouds_drawn);
+    CHECK(first.faded);
+    CHECK(first.cube.valid());
+    CHECK(first.clear != first.diffuse); // the clouds are not lit by themselves
+
+    SECTION("still clouds are built once") {
+        for (int i = 0; i < 40; ++i) {
+            const Light light = run();
+            CHECK_FALSE(light.clouds_drawn);
+            CHECK_FALSE(light.faded);
+        }
+    }
+    SECTION("moving ones again and again, and the light goes evenly from one to the next") {
+        std::vector<int> builds;
+        int faded = 0;
+        for (int i = 0; i < 40; ++i) {
+            f.input.time_seconds += 0.016;
+            const Light light = run();
+            if (light.clouds_drawn) {
+                builds.push_back(i);
+            }
+            faded += light.faded ? 1 : 0;
+            // Always the same environment, whose contents move.
+            CHECK(light.cube == first.cube);
+            CHECK(light.diffuse == first.diffuse);
+        }
+        REQUIRE(builds.size() >= 3);
+        for (std::size_t i = 1; i < builds.size(); ++i) {
+            CHECK(builds[i] - builds[i - 1] == static_cast<int>(kSkyEnvironmentSteps + rest));
+        }
+        // From the end of the first rebuild on, in every frame.
+        CHECK(faded == 40 - builds[0] - static_cast<int>(kSkyEnvironmentSteps));
+    }
+    SECTION("another weather and a moved camera too") {
+        f.clouds.low.coverage = 0.9F;
+        CHECK(run().clouds_drawn); // with the old map
+        int builds = 0;
+        for (std::uint32_t i = 0; i < 3 * kSkyEnvironmentSteps; ++i) {
+            builds += run().clouds_drawn ? 1 : 0;
+        }
+        CHECK(builds == 1); // with the new one
+        f.input.camera.position.y += 5.0F;
+        f.input.camera.target.y += 5.0F;
+        for (std::uint32_t i = 0; i <= rest; ++i) {
+            builds += run().clouds_drawn ? 1 : 0;
+        }
+        CHECK(builds == 2);
+    }
+    SECTION("without clouds the clear sky lights the scene itself") {
+        f.input.clouds = nullptr;
+        for (std::uint32_t i = 0; i <= kSkyEnvironmentSteps; ++i) {
+            CHECK_FALSE(run().clouds_drawn);
+        }
+        const Light light = run();
+        CHECK_FALSE(light.faded);
+        CHECK(light.cube != first.cube);
+        CHECK(light.clear == light.diffuse);
+    }
+    SECTION("clouds that go before their build ran") {
+        f.clouds.low.coverage = 0.9F;
+        renderer.begin_frame(f.input);
+        f.input.clouds = nullptr;
+        CHECK_FALSE(run().clouds_drawn);
+        CHECK(renderer.frame_stats().sky_environment_active);
     }
 }

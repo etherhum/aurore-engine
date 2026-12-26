@@ -49,21 +49,28 @@ struct CloudRayLight {
     float phase_many;
 };
 
-CloudRayLight cloud_ray_light(float3 direction, float3 sun_direction) {
+// `clear_sky` lights the clouds: the sky without them.
+CloudRayLight cloud_ray_light(float3 direction, float3 sun_direction, EnvironmentDiffuse clear_sky,
+                              float intensity) {
     CloudRayLight light;
-    light.sky = kCloudAmbientColor;
-    light.ground = kCloudAmbientColor;
-    const EnvironmentParams environment = frame.environment[0];
-    if ((environment.flags & kEnvironmentFlagHasEnvironment) != 0u) {
-        const EnvironmentDiffuse diffuse = frame.environment_diffuse[0];
-        light.sky = max(evaluate_environment_diffuse_sh(diffuse, float3(0.0, 1.0, 0.0)), 0.0) *
-                    environment.intensity;
-        light.ground = max(evaluate_environment_diffuse_sh(diffuse, float3(0.0, -1.0, 0.0)), 0.0) *
-                       environment.intensity;
-    }
+    light.sky = max(evaluate_environment_diffuse_sh(clear_sky, float3(0.0, 1.0, 0.0)), 0.0) * intensity;
+    light.ground =
+        max(evaluate_environment_diffuse_sh(clear_sky, float3(0.0, -1.0, 0.0)), 0.0) * intensity;
     const float cos_theta = dot(direction, sun_direction);
     light.phase_once = max(henyey_greenstein_phase(kForward, cos_theta), kForwardFloor);
     light.phase_many = henyey_greenstein_phase(kManyForward, cos_theta) * kManyWeight;
+    return light;
+}
+
+// The same with the frame's clear sky.
+CloudRayLight cloud_ray_light(float3 direction, float3 sun_direction) {
+    const EnvironmentParams environment = frame.environment[0];
+    CloudRayLight light =
+        cloud_ray_light(direction, sun_direction, frame.clear_sky_diffuse[0], environment.intensity);
+    if ((environment.flags & kEnvironmentFlagHasEnvironment) == 0u) {
+        light.sky = kCloudAmbientColor;
+        light.ground = kCloudAmbientColor;
+    }
     return light;
 }
 

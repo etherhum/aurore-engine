@@ -39,7 +39,8 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
                            .step_scale = 1.5F,
                            .max_steps = 96,
                            .light_steps = 4,
-                           .shadow_size = 384},
+                           .shadow_size = 384,
+                           .sky_light_rest = 25},
                 .sky = {.view_width = 96, .view_height = 54, .view_steps = 16},
                 .terrain = {.lod_distance_scale = 1.0F, .finest_lod = 1},
                 .vegetation = {.distance_scale = 0.6F, .version_error_pixels = 2.0F},
@@ -53,7 +54,8 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
                 .clouds = {.every_pixel = false,
                            .max_steps = 128,
                            .light_steps = 5,
-                           .shadow_size = 512},
+                           .shadow_size = 512,
+                           .sky_light_rest = 15},
                 .sky = {.view_width = 144, .view_height = 81, .view_steps = 24},
                 .terrain = {},
                 .vegetation = {.distance_scale = 0.8F, .version_error_pixels = 1.5F},
@@ -64,19 +66,22 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
     case QualityLevel::High:
         break;
     case QualityLevel::Ultra:
-        return {
-            .shadows = {.cascades = 4, .map_size = 4096, .distance_scale = 1.0F},
-            .fog = {.tile_size = 8, .slices = 192},
-            .clouds = {.step_scale = 0.6F, .max_steps = 320, .light_steps = 7, .shadow_size = 1024},
-            .sky = {.view_width = 256, .view_height = 144, .view_steps = 48},
-            .terrain = {.lod_distance_scale = 1.5F, .finest_lod = 0},
-            .vegetation = {.distance_scale = 1.5F,
-                           .version_error_pixels = 0.5F,
-                           .shadow_version_error_texels = 1.0F},
-            .grass = {.distance_scale = 1.25F, .density_scale = 1.0F},
-            .residency = {.memory_bytes = 6144 * kMebibyte,
-                          .texture_slots = 16384,
-                          .upload_bytes_per_frame = 8 * kMebibyte}};
+        return {.shadows = {.cascades = 4, .map_size = 4096, .distance_scale = 1.0F},
+                .fog = {.tile_size = 8, .slices = 192},
+                .clouds = {.step_scale = 0.6F,
+                           .max_steps = 320,
+                           .light_steps = 7,
+                           .shadow_size = 1024,
+                           .sky_light_rest = 0},
+                .sky = {.view_width = 256, .view_height = 144, .view_steps = 48},
+                .terrain = {.lod_distance_scale = 1.5F, .finest_lod = 0},
+                .vegetation = {.distance_scale = 1.5F,
+                               .version_error_pixels = 0.5F,
+                               .shadow_version_error_texels = 1.0F},
+                .grass = {.distance_scale = 1.25F, .density_scale = 1.0F},
+                .residency = {.memory_bytes = 6144 * kMebibyte,
+                              .texture_slots = 16384,
+                              .upload_bytes_per_frame = 8 * kMebibyte}};
     }
     return {};
 }

@@ -81,6 +81,7 @@ struct FrameTextures {
     render_graph::GraphImageHandle environment_specular{};
     render_graph::GraphImageHandle environment_brdf{};
     render_graph::GraphBufferHandle environment_diffuse{};
+    render_graph::GraphBufferHandle clear_sky_diffuse{}; // when environment_diffuse has clouds
     render_graph::GraphImageHandle transmittance{};
     render_graph::GraphImageHandle multi_scattering{};
     render_graph::GraphImageHandle sky_view{};
