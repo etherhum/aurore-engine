@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Add a repeating sampler and 8-bit 3D images to the RHI.
+- [~] T001 — Add a repeating sampler and 8-bit 3D images to the RHI.
   Weight: light
   Host: mac
   Depends on: none

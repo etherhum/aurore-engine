@@ -62,7 +62,7 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M48 | 0b-metal | 0049-mac-editor | COMPLETE | M47 |
 | M49 | 0b-editor-ui | 0051-editor-ui | COMPLETE | M48 |
 | M50 | 17d-lod | 0050-vegetation-lod | COMPLETE | M49 |
-| M36 | 17e-clouds | 0052-volumetric-clouds | PLANNED | M35, M50 |
+| M36 | 17e-clouds | 0052-volumetric-clouds | IN_PROGRESS | M35, M50 |
 | MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
 | MAINT-0017 | maintenance | 0017-ci-task-delivery | COMPLETE | MAINT-0016 |
 | MAINT-0028 | maintenance | 0028-environment-import | COMPLETE | M22 |
