@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0052-volumetric-clouds
 - Task: 0052:T004
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0052-t004-cloud-history
-- Integration base: 6ebb9c93fcb4a890ca21261c459b536463ccac5f
+- Integration base: 6ebb9c93
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0052:T004 (Complete the image over several frames) [Host: mac] on branch `feature/0052-t004-cloud-history`.
+- Resume: Run `/next`: deliver 0052:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t004-cloud-history`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0052:T004 (Complete the image over several frames) [Host: mac] on branch `feature/0052-t004-cloud-history`.
+**Only allowed action:** `/next` — deliver 0052:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t004-cloud-history`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

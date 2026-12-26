@@ -48,7 +48,7 @@ Status: APPROVED
   Live editor on Sandbox copies: both layers at noon and at sunset, across the sun's disc, behind terrain, fading into the haze; Play and Stop; clean log. The pointer edits ran in the Inspector test, not in the live window, which this session could not click. Windows and the sanitizers: CI. No Vulkan GPU run. clang-tidy: one error in test_clouds.cpp, fixed in b6b5e711; that file and the cloud cases then pass.
   PR: https://github.com/etherhum/aurore-engine/pull/73
 
-- [~] T004 — Complete the image over several frames.
+- [x] T004 — Complete the image over several frames.
   Weight: heavy
   Host: mac
   Depends on: T003
@@ -57,8 +57,10 @@ Status: APPROVED
   Read: engine/scene_renderer/src/features/fog_feature.cpp (history), engine/scene_renderer/include/aurore/scene_renderer/quality.hpp, research.md (Rockstar, march).
   Acceptance: A camera at rest settles to a still image without grain. A fast turn, a move behind a ridge or leaves, and a cut leave no visible trail. Two runs of a scenario give the same image. The time of each level is recorded once.
   Validation: M with -L scene_renderer, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at d732c6b9: CTest -L "lighting|scene_renderer|editor|gpu_layouts|shader_system|render_graph|shadows" 1111/1111; clang-tidy and format pass. `golden compare`: six cases identical, foliage 2, grass 145 and grass_low 124 pixels, within KI-0029; an earlier run of the same day also passed with shader validation.
+  Scenarios at 1920x1080, High and Low: at rest two frames in a row differ by 0.08 of 255 on average, and two runs are identical. After a turn of 6 degrees a frame and moves behind terrain and leaves (both levels), a cut and a flight (High), no trail shows; at Low the edges just revealed are rough for some frames. Logs clean, also with shader validation. Live: levels, Play, Stop. That an edit drops the history was not looked at.
+  GPU ms (march, history), macos-release, display sync off by a temporary patch, medians of 1198 frames, two rounds: Low 0.53, 0.72; Medium 0.71, 0.65; High 1.70, 0.59; Ultra 2.28, 0.56. The clock was not fixed: rounds differ by up to 16%. No Vulkan GPU run.
+  PR: https://github.com/etherhum/aurore-engine/pull/74
 
 - [ ] T005 — Fill the inside of the clouds.
   Weight: heavy
