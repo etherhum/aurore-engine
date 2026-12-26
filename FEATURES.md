@@ -837,8 +837,8 @@ Bundle (APPROVED 2026-12-24, [ADR-0052](docs/decisions/ADR-0052-mac-editor-and-i
 
 Bundle (APPROVED 2026-12-24, [ADR-0054](docs/decisions/ADR-0054-editor-interface.md)): [0051-editor-ui](.specify/specs/0051-editor-ui/spec.md) with R1-R11 and tasks T001-T013.
 
-- [ ] F5001 — M50 simplified plants: automatic versions of each plant, cached on the
+- [x] F5001 — M50 simplified plants: automatic versions of each plant, cached on the
       machine, chosen on the GPU for each view and shadow cascade, with a dithered
       cross-fade.
 
-Bundle (APPROVED 2026-12-24, [ADR-0053](docs/decisions/ADR-0053-plant-levels-of-detail.md)): [0050-vegetation-lod](.specify/specs/0050-vegetation-lod/spec.md) with R1-R7 and tasks T001-T006.
+Bundle (APPROVED 2026-12-24, [ADR-0053](docs/decisions/ADR-0053-plant-levels-of-detail.md)): [0050-vegetation-lod](.specify/specs/0050-vegetation-lod/spec.md) with R1-R7 and tasks T001-T006 and T005a.
