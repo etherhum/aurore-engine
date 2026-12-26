@@ -331,3 +331,69 @@ TEST_CASE("below High one pixel of four is marched, each in its turn", "[scene_r
     CHECK(jitters[0] == jitters[3]);
     CHECK(jitters[0] != jitters[4]);
 }
+
+TEST_CASE("near the camera the fog's volume holds the clouds, and the march starts at its end",
+          "[scene_renderer][clouds]") {
+    Fixture f;
+    lighting::FogSettings fog{.volumetric_distance = 100.0F};
+    const auto place = [&](float height) {
+        f.input.camera.position = {0.0F, height, 0.0F};
+        f.input.camera.target = {0.0F, height, -1.0F};
+    };
+    const auto injects_clouds = [](const Frame& frame) {
+        return (last_push<gpu_layouts::FogInjectPushConstants>(frame).flags &
+                gpu_layouts::kFogInjectClouds) != 0;
+    };
+    const auto draws_near = [](const Frame& frame) {
+        return (last_push<gpu_layouts::PostPushConstants>(frame).fog_flags &
+                gpu_layouts::kPostNearClouds) != 0;
+    };
+    float end = 128.0F; // the volume's, without a fog
+    SECTION("without a fog") {}
+    SECTION("with one") {
+        f.input.fog = &fog;
+        end = 100.0F;
+    }
+    SceneRenderer renderer(f.device, cloud_desc());
+
+    // On the ground they are out of reach: no volume for them.
+    place(2.0F);
+    static_cast<void>(f.run(renderer));
+    const Frame& ground = f.run(renderer);
+    CHECK(march_push(ground).start == 0.0F);
+    CHECK_FALSE(draws_near(ground));
+    CHECK(renderer.frame_stats().fog_volume_recorded == (f.input.fog != nullptr));
+    CHECK(renderer.frame_stats().fog_active == (f.input.fog != nullptr));
+
+    // Inside: once a frame has written the volume, the march leaves it the clouds before its end.
+    place(1500.0F);
+    static_cast<void>(f.run(renderer));
+    const Frame& inside = f.run(renderer);
+    CHECK(injects_clouds(inside));
+    CHECK(march_push(inside).start == end);
+    CHECK(draws_near(inside));
+    CHECK(renderer.frame_stats().fog_volume_recorded);
+    CHECK(renderer.frame_stats().fog_active == (f.input.fog != nullptr));
+    // The next frames go on from this one.
+    static_cast<void>(f.run(renderer));
+    CHECK(renderer.frame_stats().cloud_history_used);
+    CHECK(renderer.frame_stats().fog_history_used);
+
+    // Clouds that go leave nothing in the volume.
+    f.input.clouds = nullptr;
+    const Frame& clear = f.run(renderer);
+    CHECK_FALSE(draws_near(clear));
+    CHECK_FALSE(renderer.frame_stats().fog_history_used);
+}
+
+TEST_CASE("the march starts at the camera while no volume holds the near clouds",
+          "[scene_renderer][clouds]") {
+    Fixture f;
+    f.input.camera.position = {0.0F, 1500.0F, 0.0F};
+    f.input.camera.target = {0.0F, 1500.0F, -1.0F};
+    SceneRenderer renderer(f.device, cloud_desc());
+    CHECK(march_push(f.run(renderer)).start == 0.0F);
+    // The start moves among clouds: the last frame has them twice, and does not count.
+    CHECK(march_push(f.run(renderer)).start > 0.0F);
+    CHECK_FALSE(renderer.frame_stats().cloud_history_used);
+}

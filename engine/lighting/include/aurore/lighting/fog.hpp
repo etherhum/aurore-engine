@@ -10,6 +10,7 @@
 // Units: scene units (metres) for lengths and heights, 1/m for extinction, +y up. The medium has a
 // grey extinction and a coloured scattering (albedo times extinction), as Unreal's volumetric fog.
 
+#include <aurore/core/camera.hpp>
 #include <aurore/gpu_layouts/fog.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/rhi/descriptor.hpp>
@@ -154,6 +155,9 @@ struct FogViewRays {
 };
 [[nodiscard]] FogViewRays fog_view_rays(const glm::mat4& inverse_view_projection,
                                         const glm::vec3& position) noexcept;
+// The same rays of a camera, exact at any height: the matrix of a camera far from the origin loses
+// a pixel or more to rounding.
+[[nodiscard]] FogViewRays fog_view_rays(core::Camera camera) noexcept;
 // The unit direction of the ray through volume coordinate `uv` in [0, 1]^2 (NDC = uv * 2 - 1).
 [[nodiscard]] glm::vec3 fog_column_direction(const FogViewRays& rays, const glm::vec2& uv) noexcept;
 // The matrix taking an offset from the camera to (x * t, y * t, t): the inverse of the matrix whose
@@ -179,10 +183,12 @@ struct FogHistoryKey {
     std::uint32_t height = 0;
     glm::vec3 camera_position{0.0F};
     glm::vec3 camera_forward{0.0F, 0.0F, -1.0F}; // unit
+    bool clouds = false;                         // the frame has clouds, which the volume may hold
 };
 // Whether the previous fog frame's history may be blended into the current one: not when a reset is
 // requested (a scene load, Play start or Stop), there is no previous frame, the settings, exposure
-// or volume size changed, or the camera cut (kFogHistoryCutDistance, kFogHistoryCutCosine).
+// or volume size changed, the clouds came or went, or the camera cut (kFogHistoryCutDistance,
+// kFogHistoryCutCosine).
 [[nodiscard]] bool fog_history_usable(const std::optional<FogHistoryKey>& previous,
                                       const FogHistoryKey& current, bool reset_requested) noexcept;
 

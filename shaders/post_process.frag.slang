@@ -96,9 +96,13 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
     float transmittance = 1.0;
     float analytic_start = 0.0;
     if ((pc.fog_flags & kPostFogVolume) != 0u) {
-        const float4 volume = sample_fog_volume(params, uv, min(distance, params.volumetric_distance));
-        inscattering = volume.rgb;
-        transmittance = volume.a;
+        // With clouds in it the volume is drawn last, in front of the haze and the far clouds.
+        if ((pc.fog_flags & kPostNearClouds) == 0u) {
+            const float4 volume =
+                sample_fog_volume(params, uv, min(distance, params.volumetric_distance));
+            inscattering = volume.rgb;
+            transmittance = volume.a;
+        }
         analytic_start = params.volumetric_distance;
     }
     if (distance > analytic_start) {
@@ -183,6 +187,17 @@ float3 apply_clouds(float3 color, float2 uv, float3 direction, bool surface, flo
     return color * clouds.a + cloud * hidden;
 }
 
+// The volume with the fog and the clouds near the camera, in front of `color`.
+float3 apply_near_clouds(float3 color, float2 uv, float distance) {
+    if ((pc.fog_flags & kPostNearClouds) == 0u) {
+        return color;
+    }
+    const FogParams params = frame.fog[0];
+    const float4 volume =
+        sample_fog_volume(params, uv, min(distance, params.volumetric_distance));
+    return color * volume.a + volume.rgb;
+}
+
 [shader("fragment")] float4 main(FragmentInput input) : SV_Target {
     const float2 uv = input.position.xy / max(pc.screen_size, float2(1.0, 1.0));
     const int3 texel = int3(int2(input.position.xy), 0);
@@ -205,6 +220,7 @@ float3 apply_clouds(float3 color, float2 uv, float3 direction, bool surface, flo
         if ((pc.fog_flags & kPostClouds) != 0u) {
             color = apply_clouds(color, uv, offset / max(distance, 1e-6), true, distance, exposure);
         }
+        color = apply_near_clouds(color, uv, distance);
     } else {
         // The background (no surface): fogged to the background fog distance along the pixel's ray
         // (far_plane carries SceneRenderer's background_fog_distance, ADR-0036 section 4).
@@ -215,6 +231,7 @@ float3 apply_clouds(float3 color, float2 uv, float3 direction, bool surface, flo
         if ((pc.fog_flags & kPostClouds) != 0u) {
             color = apply_clouds(color, uv, direction, false, pc.far_plane, exposure);
         }
+        color = apply_near_clouds(color, uv, frame.fog[0].volumetric_distance);
     }
     return float4(aces_approx(color), 1.0);
 }

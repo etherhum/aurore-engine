@@ -193,14 +193,15 @@ struct FrameStats {
     // several frames (ADR-0044 Decision 7), so it comes a few frames after the sun or the settings
     // changed.
     bool sky_environment_rebuilt = false;
-    // True when this frame has a fog record (FrameInput::fog usable): the post pass applies
+    // True when this frame has a fog (FrameInput::fog usable): the post pass applies
     // the fog, from the integrated volume once it is bound and this frame wrote it,
     // analytically along the whole ray before that.
     bool fog_active = false;
     // True when the integrated fog volume of this frame's size was bound at begin_frame (a frame
     // has written it before); the post pass samples it if this frame writes it again.
     bool fog_volume_bound = false;
-    // This frame recorded the fog injection and integration passes.
+    // This frame recorded the fog injection and integration passes, for the fog or for clouds near
+    // the camera (ADR-0055).
     bool fog_volume_recorded = false;
     // True when this frame's injection blends the previous fog frame's history (0036:T002a,
     // lighting::fog_history_usable), false on a reset.

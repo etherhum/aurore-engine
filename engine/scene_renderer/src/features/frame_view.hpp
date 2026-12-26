@@ -36,6 +36,10 @@ struct FrameView {
     bool shadows_active = false; // ShadowFeature draws them, with these cascades
     std::span<const shadows::ShadowCascadeData> cascades{}; // as many as the quality asks for
     bool fog_volumes = false; // the fog passes run, if the view has prepasses
+    bool near_clouds = false; // the fog volume of this frame also takes the clouds near the camera
+    // The distance up to which the volume that the post pass reads holds the clouds: the march
+    // starts there. 0 when it holds none.
+    float near_clouds_end = 0.0F;
     bool background_active = false;
     bool sky_background = false; // the background is the sky, not the environment
     // The drawable draws in variant order and every instance, the terrain's after the draws'.
@@ -82,6 +86,9 @@ struct FrameTextures {
     render_graph::GraphImageHandle fog_volume{};
     render_graph::GraphImageHandle scene_color{};
     render_graph::GraphImageHandle scene_depth{};
+    render_graph::GraphImageHandle cloud_map{};
+    render_graph::GraphImageHandle cloud_shape{};
+    render_graph::GraphImageHandle cloud_detail{};
     render_graph::GraphImageHandle cloud_color{};
     render_graph::GraphImageHandle cloud_distance{};
 };

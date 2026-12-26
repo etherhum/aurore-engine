@@ -894,3 +894,22 @@ TEST_CASE("a point light scatters in the fog with its candela, falloff and the p
     CHECK(with.scattered_radiance.y == Approx(scattered.y));
     CHECK(with.scattered_radiance.z == Approx(scattered.z));
 }
+TEST_CASE("a camera's view rays do not depend on where it is", "[lighting][fog]") {
+    aurore::core::Camera camera;
+    camera.position = {0.0F, 0.0F, 0.0F};
+    camera.target = {8.0F, -2.0F, 4.0F};
+    const lighting::FogViewRays low = lighting::fog_view_rays(camera);
+    const lighting::FogViewRays from_matrix =
+        lighting::fog_view_rays(glm::inverse(camera.view_projection()), camera.position);
+    CHECK(glm::distance(low.centre, from_matrix.centre) < 1e-6F);
+    CHECK(glm::distance(low.up, from_matrix.up) < 1e-6F);
+
+    const glm::vec3 height(0.0F, 4096.0F, 0.0F);
+    camera.position += height;
+    camera.target += height;
+    const lighting::FogViewRays high = lighting::fog_view_rays(camera);
+    CHECK(high.position == height);
+    CHECK(glm::distance(low.centre, high.centre) < 1e-6F);
+    CHECK(glm::distance(low.right, high.right) < 1e-6F);
+    CHECK(glm::distance(low.up, high.up) < 1e-6F);
+}

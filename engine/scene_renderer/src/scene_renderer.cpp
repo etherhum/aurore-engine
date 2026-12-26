@@ -319,15 +319,17 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     frame_->stats.fog_jitter = 0.0F;
     fog_record_ = {};
     frame_->fog_volumes = false;
+    frame_->near_clouds = false;
+    frame_->near_clouds_end = 0.0F;
     if (input.upload_environment) {
-        fog_record_ = fog_feature_->prepare(*frame_, input);
+        fog_record_ = fog_feature_->prepare(*frame_, input, cloud_feature_->drawn(*frame_, input));
     }
     frame_->stats.clouds_active = false;
     frame_->stats.clouds_recorded = false;
     frame_->stats.cloud_history_used = false;
     cloud_record_ = {};
     if (input.upload_environment) {
-        cloud_record_ = cloud_feature_->prepare(*frame_, input);
+        cloud_record_ = cloud_feature_->prepare(*frame_, input, fog_record_.volumetric_distance);
     }
 
     materials_.assign(input.materials.begin(), input.materials.end());
@@ -494,6 +496,7 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
                                         terrain_feature_->draw_shadow(cmd, *frame_, cascade);
                                     });
         light_culling_feature_->add_passes(graph, textures, *frame_);
+        cloud_feature_->add_image_passes(graph, textures, *frame_);
         fog_feature_->add_passes(graph, textures, *frame_);
     }
     if (frame_->width == 0 || frame_->height == 0) {

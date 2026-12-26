@@ -245,3 +245,18 @@ TEST_CASE("the starts of the clouds' rays fill a step evenly", "[lighting][cloud
     }
     CHECK(widest < 3.0F / static_cast<float>(kFrames));
 }
+
+TEST_CASE("clouds are within reach between the base and the top of a layer that has some",
+          "[lighting][clouds]") {
+    CloudSettings settings; // 1200 m to 1200 + 0.65 * 1800 m; the high layer has no coverage
+    CHECK_FALSE(clouds_within(settings, 1000.0F, 128.0F));
+    CHECK(clouds_within(settings, 1100.0F, 128.0F));
+    CHECK(clouds_within(settings, 1500.0F, 1.0F));
+    CHECK(clouds_within(settings, 2450.0F, 128.0F));
+    CHECK_FALSE(clouds_within(settings, 2600.0F, 128.0F));
+    CHECK_FALSE(clouds_within(settings, 4600.0F, 128.0F));
+    settings.high.coverage = 0.2F;
+    CHECK(clouds_within(settings, 4600.0F, 128.0F));
+    settings.density = 0.0F;
+    CHECK_FALSE(clouds_within(settings, 1500.0F, 128.0F));
+}

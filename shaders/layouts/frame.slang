@@ -34,6 +34,8 @@ struct BackgroundPushConstants {
 static const uint kPostFogVolume = 1;
 // The same for its clouds (ADR-0055).
 static const uint kPostClouds = 2;
+// The fog's volume also holds the clouds near the camera, and is drawn in front of everything else.
+static const uint kPostNearClouds = 4;
 
 // post_process.frag.slang: the inverse of the frame's view-projection (the lit shaders' matrix), the
 // camera position, the target size in pixels and the camera's far plane (the distance the background

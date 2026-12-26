@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/lighting/clouds.hpp>
 #include <aurore/lighting/fog.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/shader_system/shader_library.hpp>
@@ -32,11 +33,14 @@ public:
     // Not `enabled`: no frame has fog.
     FogFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders, bool enabled);
 
-    // Takes the frame's fog, if any, and returns its record (zeroed without fog). Creates the
+    // Takes the frame's fog, if any, and returns its record (zeroed without fog). `clouds` near the
+    // camera, or null, go into the same volume (ADR-0055), with an empty fog if there is none:
+    // FrameView::near_clouds. Creates the
     // volumes at the first fog frame and again when the render size changes. A size whose creation
     // fails is logged once and not retried until the size changes (KI-0021); its frames keep the
     // record, with which the post pass applies the analytic fog.
-    [[nodiscard]] lighting::FogParams prepare(FrameView& frame, const FrameInput& input);
+    [[nodiscard]] lighting::FogParams prepare(FrameView& frame, const FrameInput& input,
+                                              const lighting::CloudSettings* clouds);
     // The volumes of a render size at `quality`, for use_volumes; none while the feature has none,
     // which the next fog frame then creates. Throws std::runtime_error, or what the device throws,
     // when they cannot be created.
@@ -60,7 +64,16 @@ private:
                                  std::uint32_t slices) const;
     [[nodiscard]] bool ensure_volumes(std::uint32_t width, std::uint32_t height,
                                       std::uint32_t slices);
-    void record_injection(rhi::CommandList& cmd, const FrameView& frame, bool point_lights);
+    // What the injection reads besides the frame block; black images without clouds.
+    struct InjectionInputs {
+        bool point_lights = false;
+        bool clouds = false;
+        rhi::ImageHandle cloud_map;
+        rhi::ImageHandle cloud_shape;
+        rhi::ImageHandle cloud_detail;
+    };
+    void record_injection(rhi::CommandList& cmd, const FrameView& frame,
+                          const InjectionInputs& inputs);
     void record_integration(rhi::CommandList& cmd, FrameView& frame);
 
     rhi::Device& device_;

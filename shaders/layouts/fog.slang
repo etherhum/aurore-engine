@@ -25,6 +25,7 @@ struct FogParams {
 static const uint kFogInjectShadows = 1;     // the frame's cascades are valid (shadows active)
 static const uint kFogInjectHistory = 2;     // the history is usable (blend with it)
 static const uint kFogInjectPointLights = 4; // the frame's light clusters are valid (0036:T002b)
+static const uint kFogInjectClouds = 8;      // the volume also holds the clouds (ADR-0055)
 
 // fog_inject.comp.slang (128 B, the guaranteed range): the current camera's view rays
 // (lighting::FogViewRays), the previous camera (its position and the rows of
