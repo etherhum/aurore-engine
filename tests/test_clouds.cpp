@@ -64,6 +64,7 @@ TEST_CASE("cloud settings: the defaults are valid and every bad value is named",
         {[](CloudSettings& s) { s.high.kind = -0.1F; }, "kind"},
         {[](CloudSettings& s) { s.low.base_height = kNaN; }, "base height"},
         {[](CloudSettings& s) { s.high.thickness = 0.0F; }, "thickness"},
+        {[](CloudSettings& s) { s.thin_coverage = 1.5F; }, "thin"},
         {[](CloudSettings& s) { s.density = -1.0F; }, "density"},
         {[](CloudSettings& s) { s.wind.y = kNaN; }, "wind"},
     };
@@ -80,6 +81,9 @@ TEST_CASE("cloud settings: the defaults are valid and every bad value is named",
     CHECK_FALSE(has_clouds({.density = 0.0F}));
     CHECK_FALSE(has_clouds({.low = {.coverage = 0.0F}}));
     CHECK(has_clouds({.low = {.coverage = 0.0F}, .high = {.coverage = 0.1F}}));
+    const CloudSettings thin{.low = {.coverage = 0.0F}, .thin_coverage = 0.3F};
+    CHECK(has_clouds(thin));
+    CHECK_FALSE(has_deep_clouds(thin));
 }
 
 TEST_CASE("the clouds drift by the wind of each moment, and never jump", "[lighting][clouds]") {
@@ -127,6 +131,35 @@ TEST_CASE("the coverage is about the part of the sky that is hidden", "[lighting
         CHECK(hidden > last);
         last = hidden;
     }
+}
+
+TEST_CASE("the thin clouds cover their part of the sky, in streaks", "[lighting][clouds]") {
+    constexpr int kSide = 48;
+    float last = 0.0F;
+    for (const float coverage : {0.0F, 0.25F, 0.5F, 0.75F, 1.0F}) {
+        CAPTURE(coverage);
+        int hidden = 0;
+        float least = 1.0F;
+        float most = 0.0F;
+        for (int i = 0; i < kSide * kSide; ++i) {
+            const glm::vec2 texel = cloud_thin_texel((glm::vec2(i % kSide, i / kSide) + 0.5F) /
+                                                     static_cast<float>(kSide));
+            const float depth = cloud_thin_depth(texel, coverage);
+            hidden += depth > 0.05F ? 1 : 0;
+            least = std::min(least, texel.y);
+            most = std::max(most, texel.y);
+            CHECK(depth <= 0.4F); // the sun shows through the thickest
+        }
+        const float part = static_cast<float>(hidden) / (kSide * kSide);
+        CHECK(part >= last);
+        CHECK(part == Approx(coverage).margin(0.2));
+        CHECK(least < 0.25F);
+        CHECK(most > 0.75F);
+        last = part;
+    }
+    // The pattern repeats without a seam.
+    CHECK(glm::distance(cloud_thin_texel({0.0F, 0.3F}), cloud_thin_texel({1.0F, 0.3F})) < 1e-3F);
+    CHECK(glm::distance(cloud_thin_texel({0.7F, 0.0F}), cloud_thin_texel({0.7F, 1.0F})) < 1e-3F);
 }
 
 TEST_CASE("the kind sets how high the clouds reach in their layer", "[lighting][clouds]") {

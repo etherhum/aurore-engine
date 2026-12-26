@@ -114,11 +114,13 @@ TEST_CASE("the renderer gets the scene's clouds with its wind, in Play too", "[e
                                            .high_kind = 0.6F,
                                            .high_base_height = 700.0F,
                                            .high_thickness = 800.0F,
+                                           .thin_coverage = 0.7F,
                                            .density = 0.09F});
     editor::set_scene_wind(scene, history, world::WindSettings{.velocity = {1.0F, 2.0F, 3.0F}});
     const lighting::CloudSettings expected{
         .low = {.coverage = 0.1F, .kind = 0.2F, .base_height = 300.0F, .thickness = 400.0F},
         .high = {.coverage = 0.5F, .kind = 0.6F, .base_height = 700.0F, .thickness = 800.0F},
+        .thin_coverage = 0.7F,
         .density = 0.09F,
         .wind = {1.0F, 2.0F, 3.0F}};
     CHECK(editor::cloud_settings_for(scene) == expected);

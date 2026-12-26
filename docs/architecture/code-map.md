@@ -37,7 +37,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 247 | 3k |
-| `lighting` | core, gpu_layouts, rhi, render_graph | 11 | 2675 | 38k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 11 | 2719 | 38k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2531 | 26k |
@@ -46,7 +46,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1755 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 23 | 3535 | 42k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 42 | 8397 | 115k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 42 | 8469 | 116k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
@@ -57,11 +57,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 197 | 28292 | 340k |
+| `editor/` | 197 | 28293 | 340k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 232 | 72071 | 914k |
-| `shaders/` | 80 | 6313 | 83k |
+| `tests/` | 232 | 72182 | 916k |
+| `shaders/` | 81 | 6465 | 85k |
 
 ### Most-included project headers
 
@@ -99,7 +99,7 @@ Read these in ranges.
 | `engine/rhi/vulkan/src/vulkan_device.cpp` | 766 |
 | `engine/scene_io/src/scene.cpp` | 736 |
 | `editor/kit/widgets.cpp` | 666 |
-| `engine/scene_io/src/component_serialization.cpp` | 625 |
+| `engine/scene_renderer/src/features/cloud_feature.cpp` | 638 |
 
 <!-- code-map:generated:end -->
 

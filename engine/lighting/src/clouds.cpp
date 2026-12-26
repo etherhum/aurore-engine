@@ -20,6 +20,13 @@ constexpr glm::vec2 kDetailRange{0.25F, 0.7F};
 constexpr float kEdgeSharpness = 2.5F;
 constexpr float kMapBorder = 0.35F;
 constexpr float kMapSpread = 5.5F;
+constexpr float kThinDepth = 0.4F;
+constexpr float kThinTurn = 0.9F;
+constexpr float kThinStreak = 0.12F;
+constexpr float kThinContrast = 1.3F;
+constexpr int kThinSamples = 24;
+constexpr float kThinBorder = 0.7F;
+constexpr float kThinFray = 0.5F;
 constexpr float kShadowFade = 0.1F; // cloud_shadow.slang's
 
 [[nodiscard]] glm::vec3 vec3(const float (&values)[3]) noexcept {
@@ -217,6 +224,9 @@ const char* cloud_settings_error(const CloudSettings& settings) noexcept {
             return error;
         }
     }
+    if (!(settings.thin_coverage >= 0.0F && settings.thin_coverage <= 1.0F)) {
+        return "the thin clouds' coverage is outside [0, 1]";
+    }
     if (!core::is_finite(settings.density) || settings.density < 0.0F) {
         return "the cloud density is not a finite number >= 0";
     }
@@ -226,9 +236,13 @@ const char* cloud_settings_error(const CloudSettings& settings) noexcept {
     return nullptr;
 }
 
-bool has_clouds(const CloudSettings& settings) noexcept {
+bool has_deep_clouds(const CloudSettings& settings) noexcept {
     return settings.density > 0.0F &&
            (settings.low.coverage > 0.0F || settings.high.coverage > 0.0F);
+}
+
+bool has_clouds(const CloudSettings& settings) noexcept {
+    return has_deep_clouds(settings) || settings.thin_coverage > 0.0F;
 }
 
 bool clouds_within(const CloudSettings& settings, float height, float distance) noexcept {
@@ -253,6 +267,7 @@ CloudParams make_cloud_params(const CloudSettings& settings, const glm::dvec3& d
         params.drift[axis] = static_cast<float>(drift[axis]);
     }
     params.density = settings.density;
+    params.thin_coverage = settings.thin_coverage;
     params.flags = kCloudFlagHasClouds;
     return params;
 }
@@ -354,6 +369,25 @@ glm::vec4 cloud_detail_texel(const glm::vec3& p) noexcept {
 glm::vec2 cloud_map_texel(const glm::vec2& p, const glm::vec2& coverage) noexcept {
     return {map_density(map_noise(p, 9, 43), coverage.x),
             map_density(map_noise(p, 16, 53), coverage.y)};
+}
+
+glm::vec2 cloud_thin_texel(const glm::vec2& p) noexcept {
+    const float turn = octave(perlin, {p, 0.0F}, 2, 61) * kThinTurn;
+    const glm::vec2 along(std::cos(turn), std::sin(turn));
+    float sum = 0.0F;
+    for (int i = 0; i < kThinSamples; ++i) {
+        const float part = ((static_cast<float>(i) + 0.5F) / kThinSamples) - 0.5F;
+        const glm::vec3 there(p + (along * (part * kThinStreak)), 0.0F);
+        sum += octave(perlin, there, 14, 67) + (octave(perlin, there, 36, 71) * 0.8F) +
+               (octave(perlin, there, 88, 73) * 0.6F);
+    }
+    return {map_noise(p, 5, 59), saturate(0.5F + (sum * (kThinContrast / kThinSamples)))};
+}
+
+float cloud_thin_depth(const glm::vec2& texel, float coverage) noexcept {
+    const float noise = saturate(texel.x + ((texel.y - 0.5F) * kThinFray));
+    const float amount = saturate((noise - 1.0F + (coverage * (1.0F + kThinBorder))) / kThinBorder);
+    return kThinDepth * amount * amount * glm::mix(0.3F, 1.0F, texel.y);
 }
 
 float cloud_top(float kind) noexcept {

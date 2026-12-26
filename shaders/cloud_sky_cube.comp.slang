@@ -14,6 +14,7 @@ struct PassResources {
     Texture2D<float4> map;
     Texture3D<float4> shape;
     Texture3D<float4> detail;
+    Texture2D<float4> thin; // black in a frame without thin clouds
     SamplerState linear_repeat;
     StructuredBuffer<EnvironmentDiffuse> clear_diffuse;
     [format("rgba16f")]
@@ -56,10 +57,12 @@ static const float kCoveredGround = 0.25;
 
     float3 behind = pass.cube[id].rgb;
     float limit = kCloudFadeEnd;
+    float thin_limit = kCloudThinEnd;
     float2 ground;
     if (camera.y > 0.0 && cloud_shell_hits(camera.y, direction.y, 0.0, radius, ground) &&
         ground.x > 0.0) {
         limit = min(limit, ground.x);
+        thin_limit = min(thin_limit, ground.x);
         behind *= lerp(kCoveredGround, 1.0,
                        cloud_shadow_visibility(frame.cloud_shadow[0], frame.cloud_shadow_map,
                                                frame.linear_clamp, camera + direction * ground.x));
@@ -104,6 +107,15 @@ static const float kCoveredGround = 0.25;
             t += length;
         }
         reached = max(reached, end);
+    }
+    // Behind the others, even for a camera among them: at most a cloud above it shows too bright.
+    const float thin = cloud_thin_distance(clouds, camera.y, direction.y, radius, thin_limit);
+    if (thin < thin_limit && transmittance > kOpaque) {
+        const float4 layer =
+            cloud_thin_light(images, pass.thin, air, ray_light, camera, direction, thin);
+        light += layer.rgb * transmittance;
+        weighted_distance += min(thin, kCloudFadeStart) * transmittance * (1.0 - layer.a);
+        transmittance *= layer.a;
     }
     const float stopped = 1.0 - transmittance;
     if (stopped > 0.0) {

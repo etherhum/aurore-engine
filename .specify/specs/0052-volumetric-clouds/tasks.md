@@ -105,7 +105,7 @@ Status: APPROVED
   Also, at 9687c2e4: the viewport's list of GPU times, whose rows came and went with the rebuild's steps, shows the mean of 60 frames and one row for the sky's light. CTest -L editor 777/777, clang-tidy and format pass; eight captures in flight through clouds in fog show a steady list.
   PR: https://github.com/etherhum/aurore-engine/pull/77
 
-- [ ] T008 — Add the thin high clouds.
+- [x] T008 — Add the thin high clouds.
   Weight: light
   Host: mac
   Depends on: T007
@@ -114,8 +114,10 @@ Status: APPROVED
   Read: research.md (Rockstar, thin high clouds), plan.md "Design".
   Acceptance: Thin clouds show between and above the others, take the colour of a low sun, and move with the wind. Coverage 0 costs nothing.
   Validation: M with -L scene_renderer, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at 8a9cf573: CTest -L "scene_renderer|lighting|gpu_layouts|shader_system|editor" 1088/1088, with the GPU cloud test, which compares the pattern with its CPU reference; clang-tidy and format pass. `golden compare`: foliage 2, grass 143 and grass_low 124 pixels, the others identical, within KI-0029.
+  Scenarios: coverage 0.25, 0.6 and 1 alone and above cumulus; the sun at 60, 3 and 0.5 degrees, where they turn orange; wind of 150 m/s moves them; a flight from 7 to 9 km through the layer. Logs clean, the flight at High and a view at Low also with shader validation. The final look is T010's.
+  Cost: at coverage 0 no pass, no lookup and no image (test); at 0.6 the march at High takes 1.53 to 1.79 ms, 1.48 to 1.78 without, means of 60 frames in the editor. Alone in the sky they skip the shadow map. No Vulkan GPU run (T011).
+  PR: https://github.com/etherhum/aurore-engine/pull/78
 
 - [ ] T009 — Change the weather.
   Weight: heavy

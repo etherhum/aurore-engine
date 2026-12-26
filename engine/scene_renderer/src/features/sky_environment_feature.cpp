@@ -493,6 +493,7 @@ void SkyEnvironmentFeature::add_cloud_pass(rg::RenderGraph& graph, FrameTextures
             record([&] {
                 const Environment& environment = environments_[building_];
                 std::vector<rhi::BindGroupResource> values = clouds.resources(frame);
+                values.push_back(clouds.thin_resource(frame));
                 values.insert(values.end(),
                               {{"clear_diffuse",
                                 rhi::BufferRange{.buffer = environment.clear_diffuse.buffer.get(),
@@ -510,6 +511,9 @@ void SkyEnvironmentFeature::add_cloud_pass(rg::RenderGraph& graph, FrameTextures
                              rhi::kCubeFaceCount);
             });
         }};
+    if (environments_[building_].clouds->params.thin_coverage > 0.0F) {
+        pass.images.push_back({.image = textures.cloud_thin, .usage = rg::Usage::ComputeRead});
+    }
     if (frame.cloud_shadows) {
         pass.images.push_back({.image = textures.cloud_shadow, .usage = rg::Usage::ComputeRead});
     }

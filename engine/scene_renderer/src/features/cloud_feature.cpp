@@ -42,7 +42,8 @@ bool SkyClouds::same_but_for_movement(const SkyClouds& other) const noexcept {
     return std::ranges::equal(a.base_height, b.base_height) &&
            std::ranges::equal(a.inverse_thickness, b.inverse_thickness) &&
            std::ranges::equal(a.kind, b.kind) && std::ranges::equal(a.coverage, b.coverage) &&
-           a.density == b.density && map_coverage == other.map_coverage;
+           a.density == b.density && a.thin_coverage == b.thin_coverage &&
+           map_coverage == other.map_coverage;
 }
 
 bool SkyClouds::same_place(const SkyClouds& other) const noexcept {
@@ -63,12 +64,38 @@ CloudFeature::CloudFeature(rhi::Device& device, shader_system::ShaderLibrary& sh
     };
     noise_pipeline_ = create("cloud_noise.comp", sizeof(gpu_layouts::CloudNoisePushConstants));
     map_pipeline_ = create("cloud_map.comp", sizeof(gpu_layouts::CloudMapPushConstants));
+    thin_map_pipeline_ =
+        create("cloud_thin_map.comp", sizeof(gpu_layouts::CloudThinMapPushConstants));
     march_pipeline_ = create("cloud_march.comp", sizeof(gpu_layouts::CloudMarchPushConstants));
     history_pipeline_ =
         create("cloud_history.comp", sizeof(gpu_layouts::CloudHistoryPushConstants));
     shadow_pipeline_ = create("cloud_shadow.comp", sizeof(gpu_layouts::CloudShadowPushConstants));
     shadow_blur_pipeline_ =
         create("cloud_shadow_blur.comp", sizeof(gpu_layouts::CloudShadowPushConstants));
+}
+
+bool CloudFeature::create_image(PersistentImage& image, std::uint32_t size, std::uint32_t depth) {
+    image = {.image = {device_, device_.create_sampled_image(
+                                    {.width = size,
+                                     .height = size,
+                                     .format = rhi::Format::R8G8B8A8_UNORM,
+                                     .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage,
+                                     .depth = depth},
+                                    {})},
+             .rest = rhi::ResourceState::ComputeShaderReadOnly,
+             .storage = true};
+    return image.handle().valid();
+}
+
+bool CloudFeature::ensure_thin_map() {
+    if (!thin_map_.handle().valid() && !thin_failed_) {
+        thin_failed_ = !create_image(thin_map_, lighting::kCloudThinMapSize, 1);
+        if (thin_failed_) {
+            AURORE_LOG_WARN("SceneRenderer",
+                            "The image of the thin clouds could not be created; the sky has none.");
+        }
+    }
+    return !thin_failed_;
 }
 
 bool CloudFeature::ensure_images() {
@@ -78,23 +105,11 @@ bool CloudFeature::ensure_images() {
     if (creation_failed_) {
         return false;
     }
-    const auto create = [&](PersistentImage& image, std::uint32_t size, std::uint32_t depth) {
-        image = {
-            .image = {device_, device_.create_sampled_image(
-                                   {.width = size,
-                                    .height = size,
-                                    .format = rhi::Format::R8G8B8A8_UNORM,
-                                    .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage,
-                                    .depth = depth},
-                                   {})},
-            .rest = rhi::ResourceState::ComputeShaderReadOnly,
-            .storage = true};
-        return image.handle().valid();
-    };
     // The map last: it says that all three are there.
-    creation_failed_ = !(create(shape_, lighting::kCloudShapeSize, lighting::kCloudShapeSize) &&
-                         create(detail_, lighting::kCloudDetailSize, lighting::kCloudDetailSize) &&
-                         create(map_, lighting::kCloudMapSize, 1));
+    creation_failed_ =
+        !(create_image(shape_, lighting::kCloudShapeSize, lighting::kCloudShapeSize) &&
+          create_image(detail_, lighting::kCloudDetailSize, lighting::kCloudDetailSize) &&
+          create_image(map_, lighting::kCloudMapSize, 1));
     if (creation_failed_) {
         shape_ = {};
         detail_ = {};
@@ -196,6 +211,9 @@ lighting::CloudParams CloudFeature::prepare(FrameView& frame, const FrameInput& 
     frame.stats.clouds_active = true;
     params_ = lighting::make_cloud_params(*settings, drift_);
     params_.light_steps = frame.quality.clouds.light_steps;
+    if (params_.thin_coverage > 0.0F && !ensure_thin_map()) {
+        params_.thin_coverage = 0.0F;
+    }
     return params_;
 }
 
@@ -203,7 +221,7 @@ lighting::CloudShadowParams CloudFeature::prepare_shadow(FrameView& frame, const
                                                          const lighting::AtmosphereParams& air) {
     shadow_wanted_ = false;
     frame.cloud_shadows = false;
-    if (!frame.stats.clouds_active) {
+    if (!frame.stats.clouds_active || !lighting::has_deep_clouds(*input.clouds)) {
         return {};
     }
     const std::uint32_t size = frame.quality.clouds.shadow_size;
@@ -244,9 +262,13 @@ std::optional<SkyClouds> CloudFeature::sky_clouds(const FrameView& frame) const 
     if (!frame.stats.clouds_active || !images_written() || !map_coverage_.has_value()) {
         return std::nullopt;
     }
-    return SkyClouds{.params = params_,
+    SkyClouds clouds{.params = params_,
                      .map_coverage = *map_coverage_,
                      .camera_position = frame.camera.position};
+    if (!thin_map_.written) {
+        clouds.params.thin_coverage = 0.0F;
+    }
+    return clouds;
 }
 
 void CloudFeature::import_images(rg::RenderGraph& graph, FrameTextures& textures) const {
@@ -254,6 +276,9 @@ void CloudFeature::import_images(rg::RenderGraph& graph, FrameTextures& textures
         textures.cloud_shape = shape_.import_into(graph, "cloud shape");
         textures.cloud_detail = detail_.import_into(graph, "cloud detail");
         textures.cloud_map = map_.import_into(graph, "cloud map");
+        if (thin_map_.handle().valid()) {
+            textures.cloud_thin = thin_map_.import_into(graph, "thin clouds");
+        }
         if (shadow_wanted_) {
             textures.cloud_shadow = shadow_.import_into(graph, "cloud shadows");
         }
@@ -266,6 +291,11 @@ std::vector<rhi::BindGroupResource> CloudFeature::resources(const FrameView& fra
             {"shape", rhi::SampledTextureView{.image = shape_.handle()}},
             {"detail", rhi::SampledTextureView{.image = detail_.handle()}},
             {"linear_repeat", rhi::StaticSampler::LinearRepeat}};
+}
+
+rhi::BindGroupResource CloudFeature::thin_resource(const FrameView& frame) const {
+    return {"thin", rhi::SampledTextureView{.image = thin_map_.written ? thin_map_.handle()
+                                                                       : frame.black_image}};
 }
 
 void CloudFeature::add_image_passes(rg::RenderGraph& graph, FrameTextures& textures,
@@ -294,6 +324,13 @@ void CloudFeature::add_image_passes(rg::RenderGraph& graph, FrameTextures& textu
                         .kind = rg::PassKind::Compute,
                         .images = {{.image = map, .usage = rg::Usage::ComputeWrite}},
                         .execute = [this](rhi::CommandList& cmd) { record_map(cmd); }});
+    }
+    if (params_.thin_coverage > 0.0F && !thin_map_.written) {
+        graph.add_pass(
+            {.name = "Cloud thin map",
+             .kind = rg::PassKind::Compute,
+             .images = {{.image = textures.cloud_thin, .usage = rg::Usage::ComputeWrite}},
+             .execute = [this](rhi::CommandList& cmd) { record_thin_map(cmd); }});
     }
     if (!shadow_wanted_) {
         return;
@@ -358,6 +395,9 @@ void CloudFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, F
     if (textures.cloud_shadow.valid()) {
         march.images.push_back({.image = textures.cloud_shadow, .usage = rg::Usage::ComputeRead});
     }
+    if (params_.thin_coverage > 0.0F) {
+        march.images.push_back({.image = textures.cloud_thin, .usage = rg::Usage::ComputeRead});
+    }
     graph.add_pass(std::move(march));
 
     const History& target = history_[history_index_ ^ 1U];
@@ -421,6 +461,23 @@ void CloudFeature::record_map(rhi::CommandList& cmd) {
     map_coverage_ = coverage_;
 }
 
+void CloudFeature::record_thin_map(rhi::CommandList& cmd) {
+    const rhi::PipelineHandle pipeline = thin_map_pipeline_.get();
+    try {
+        cmd.bind_pipeline(pipeline);
+        cmd.bind_group(pipeline, "pass",
+                       {{"destination", rhi::StorageTextureView{.image = thin_map_.handle()}}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Cloud thin map pass not recorded: {}", error.what());
+        return;
+    }
+    const gpu_layouts::CloudThinMapPushConstants push{.size = lighting::kCloudThinMapSize};
+    cmd.push_constants(pipeline, &push, sizeof(push));
+    const std::uint32_t groups = group_count(lighting::kCloudThinMapSize, kGroupEdge);
+    cmd.dispatch(groups, groups, 1);
+    thin_map_.written = true;
+}
+
 void CloudFeature::record_shadow(rhi::CommandList& cmd, const FrameView& frame,
                                  rhi::ImageHandle destination) {
     if (!images_written()) {
@@ -479,6 +536,7 @@ void CloudFeature::record_march(rhi::CommandList& cmd, const FrameView& frame,
         cmd.bind_pipeline(pipeline);
         cmd.bind_group(pipeline, "frame", frame.frame_block);
         std::vector<rhi::BindGroupResource> values = resources(frame);
+        values.push_back(thin_resource(frame));
         values.insert(values.end(),
                       {{"scene_depth", rhi::SampledTextureView{.image = images.scene_depth}},
                        {"color", rhi::StorageTextureView{.image = images.color}},

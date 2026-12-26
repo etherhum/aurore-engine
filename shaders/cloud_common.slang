@@ -22,6 +22,19 @@ static const float kCloudEdgeSharpness = 2.5;
 static const float kCloudMapBorder = 0.35;
 // Turns the sum of the map's noise into an even spread over [0, 1].
 static const float kCloudMapSpread = 5.5;
+// The thin clouds are one flat layer at this height (m).
+static const float kCloudThinHeight = 8000.0;
+// Their look: the optical depth of the thickest, and of their streaks how far they turn
+// (radians), how long they are (a part of the map), and their contrast.
+static const float kCloudThinDepth = 0.4;
+static const float kCloudThinTurn = 0.9;
+static const float kCloudThinStreak = 0.12;
+static const float kCloudThinContrast = 1.3;
+static const int kCloudThinSamples = 24;
+// The width of their border, as kCloudMapBorder but the same for every coverage: few are faint ones.
+// How far the streaks fray it.
+static const float kCloudThinBorder = 0.7;
+static const float kCloudThinFray = 0.5;
 
 float cloud_remap(float value, float low, float high) {
     return saturate((value - low) / max(high - low, 1e-4));
@@ -139,6 +152,31 @@ float cloud_map_density(float noise, float coverage) {
 float2 cloud_map_texel(float2 p, float2 coverage) {
     return float2(cloud_map_density(cloud_map_noise(p, 9u, 43u), coverage.x),
                   cloud_map_density(cloud_map_noise(p, 16u, 53u), coverage.y));
+}
+
+// A texel of the thin clouds' pattern: r the noise that says where they lie, spread as the map's, and
+// g their streaks: a fine noise averaged along a direction that slowly turns. `p` in [0, 1) of the
+// tile.
+float2 cloud_thin_texel(float2 p) {
+    const float turn = cloud_perlin(float3(p * 2.0, 0.0), 2u, 61u) * kCloudThinTurn;
+    const float2 along = float2(cos(turn), sin(turn));
+    float sum = 0.0;
+    for (int i = 0; i < kCloudThinSamples; ++i) {
+        const float part = (float(i) + 0.5) / float(kCloudThinSamples) - 0.5;
+        const float2 there = p + along * (part * kCloudThinStreak);
+        sum += cloud_perlin(float3(there * 14.0, 0.0), 14u, 67u) +
+               cloud_perlin(float3(there * 36.0, 0.0), 36u, 71u) * 0.8 +
+               cloud_perlin(float3(there * 88.0, 0.0), 88u, 73u) * 0.6;
+    }
+    return float2(cloud_map_noise(p, 5u, 59u),
+                  saturate(0.5 + sum * (kCloudThinContrast / float(kCloudThinSamples))));
+}
+
+// The optical depth, straight through, of the thin clouds where the pattern is `texel`.
+float cloud_thin_depth(float2 texel, float coverage) {
+    const float noise = saturate(texel.r + (texel.g - 0.5) * kCloudThinFray);
+    const float amount = saturate((noise - 1.0 + coverage * (1.0 + kCloudThinBorder)) / kCloudThinBorder);
+    return kCloudThinDepth * amount * amount * lerp(0.3, 1.0, texel.g);
 }
 
 // How high a kind of cloud reaches in its layer, in (0, 1].

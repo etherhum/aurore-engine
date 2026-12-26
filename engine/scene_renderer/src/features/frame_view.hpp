@@ -92,6 +92,7 @@ struct FrameTextures {
     render_graph::GraphImageHandle cloud_map{};
     render_graph::GraphImageHandle cloud_shape{};
     render_graph::GraphImageHandle cloud_detail{};
+    render_graph::GraphImageHandle cloud_thin{};   // once a frame had thin clouds
     render_graph::GraphImageHandle cloud_shadow{}; // read by all that the sun lights
     render_graph::GraphImageHandle cloud_color{};
     render_graph::GraphImageHandle cloud_distance{};
