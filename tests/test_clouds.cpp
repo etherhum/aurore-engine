@@ -2,6 +2,7 @@
 // the shaders with it.
 #include <aurore/lighting/clouds.hpp>
 
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include <limits>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 using namespace aurore;
 using namespace aurore::lighting;
@@ -226,4 +228,20 @@ TEST_CASE("a ray crosses a layer from every side", "[lighting][clouds]") {
         CHECK(span(2000.0F, -1.0F).x == 0.0F);
         CHECK(span(2000.0F, -1.0F).y == Approx(800.0F).margin(1.0));
     }
+}
+
+TEST_CASE("the starts of the clouds' rays fill a step evenly", "[lighting][clouds]") {
+    constexpr std::size_t kFrames = 32; // what a still image averages
+    std::vector<float> starts;
+    for (std::size_t i = 0; i < kFrames; ++i) {
+        starts.push_back(cloud_ray_jitter(1000000 + i));
+        CHECK(starts.back() >= 0.0F);
+        CHECK(starts.back() < 1.0F);
+    }
+    std::ranges::sort(starts);
+    float widest = starts.front() + 1.0F - starts.back();
+    for (std::size_t i = 1; i < kFrames; ++i) {
+        widest = std::max(widest, starts[i] - starts[i - 1]);
+    }
+    CHECK(widest < 3.0F / static_cast<float>(kFrames));
 }

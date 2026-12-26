@@ -324,6 +324,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     }
     frame_->stats.clouds_active = false;
     frame_->stats.clouds_recorded = false;
+    frame_->stats.cloud_history_used = false;
     cloud_record_ = {};
     if (input.upload_environment) {
         cloud_record_ = cloud_feature_->prepare(*frame_, input);

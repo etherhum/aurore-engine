@@ -40,8 +40,8 @@ struct CloudMapPushConstants {
     uint _pad0;
 };
 
-// cloud_march.comp.slang: the camera's rays (lighting::FogViewRays) and the sizes in pixels, the
-// clouds' and the scene's.
+// cloud_march.comp.slang: the camera's rays (lighting::FogViewRays), the size in pixels of its images
+// and of the scene.
 struct CloudMarchPushConstants {
     PackedFloat3 camera_position;
     uint width;
@@ -51,9 +51,35 @@ struct CloudMarchPushConstants {
     uint scene_width;
     PackedFloat3 ray_up;
     uint scene_height;
-    // Of the reverse-Z projection: view depth = this / the depth buffer's value.
+    // Of the reverse-Z projection: view depth = scale / (the depth buffer's value + offset).
     float depth_scale;
     float depth_offset;
-    float _pad0;
-    float _pad1;
+    float jitter;     // in [0, 1): moves the start of every ray, another each frame
+    float step_scale; // of the steps' length
+    uint quad;        // 1, or 2 to march one pixel of each 2 x 2
+    uint pattern;     // which one, in [0, 4)
+    uint max_steps;
+    uint light_steps;
+};
+
+// cloud_history.comp.slang. Two cameras: this frame's rays, and the matrix that takes an offset from
+// the last one to its screen (lighting::fog_reprojection_matrix), by rows.
+static const uint kCloudHistoryUsable = 1; // CloudHistoryPushConstants::flags
+static const uint kCloudHistoryQuads = 2;  // the march took one pixel of each 2 x 2
+struct CloudHistoryPushConstants {
+    PackedFloat3 ray_centre;
+    uint width; // of the history, half the scene's
+    PackedFloat3 ray_right;
+    uint height;
+    PackedFloat3 ray_up;
+    uint scene_width;
+    // What to add to a cloud's offset from this camera to get where the last one saw it.
+    PackedFloat3 to_previous_origin;
+    uint scene_height;
+    PackedFloat3 to_previous_row0;
+    float depth_scale;
+    PackedFloat3 to_previous_row1;
+    float depth_offset;
+    PackedFloat3 to_previous_row2;
+    uint flags;
 };

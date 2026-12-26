@@ -123,10 +123,11 @@ struct FrameInput {
     // The scene's volumetric clouds (ADR-0055): null = none, not retained past begin_frame. They
     // need a sky (`atmosphere`). Invalid settings (lighting::cloud_settings_error) count as none.
     const lighting::CloudSettings* clouds = nullptr;
-    // Drop the fog's temporal history this frame (ADR-0034 section 5, 0036:T002a): the caller sets
-    // it when the scene changed under the camera (a scene load, Play start and Stop). The renderer
-    // resets on its own for a settings, exposure or size change and a camera cut
-    // (lighting::fog_history_usable).
+    // Drop the temporal history of the fog (ADR-0034 section 5, 0036:T002a) and of the clouds
+    // (ADR-0055) this frame: the caller sets it when the scene changed under the camera (a scene
+    // load, Play start and Stop) and when the clouds were edited. The renderer resets on its own
+    // for an exposure or size change, a camera cut and a change of the fog's settings
+    // (lighting::fog_history_usable, lighting::cloud_history_usable).
     bool reset_fog_history = false;
     // The clock of the fog's animated noise (seconds, any origin; 0036:T002a): its drift is
     // wind * time_seconds (lighting::fog_noise_offset). Non-finite counts as 0. The clouds move by
@@ -210,6 +211,8 @@ struct FrameStats {
     bool clouds_active = false;
     // This frame marched them, so the post pass draws them.
     bool clouds_recorded = false;
+    // This frame completed them with the last one's (ADR-0055).
+    bool cloud_history_used = false;
     std::uint32_t instance_capacity = 0;
     // The terrain's chunks (0037:T002): drawn by the camera's view (each at one level), left out of
     // it by frustum culling, and drawn into the shadow cascades (summed over the cascades).

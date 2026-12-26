@@ -254,6 +254,21 @@ glm::dvec3 cloud_drift_after(const glm::dvec3& drift, const glm::vec3& wind,
     return moved - (kExtent * glm::floor(moved / kExtent));
 }
 
+float cloud_ray_jitter(std::uint64_t frame) noexcept {
+    constexpr double kGoldenRatio = 0.6180339887498949;
+    const double turns = static_cast<double>(frame) * kGoldenRatio;
+    return static_cast<float>(turns - std::floor(turns));
+}
+
+bool cloud_history_usable(const std::optional<CloudHistoryKey>& previous,
+                          const CloudHistoryKey& current, bool reset_requested) noexcept {
+    return !reset_requested && previous.has_value() && previous->ev100 == current.ev100 &&
+           previous->width == current.width && previous->height == current.height &&
+           glm::distance(current.camera_position, previous->camera_position) <=
+               kCloudHistoryCutDistance &&
+           glm::dot(current.camera_forward, previous->camera_forward) >= kCloudHistoryCutCosine;
+}
+
 glm::vec4 cloud_shape_texel(const glm::vec3& p) noexcept {
     const float cells = worley_octaves(p, 4, 11);
     const float smooth = perlin_octaves(p, 4, 17);

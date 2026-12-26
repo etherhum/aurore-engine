@@ -30,6 +30,15 @@ struct FogQuality {
     friend bool operator==(const FogQuality&, const FogQuality&) = default;
 };
 
+// The clouds' march (ADR-0055). A pixel here is one of half the render size.
+struct CloudQuality {
+    bool every_pixel = true; // each frame; otherwise one of 2 x 2, and the last frames the others
+    float step_scale = 1.0F; // of the steps' length
+    std::uint32_t max_steps = 192;
+    std::uint32_t light_steps = 6; // lookups towards the sun for each step
+    friend bool operator==(const CloudQuality&, const CloudQuality&) = default;
+};
+
 // The sky-view lookup, which the background and the sky's environment sample.
 struct SkyQuality {
     std::uint32_t view_width = lighting::kAtmosphereSkyViewWidth;
@@ -72,6 +81,7 @@ struct ResidencyQuality {
 struct QualityProfile {
     ShadowQuality shadows{};
     FogQuality fog{};
+    CloudQuality clouds{};
     SkyQuality sky{};
     TerrainQuality terrain{};
     VegetationQuality vegetation{};

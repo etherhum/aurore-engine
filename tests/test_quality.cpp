@@ -93,6 +93,7 @@ TEST_CASE("the quality levels have names and grow from low to ultra", "[scene_re
     CHECK(high.shadows.map_size == 2048);
     CHECK(high.fog.tile_size == 8);
     CHECK(high.fog.slices == 128);
+    CHECK(high.clouds.every_pixel);
     CHECK(high.sky.view_width == 192);
     CHECK(high.sky.view_height == 108);
 
@@ -109,6 +110,10 @@ TEST_CASE("the quality levels have names and grow from low to ultra", "[scene_re
             CHECK(shadow_map_bytes(profile.shadows) > shadow_map_bytes(lower.shadows));
             CHECK(fog_volume_bytes(profile.fog, 3840, 2160) >
                   fog_volume_bytes(lower.fog, 3840, 2160));
+            CHECK(profile.clouds.every_pixel >= lower.clouds.every_pixel);
+            CHECK(profile.clouds.step_scale <= lower.clouds.step_scale);
+            CHECK(profile.clouds.max_steps > lower.clouds.max_steps);
+            CHECK(profile.clouds.light_steps > lower.clouds.light_steps);
             CHECK(profile.sky.view_width > lower.sky.view_width);
             CHECK(profile.vegetation.distance_scale > lower.vegetation.distance_scale);
             CHECK(profile.vegetation.version_error_pixels < lower.vegetation.version_error_pixels);

@@ -13,6 +13,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
+#include <optional>
 
 namespace aurore::lighting {
 
@@ -62,6 +63,32 @@ using gpu_layouts::CloudParams;
 // not positive (a clock that was set back) add nothing.
 [[nodiscard]] glm::dvec3 cloud_drift_after(const glm::dvec3& drift, const glm::vec3& wind,
                                            double seconds) noexcept;
+
+// --- The image over several frames ---------------------------------------------------------------
+
+// The start of the rays in frame `frame`, in [0, 1): frames in a row fill a step evenly.
+[[nodiscard]] float cloud_ray_jitter(std::uint64_t frame) noexcept;
+
+// A camera cut between two frames: a longer move, or a turn past the angle of this cosine (30
+// degrees). Clouds are far, so a fast flight is none.
+inline constexpr float kCloudHistoryCutDistance = 200.0F; // m
+inline constexpr float kCloudHistoryCutCosine = 0.8660254F;
+
+// What the last frame's clouds depend on, besides the clouds.
+struct CloudHistoryKey {
+    float ev100 = 0.0F;      // the image is pre-exposed
+    std::uint32_t width = 0; // of the scene
+    std::uint32_t height = 0;
+    glm::vec3 camera_position{0.0F};
+    glm::vec3 camera_forward{0.0F, 0.0F, -1.0F}; // unit
+};
+// Whether the last frame's clouds may complete this one's: not after a requested reset, without a
+// last frame, after a change of exposure or size, or a camera cut. The settings of the clouds do
+// not count: a weather that changes them each frame must keep its history. Who edits them asks for
+// the reset.
+[[nodiscard]] bool cloud_history_usable(const std::optional<CloudHistoryKey>& previous,
+                                        const CloudHistoryKey& current,
+                                        bool reset_requested) noexcept;
 
 // --- The images: the value a shader computes for a texel at `p` in [0, 1) of the tile -----------
 
