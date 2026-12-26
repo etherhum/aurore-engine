@@ -2,6 +2,7 @@
 
 #include <aurore/assets/gltf_mesh_importer.hpp>
 #include <aurore/assets/plant_versions.hpp>
+#include <aurore/core/hash.hpp>
 
 #include <algorithm>
 #include <array>
@@ -162,6 +163,14 @@ std::vector<std::uint32_t> bytes_of(const assets::PlantVersions& made) {
     return bytes;
 }
 
+// One number for the triangles, places and errors of the versions. Not the attributes, which are
+// copies of the source's.
+std::uint64_t shape_of(assets::PlantVersions made) {
+    made.attributes.clear();
+    const std::vector<std::uint32_t> words = bytes_of(made);
+    return aurore::core::hash_block(std::as_bytes(std::span{words}));
+}
+
 } // namespace
 
 TEST_CASE("Leaves become fewer and larger, and keep their area", "[assets][plant_versions]") {
@@ -257,15 +266,24 @@ TEST_CASE("The same plant gives the same bytes", "[assets][plant_versions]") {
           bytes_of(assets::make_plant_versions(mesh)));
 }
 
-TEST_CASE("The plants of the Sandbox get simplified versions", "[assets][plant_versions]") {
+TEST_CASE("The plants of the Sandbox get the same simplified versions on every host",
+          "[assets][plant_versions]") {
+    struct Plant {
+        const char* file;
+        std::uint64_t shape; // shape_of its versions; new values also need a new kAlgorithm
+    };
     const std::filesystem::path plants =
         std::filesystem::path{AURORE_SANDBOX_DIR} / "Assets" / "Vegetation";
-    for (const char* const file : {"fern_02/fern_02_1k.gltf", "shrub_01/shrub_01_1k.gltf",
-                                   "fir_sapling/fir_sapling_1k.gltf"}) {
+    for (const auto& [file, shape] :
+         {Plant{.file = "fern_02/fern_02_1k.gltf", .shape = 0xD5DAEB7728A00E58ULL},
+          Plant{.file = "shrub_01/shrub_01_1k.gltf", .shape = 0x20F726F9F3D2F915ULL},
+          Plant{.file = "fir_sapling/fir_sapling_1k.gltf", .shape = 0x97D2FE6DD76790BBULL}}) {
         CAPTURE(file);
         assets::MeshData mesh = assets::import_gltf_mesh(plants / file).mesh;
         const std::size_t indices = mesh.indices.size();
-        assets::add_plant_versions(mesh, assets::make_plant_versions(mesh));
+        const assets::PlantVersions made = assets::make_plant_versions(mesh);
+        CHECK(shape_of(made) == shape);
+        assets::add_plant_versions(mesh, made);
         check_versions(mesh, indices);
         // A part with enough triangles has a version of about a sixteenth.
         for (std::uint32_t part = 0; part < mesh.sub_meshes.size(); ++part) {

@@ -20,9 +20,10 @@ namespace {
 
 using Position = std::array<float, 3>;
 
-// Raise it with every change of the code that changes a result. The constants below and the version
-// of meshoptimizer are in plant_versions_key by themselves.
-constexpr std::uint32_t kAlgorithm = 1;
+// Raise it with every change of the code, or of how meshoptimizer is compiled, that changes a
+// result. The constants below and the version of meshoptimizer are in plant_versions_key by
+// themselves.
+constexpr std::uint32_t kAlgorithm = 2;
 constexpr std::array<std::size_t, 3> kDivisors{4, 16, 64};
 // Below this a version saves nothing worth a draw call.
 constexpr std::size_t kLeastTriangles = 16;
