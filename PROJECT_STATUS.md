@@ -16,7 +16,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Execution host: mac
 - Phase: publication
 - Branch: feature/0052-t008-thin-clouds
-- Integration base: 94a67255087a3907d585a4f64ee48c8fc5f8af7f
+- Integration base: 8af6a644eb1c645dbb2a0ea889bb1945a1556f86
 - Checkpoint: HEAD
 - Blocked by: none
 - Resume: Run `/next`: deliver 0052:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t008-thin-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
