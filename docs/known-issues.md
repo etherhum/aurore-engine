@@ -19,7 +19,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Owner:** rendering verification, [runner setup](setup/self-hosted-runner.md).
 - **Local automation (0042:T007-T008):** the [agent procedure](../.agents/procedures/live-editor-check.md)
   runs selected comparisons during development and the full suite at milestone
-  convergence. The nine 1080p views cover sky, fog, clustered lights, materials,
+  convergence. The twelve 1080p views cover sky, clouds, fog, clustered lights, materials,
   terrain and vegetation. The RX 7900 XTX reproduced them at zero RGB error.
   Editor UI, other GPUs and unrepresented scenarios need separate checks. CI
   verifies PNG headers and comparison logic. Service rendering remains unmeasured
@@ -28,7 +28,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   verification. CI runs on those machines again
   ([ADR-0050](decisions/ADR-0050-hosted-ci-runners.md)); it does **not** establish automated instance/device,
   swapchain, rendering, interaction, or validation-layer coverage.
-- **On a Mac (0049:T004):** the same nine views run on the M2 Pro, exactly against a Mac set (KI-0029 names two exceptions) and with the FLIP limit against
+- **On a Mac (0049:T004):** the same views run on the M2 Pro, exactly against a Mac set (KI-0029 names two exceptions) and with the FLIP limit against
   the Windows set. The hosted Macs have no GPU with Metal 4 either, so this stays a local check.
 - Hosted Macs have no Metal 4 (0048:T004), so the Metal backend has the same limit. The hidden `[gpu]` cases run by hand
   on both machines ([toolchain](setup/toolchain.md), [macOS](setup/macos.md#metal-backend)).

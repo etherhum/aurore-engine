@@ -61,7 +61,6 @@
   },
   "clouds_noon": {
     "scene": "cloud_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "windows_pending": "0052:T011",
     "commands": [
       {"name":"camera.set","args":{"target":[0,9,0],"distance":16,"yaw":0.6,"pitch":-0.2}},
       {"name":"weather.choose","args":{"state":"Few clouds"}}
@@ -69,7 +68,6 @@
   },
   "clouds_sunset": {
     "scene": "cloud_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "windows_pending": "0052:T011",
     "commands": [
       {"name":"camera.set","args":{"target":[0,9,0],"distance":16,"yaw":3.14159,"pitch":-0.2}},
       {"name":"entity.set","args":{"guid":"5445525200000002","component":"Transform","value":{"rotation":[0.999391,-0.034899,0,0]}}},
@@ -78,7 +76,6 @@
   },
   "clouds_inside": {
     "scene": "cloud_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "windows_pending": "0052:T011",
     "commands": [
       {"name":"camera.set","args":{"target":[0,1700,0],"distance":16,"yaw":0.6,"pitch":0.05}},
       {"name":"weather.choose","args":{"state":"Scattered"}}
