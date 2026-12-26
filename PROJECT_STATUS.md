@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0052-volumetric-clouds
 - Task: 0052:T006
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0052-t006-cloud-shadows
-- Integration base: 6d499ecd5ca1c64f1cf4494ccf2f152baba27ed0
+- Integration base: 137d1e8c06e043e177abdac7f9974582a9c8814b
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0052:T006 (Let the clouds shade the ground and the fog) [Host: mac] on branch `feature/0052-t006-cloud-shadows`.
+- Resume: Run `/next`: deliver 0052:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t006-cloud-shadows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0052:T006 (Let the clouds shade the ground and the fog) [Host: mac] on branch `feature/0052-t006-cloud-shadows`.
+**Only allowed action:** `/next` — deliver 0052:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t006-cloud-shadows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

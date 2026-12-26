@@ -76,7 +76,7 @@ Status: APPROVED
   GPU ms at 1300 m, macos-release, display sync off by a temporary patch, medians of 600 frames, clock not fixed (injection, integration, march): Low 0.11, 0.04, 0.43; High 0.91 to 1.03, 0.37, 1.46 to 1.60; Ultra 1.39, 0.57, 2.24. No Vulkan GPU run (T011).
   PR: https://github.com/etherhum/aurore-engine/pull/75
 
-- [~] T006 — Let the clouds shade the ground and the fog.
+- [x] T006 — Let the clouds shade the ground and the fog.
   Weight: heavy
   Host: mac
   Depends on: T005
@@ -85,8 +85,10 @@ Status: APPROVED
   Read: shaders/lit_common.slang, shaders/terrain.frag.slang, shaders/fog_inject.comp.slang, shaders/post_process.frag.slang (apply_fog), research.md (Rockstar, shadows).
   Acceptance: Shadows lie under their clouds for a high and a low sun, move with them and do not swim when the camera moves. Fog shows shafts between clouds. Without clouds no pixel changes.
   Validation: M with -L scene_renderer, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at fc8ca211: CTest -L "lighting|scene_renderer|editor|gpu_layouts|shader_system|render_graph|shadows" 1119/1119; the GPU test compares 512 points of the shadow map with a direct sum of the density (error below 0.15); clang-tidy and format pass. `golden compare`: seven cases identical, grass 144 and grass_low 124 pixels, within KI-0029; it also passes with shader validation (FLIP only).
+  Scenarios on a floor of 16 km, High: shadows lie under their clouds with the sun at 89, 45 and 12 degrees and drift with the wind. With the camera at 3.7 m a frame, a frame differs from the mean of its neighbours by 0.29 of 255 (0.37 without clouds); at rest nothing moves. Fog shows shafts. Terrain, plants and grass darken as a cloud passes. Live: Low, Ultra, High, Play, Stop; logs clean, also with shader validation.
+  GPU ms of the map with its blur, macos-release, display sync off by a temporary patch, medians of 600 frames, clock not fixed: Low 0.23, Medium 0.39, High 0.58 to 0.64, Ultra 1.04. No Vulkan GPU run (T011).
+  PR: https://github.com/etherhum/aurore-engine/pull/76
 
 - [ ] T007 — Light the scene with the cloudy sky.
   Weight: heavy
