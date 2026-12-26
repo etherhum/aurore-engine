@@ -10,8 +10,8 @@ namespace aurore::rhi {
 
 namespace {
 
-// Trilinear, clamped to the edge.
-Ref<MTL::SamplerDescriptor> linear_clamp() {
+// Trilinear. `outside` is the address mode of every axis.
+Ref<MTL::SamplerDescriptor> linear(MTL::SamplerAddressMode outside) {
     auto desc = make_descriptor<MTL::SamplerDescriptor>();
     desc->setMinFilter(MTL::SamplerMinMagFilterLinear);
     desc->setMagFilter(MTL::SamplerMinMagFilterLinear);
@@ -19,7 +19,7 @@ Ref<MTL::SamplerDescriptor> linear_clamp() {
     for (const auto set :
          {&MTL::SamplerDescriptor::setSAddressMode, &MTL::SamplerDescriptor::setTAddressMode,
           &MTL::SamplerDescriptor::setRAddressMode}) {
-        (desc.get()->*set)(MTL::SamplerAddressModeClampToEdge);
+        (desc.get()->*set)(outside);
     }
     desc->setSupportArgumentBuffers(true);
     return desc;
@@ -27,13 +27,8 @@ Ref<MTL::SamplerDescriptor> linear_clamp() {
 
 // Compares with the first level. Outside the image it reads the greatest depth.
 Ref<MTL::SamplerDescriptor> shadow_compare() {
-    auto desc = linear_clamp();
+    auto desc = linear(MTL::SamplerAddressModeClampToBorderColor);
     desc->setMipFilter(MTL::SamplerMipFilterNotMipmapped);
-    for (const auto set :
-         {&MTL::SamplerDescriptor::setSAddressMode, &MTL::SamplerDescriptor::setTAddressMode,
-          &MTL::SamplerDescriptor::setRAddressMode}) {
-        (desc.get()->*set)(MTL::SamplerAddressModeClampToBorderColor);
-    }
     desc->setBorderColor(MTL::SamplerBorderColorOpaqueWhite);
     desc->setCompareFunction(MTL::CompareFunctionLess);
     return desc;
@@ -42,11 +37,22 @@ Ref<MTL::SamplerDescriptor> shadow_compare() {
 } // namespace
 
 MetalBindGroups::MetalBindGroups(MTL::Device& device)
-    : linear_clamp_(own(device.newSamplerState(linear_clamp().get()), "sampler")),
+    : linear_clamp_(
+          own(device.newSamplerState(linear(MTL::SamplerAddressModeClampToEdge).get()), "sampler")),
+      linear_repeat_(
+          own(device.newSamplerState(linear(MTL::SamplerAddressModeRepeat).get()), "sampler")),
       shadow_compare_(own(device.newSamplerState(shadow_compare().get()), "sampler")) {}
 
 const MTL::SamplerState& MetalBindGroups::sampler(StaticSampler name) const {
-    return *(name == StaticSampler::ShadowCompare ? shadow_compare_ : linear_clamp_).get();
+    switch (name) {
+    case StaticSampler::LinearRepeat:
+        return *linear_repeat_.get();
+    case StaticSampler::ShadowCompare:
+        return *shadow_compare_.get();
+    case StaticSampler::LinearClamp:
+        break;
+    }
+    return *linear_clamp_.get();
 }
 
 std::string MetalBindGroups::error(const BindGroupLayout& layout,

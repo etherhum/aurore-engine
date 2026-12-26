@@ -10,16 +10,16 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M50
-- Feature: 0050-vegetation-lod
-- Task: 0050:T005a
+- Milestone: M36
+- Feature: 0052-volumetric-clouds
+- Task: 0052:T001
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0050-t005a-t006-converge
-- Integration base: 116bd5adf855e2049e3fbdd5b13fe4b9b482a167
+- Branch: feature/0052-t001-repeat-sampler
+- Integration base: c989107318071d7087f8f87b5b37a76acf049092
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0050:T005a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t005a-t006-converge`); once it is MERGED, M36 opens with 0052:T001 (Add a repeating sampler and 8-bit 3D images to the RHI).
+- Resume: Run `/next`: deliver 0052:T001's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t001-repeat-sampler`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0050:T005a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t005a-t006-converge`); once it is MERGED, M36 opens with 0052:T001 (Add a repeating sampler and 8-bit 3D images to the RHI).
+**Only allowed action:** `/next` — deliver 0052:T001's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t001-repeat-sampler`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

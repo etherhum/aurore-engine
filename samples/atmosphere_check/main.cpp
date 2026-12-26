@@ -382,9 +382,9 @@ int main() {
                 coefficient[0] = coefficient[1] = coefficient[2] = 7.0F;
             }
             lighting::EnvironmentMap map(*device, cube, own);
-            const std::vector<std::byte> black(rhi::kSampledImageTexelBytes);
-            const rhi::ImageHandle brdf =
-                device->create_sampled_image({.width = 1, .height = 1}, black);
+            constexpr rhi::SampledImageDesc kPixel{.width = 1, .height = 1};
+            const std::vector<std::byte> black(rhi::sampled_image_data_bytes(kPixel));
+            const rhi::ImageHandle brdf = device->create_sampled_image(kPixel, black);
             environment = {.map = &map, .brdf_lookup = brdf};
             diffuse = coefficients;
             bool unused = false;

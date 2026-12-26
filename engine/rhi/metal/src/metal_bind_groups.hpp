@@ -32,6 +32,7 @@ private:
     [[nodiscard]] const MTL::SamplerState& sampler(StaticSampler name) const;
 
     Ref<MTL::SamplerState> linear_clamp_;
+    Ref<MTL::SamplerState> linear_repeat_;
     Ref<MTL::SamplerState> shadow_compare_;
 };
 

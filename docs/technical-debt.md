@@ -34,7 +34,7 @@ Capability/provenance gaps below are not reported as engine runtime bugs.
 | RHI-8 | T005 consolidated uploads. Compute jobs and readbacks still block their caller by contract. M45 uses the graphics queue. The dedicated transfer queue remains deferred under [ADR-0043 Decision 6](decisions/ADR-0043-backend-neutral-rhi.md), amended 2026-12-21. The Vulkan RHI owner should profile copy waits and frame-time tails during world partition streaming before introducing another queue. |
 | RHI-10 | Partly closed. The bindless table is bounded by the device. The material, light, cluster and cascade caps have one definition (`shaders/layouts`) but stay compile-time constants; M44's quality profiles own the shadow resolution. |
 | RHI-11 | Partly closed: memory budget (T001) and timings. Indirect-count draws, dispatch-indirect and a pipeline cache wait for a first caller (ADR-0043 Decision 10). |
-| RHI-14 | Partly closed: the 680-line descriptor constructor is gone. `create_graphics_pipeline` (about 190 lines) and `create_sampled_image` (about 180) are still long; split them when a task next changes them. |
+| RHI-14 | Partly closed: the 680-line descriptor constructor is gone. 0052:T001 split `create_sampled_image`. `create_graphics_pipeline` (about 190 lines) is still long; split it when a task next changes it. |
 | RHI-15, RND-3 | Closed by T004: GPU layouts and push constants are generated from Slang. |
 
 ### M44 audit disposition

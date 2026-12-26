@@ -178,8 +178,15 @@ public:
 
     // The samplers a bind group names (bind_group.hpp, StaticSampler).
     [[nodiscard]] VkSampler static_sampler(StaticSampler sampler) const noexcept {
-        return sampler == StaticSampler::ShadowCompare ? shadow_compare_sampler_
-                                                       : linear_clamp_sampler_;
+        switch (sampler) {
+        case StaticSampler::LinearRepeat:
+            return linear_repeat_sampler_;
+        case StaticSampler::ShadowCompare:
+            return shadow_compare_sampler_;
+        case StaticSampler::LinearClamp:
+            break;
+        }
+        return linear_clamp_sampler_;
     }
 
     [[nodiscard]] VkBuffer get_buffer(BufferHandle handle) const;
@@ -221,7 +228,6 @@ private:
 
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
     VkFormatFeatureFlags uint2_optimal_features_ = 0;
-    VkFormatFeatureFlags rgba16f_optimal_features_ = 0;
     std::uint32_t max_color_attachments_ = 0;
     std::uint32_t max_image_dimension_2d_ = 0;
     std::uint32_t max_image_dimension_3d_ = 0;
@@ -236,6 +242,7 @@ private:
     VmaAllocator allocator_ = VK_NULL_HANDLE;
     VkSampler sampler_ = VK_NULL_HANDLE;
     VkSampler linear_clamp_sampler_ = VK_NULL_HANDLE;
+    VkSampler linear_repeat_sampler_ = VK_NULL_HANDLE;
     VkSampler shadow_compare_sampler_ = VK_NULL_HANDLE;
 
     std::uint64_t next_buffer_id_ = 1;

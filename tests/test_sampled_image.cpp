@@ -46,7 +46,7 @@ TEST_CASE("A full mip chain ends at one texel", "[rhi][sampled_image]") {
     CHECK(sampled_image_full_chain(4, 4) == 3);
 }
 
-TEST_CASE("Sampled image data is mip-major then layer-major at 8 bytes per texel",
+TEST_CASE("Sampled image data is mip-major then layer-major, 8 bytes per 16-bit texel",
           "[rhi][sampled_image]") {
     // The 1 x 1 cube and the 1 x 1 lookup of the device placeholders.
     CHECK(sampled_image_data_bytes(cube_desc(1, 1)) == 6 * 8);
@@ -95,9 +95,15 @@ TEST_CASE("Invalid sampled image descriptions are refused with a specific cause"
           "[rhi][sampled_image]") {
     SampledImageDesc desc{.width = 16, .height = 16};
 
-    SampledImageDesc wrong_format = desc;
-    wrong_format.format = Format::R8G8B8A8_SRGB;
-    CHECK(error_of(wrong_format) == "format must be R16G16B16A16_SFLOAT");
+    SampledImageDesc eight_bits = desc;
+    eight_bits.format = Format::R8G8B8A8_UNORM;
+    CHECK(error_of(eight_bits).empty());
+    for (const Format refused : {Format::Undefined, Format::R8G8B8A8_SRGB, Format::B8G8R8A8_UNORM,
+                                 Format::R32G32B32A32_SFLOAT, Format::D32_SFLOAT}) {
+        SampledImageDesc wrong_format = desc;
+        wrong_format.format = refused;
+        CHECK(error_of(wrong_format) == "format must be R16G16B16A16_SFLOAT or R8G8B8A8_UNORM");
+    }
 
     SampledImageDesc zero_width = desc;
     zero_width.width = 0;
@@ -156,7 +162,7 @@ TEST_CASE("The layer cap is inclusive and a description error outranks a data er
 
     // The first problem wins: the wrong format is reported even when the data size is also wrong.
     SampledImageDesc wrong_format{.width = 4, .height = 4, .format = Format::R8G8B8A8_SRGB};
-    CHECK(error_of(wrong_format, 3) == "format must be R16G16B16A16_SFLOAT");
+    CHECK(error_of(wrong_format, 3) == "format must be R16G16B16A16_SFLOAT or R8G8B8A8_UNORM");
 }
 
 TEST_CASE("Initial data must be absent or exactly the whole image", "[rhi][sampled_image]") {

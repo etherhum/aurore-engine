@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Add a repeating sampler and 8-bit 3D images to the RHI.
+- [x] T001 — Add a repeating sampler and 8-bit 3D images to the RHI.
   Weight: light
   Host: mac
   Depends on: none
@@ -20,8 +20,8 @@ Status: APPROVED
   Read: engine/rhi/include/aurore/rhi/bind_group.hpp, engine/rhi/include/aurore/rhi/descriptor.hpp, engine/rhi/vulkan/src/vulkan_resources.cpp, engine/rhi/metal/src/metal_bind_groups.cpp, tests/gpu_bench.hpp.
   Acceptance: A conformance case writes an 8-bit 3D image in a compute pass and reads it across its border with the repeating sampler. Sizes in bytes follow the format.
   Validation: M with -L rhi and the GPU suite on the Mac with Metal validation; Windows in T011; P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at 7f59bc08: `aurore_gpu_tests "[gpu]"` 38/38 (with the new case: compute write, upload and reads across the border) and `aurore_tests "[gpu][rhi]"` 16/16 with Metal API and shader validation; CTest -L rhi 192/192. Vulkan: compiled by CI only, its GPU run is in T011. No golden run: nothing uses the sampler or the format yet.
+  PR: https://github.com/etherhum/aurore-engine/pull/71
 
 - [ ] T002 — Save clouds and weather in the scene.
   Weight: heavy

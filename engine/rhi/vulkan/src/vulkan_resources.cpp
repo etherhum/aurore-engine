@@ -112,6 +112,81 @@ private:
     bool keep_image_ = false;
 };
 
+// Whether the device can make the sampled image `info` and filter it. Logs why not.
+bool supports_sampled_image(VkPhysicalDevice physical_device, const VkImageCreateInfo& info) {
+    // The specification lists both formats as mandatory for sampling, linear filtering and
+    // storage, but the engine checks instead of assuming.
+    VkFormatFeatureFlags required =
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    if ((info.usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0) {
+        required |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+    }
+    if ((info.usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0) {
+        required |= VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    }
+    if ((info.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0) {
+        required |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+    }
+    VkFormatProperties format{};
+    vkGetPhysicalDeviceFormatProperties(physical_device, info.format, &format);
+    if ((format.optimalTilingFeatures & required) != required) {
+        AURORE_LOG_ERROR("RHI",
+                         "create_sampled_image: the device does not support VkFormat {} for this "
+                         "usage (required features={}, available={}).",
+                         static_cast<int>(info.format), required, format.optimalTilingFeatures);
+        return false;
+    }
+
+    VkImageFormatProperties supported{};
+    const VkResult result =
+        vkGetPhysicalDeviceImageFormatProperties(physical_device, info.format, info.imageType,
+                                                 info.tiling, info.usage, info.flags, &supported);
+    if (result == VK_ERROR_FORMAT_NOT_SUPPORTED) {
+        AURORE_LOG_ERROR(
+            "RHI", "create_sampled_image: VkFormat {} is not supported with usage={} flags={}.",
+            static_cast<int>(info.format), info.usage, info.flags);
+        return false;
+    }
+    VK_CHECK(result);
+    if (info.extent.width > supported.maxExtent.width ||
+        info.extent.height > supported.maxExtent.height ||
+        info.extent.depth > supported.maxExtent.depth ||
+        info.arrayLayers > supported.maxArrayLayers || info.mipLevels > supported.maxMipLevels) {
+        AURORE_LOG_ERROR("RHI",
+                         "create_sampled_image: {}x{}x{} with {} layer(s) and {} mip level(s) "
+                         "exceeds the supported extent={}x{}x{}, layers={}, mips={}.",
+                         info.extent.width, info.extent.height, info.extent.depth, info.arrayLayers,
+                         info.mipLevels, supported.maxExtent.width, supported.maxExtent.height,
+                         supported.maxExtent.depth, supported.maxArrayLayers,
+                         supported.maxMipLevels);
+        return false;
+    }
+    return true;
+}
+
+// The copies of the initial data of a sampled image, which starts at offset 0: one per level and
+// layer, mip-major then layer-major, tightly packed.
+std::vector<VkBufferImageCopy> sampled_image_regions(const SampledImageDesc& desc) {
+    std::vector<VkBufferImageCopy> regions;
+    regions.reserve(static_cast<std::size_t>(desc.mip_levels) * desc.array_layers);
+    VkDeviceSize offset = 0;
+    for (std::uint32_t level = 0; level < desc.mip_levels; ++level) {
+        const VkExtent3D extent{sampled_image_mip_extent(desc.width, level),
+                                sampled_image_mip_extent(desc.height, level),
+                                sampled_image_mip_extent(desc.depth, level)};
+        for (std::uint32_t layer = 0; layer < desc.array_layers; ++layer) {
+            VkBufferImageCopy region{};
+            region.bufferOffset = offset;
+            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1};
+            region.imageExtent = extent;
+            regions.push_back(region);
+            offset += static_cast<VkDeviceSize>(extent.width) * extent.height * extent.depth *
+                      sampled_image_texel_bytes(desc.format);
+        }
+    }
+    return regions;
+}
+
 } // namespace
 
 VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevice physical_device,
@@ -121,10 +196,6 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     VkFormatProperties uint2_properties{};
     vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R32G32_UINT, &uint2_properties);
     uint2_optimal_features_ = uint2_properties.optimalTilingFeatures;
-    VkFormatProperties rgba16f_properties{};
-    vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R16G16B16A16_SFLOAT,
-                                        &rgba16f_properties);
-    rgba16f_optimal_features_ = rgba16f_properties.optimalTilingFeatures;
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device_, &properties);
     storage_buffer_offset_alignment_ = properties.limits.minStorageBufferOffsetAlignment;
@@ -192,6 +263,12 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     linear_clamp_info.maxAnisotropy = 1.0F;
     VK_CHECK(vkCreateSampler(device_, &linear_clamp_info, nullptr, &linear_clamp_sampler_));
 
+    // StaticSampler::LinearRepeat: the shared sampler without its anisotropy, for tiling noise.
+    VkSamplerCreateInfo linear_repeat_info = sampler_info;
+    linear_repeat_info.anisotropyEnable = VK_FALSE;
+    linear_repeat_info.maxAnisotropy = 1.0F;
+    VK_CHECK(vkCreateSampler(device_, &linear_repeat_info, nullptr, &linear_repeat_sampler_));
+
     // StaticSampler::ShadowCompare (spec 0009 T007): hardware PCF. A sample outside the shadow map
     // reads the greatest depth, so it compares as lit.
     VkSamplerCreateInfo shadow_compare_info = linear_clamp_info;
@@ -207,7 +284,8 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
 }
 
 VulkanResourceManager::~VulkanResourceManager() {
-    for (VkSampler* sampler : {&shadow_compare_sampler_, &linear_clamp_sampler_, &sampler_}) {
+    for (VkSampler* sampler :
+         {&shadow_compare_sampler_, &linear_repeat_sampler_, &linear_clamp_sampler_, &sampler_}) {
         if (*sampler != VK_NULL_HANDLE) {
             vkDestroySampler(device_, *sampler, nullptr);
             *sampler = VK_NULL_HANDLE;
@@ -243,7 +321,6 @@ VulkanResourceManager::~VulkanResourceManager() {
 VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noexcept
     : physical_device_(other.physical_device_),
       uint2_optimal_features_(other.uint2_optimal_features_),
-      rgba16f_optimal_features_(other.rgba16f_optimal_features_),
       max_color_attachments_(other.max_color_attachments_),
       max_image_dimension_2d_(other.max_image_dimension_2d_),
       max_sampler_anisotropy_(other.max_sampler_anisotropy_),
@@ -253,6 +330,7 @@ VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noex
       shares_queues_(other.shares_queues_), in_place_uploads_(other.in_place_uploads_),
       device_(other.device_), allocator_(other.allocator_), sampler_(other.sampler_),
       linear_clamp_sampler_(other.linear_clamp_sampler_),
+      linear_repeat_sampler_(other.linear_repeat_sampler_),
       shadow_compare_sampler_(other.shadow_compare_sampler_),
       next_buffer_id_(other.next_buffer_id_), next_image_id_(other.next_image_id_),
       next_memory_id_(other.next_memory_id_), buffers_(std::move(other.buffers_)),
@@ -260,6 +338,7 @@ VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noex
     other.allocator_ = VK_NULL_HANDLE;
     other.sampler_ = VK_NULL_HANDLE;
     other.linear_clamp_sampler_ = VK_NULL_HANDLE;
+    other.linear_repeat_sampler_ = VK_NULL_HANDLE;
     other.shadow_compare_sampler_ = VK_NULL_HANDLE;
 }
 
@@ -268,7 +347,6 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         this->~VulkanResourceManager();
         physical_device_ = other.physical_device_;
         uint2_optimal_features_ = other.uint2_optimal_features_;
-        rgba16f_optimal_features_ = other.rgba16f_optimal_features_;
         max_color_attachments_ = other.max_color_attachments_;
         max_image_dimension_2d_ = other.max_image_dimension_2d_;
         max_sampler_anisotropy_ = other.max_sampler_anisotropy_;
@@ -282,6 +360,7 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         allocator_ = other.allocator_;
         sampler_ = other.sampler_;
         linear_clamp_sampler_ = other.linear_clamp_sampler_;
+        linear_repeat_sampler_ = other.linear_repeat_sampler_;
         shadow_compare_sampler_ = other.shadow_compare_sampler_;
         next_buffer_id_ = other.next_buffer_id_;
         next_image_id_ = other.next_image_id_;
@@ -292,6 +371,7 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         other.allocator_ = VK_NULL_HANDLE;
         other.sampler_ = VK_NULL_HANDLE;
         other.linear_clamp_sampler_ = VK_NULL_HANDLE;
+        other.linear_repeat_sampler_ = VK_NULL_HANDLE;
         other.shadow_compare_sampler_ = VK_NULL_HANDLE;
     }
     return *this;
@@ -822,7 +902,6 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
                                                         VulkanUploadService& uploads) {
     const VkFormat vk_format = to_vk_format(desc.format);
     const bool upload = size > 0;
-    const bool storage = has_flag(desc.usage, ImageUsage::Storage);
     const std::uint32_t width = desc.width;
     const std::uint32_t height = desc.height;
     const std::uint32_t layers = desc.array_layers;
@@ -847,34 +926,7 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
         return ImageHandle{};
     }
 
-    // Format features of the requested usage (the specification lists RGBA16F as mandatory for
-    // sampling, linear filtering and storage, but the engine checks instead of assuming).
-    VkFormatFeatureFlags required =
-        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-    VkImageUsageFlags usage_flags = VK_IMAGE_USAGE_SAMPLED_BIT;
-    ImageUsage usage = ImageUsage::Sampled;
-    if (storage) {
-        required |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
-        usage_flags |= VK_IMAGE_USAGE_STORAGE_BIT;
-        usage = usage | ImageUsage::Storage;
-    }
-    if (upload || has_flag(desc.usage, ImageUsage::TransferDst)) {
-        required |= VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-        usage_flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        usage = usage | ImageUsage::TransferDst;
-    }
-    if (has_flag(desc.usage, ImageUsage::TransferSrc)) {
-        required |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
-        usage_flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        usage = usage | ImageUsage::TransferSrc;
-    }
-    if ((rgba16f_optimal_features_ & required) != required) {
-        AURORE_LOG_ERROR("RHI",
-                         "create_sampled_image: the device does not support R16G16B16A16_SFLOAT "
-                         "for this usage (required features={}, available={}).",
-                         required, rgba16f_optimal_features_);
-        return ImageHandle{};
-    }
+    const ImageUsage usage = upload ? desc.usage | ImageUsage::TransferDst : desc.usage;
 
     VkImageCreateInfo image_info{};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -886,32 +938,12 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     image_info.format = vk_format;
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    image_info.usage = usage_flags;
+    image_info.usage = to_vk_image_usage(usage);
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     share_storage_image(image_info);
 
-    VkImageFormatProperties supported{};
-    const VkResult support_result = vkGetPhysicalDeviceImageFormatProperties(
-        physical_device_, image_info.format, image_info.imageType, image_info.tiling,
-        image_info.usage, image_info.flags, &supported);
-    if (support_result == VK_ERROR_FORMAT_NOT_SUPPORTED) {
-        AURORE_LOG_ERROR("RHI",
-                         "create_sampled_image: R16G16B16A16_SFLOAT is not supported with "
-                         "usage={} flags={}.",
-                         image_info.usage, image_info.flags);
-        return ImageHandle{};
-    }
-    VK_CHECK(support_result);
-    if (width > supported.maxExtent.width || height > supported.maxExtent.height ||
-        depth > supported.maxExtent.depth || layers > supported.maxArrayLayers ||
-        mips > supported.maxMipLevels) {
-        AURORE_LOG_ERROR("RHI",
-                         "create_sampled_image: {}x{}x{} with {} layer(s) and {} mip level(s) "
-                         "exceeds the supported extent={}x{}x{}, layers={}, mips={}.",
-                         width, height, depth, layers, mips, supported.maxExtent.width,
-                         supported.maxExtent.height, supported.maxExtent.depth,
-                         supported.maxArrayLayers, supported.maxMipLevels);
+    if (!supports_sampled_image(physical_device_, image_info)) {
         return ImageHandle{};
     }
 
@@ -966,28 +998,14 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     }
 
     // Every step that can fail comes before the first recorded command.
-    std::vector<VkBufferImageCopy> regions;
-    regions.reserve(static_cast<std::size_t>(mips) * layers);
+    std::vector<VkBufferImageCopy> regions = sampled_image_regions(desc);
     const VulkanUploadService::Staged staged = uploads.stage(data, size);
     const VkCommandBuffer cmd = staged.commands;
     images_.emplace(id, record);
     scope.keep_image();
 
-    // One copy region per (level, layer), mip-major then layer-major, tightly packed.
-    VkDeviceSize offset = staged.offset;
-    for (std::uint32_t level = 0; level < mips; ++level) {
-        const std::uint32_t level_width = sampled_image_mip_extent(width, level);
-        const std::uint32_t level_height = sampled_image_mip_extent(height, level);
-        const std::uint32_t level_depth = sampled_image_mip_extent(depth, level);
-        for (std::uint32_t layer = 0; layer < layers; ++layer) {
-            VkBufferImageCopy region{};
-            region.bufferOffset = offset;
-            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1};
-            region.imageExtent = {level_width, level_height, level_depth};
-            regions.push_back(region);
-            offset += static_cast<VkDeviceSize>(level_width) * level_height * level_depth *
-                      kSampledImageTexelBytes;
-        }
+    for (VkBufferImageCopy& region : regions) {
+        region.bufferOffset += staged.offset;
     }
 
     const VkImageMemoryBarrier2 to_transfer_dst =
