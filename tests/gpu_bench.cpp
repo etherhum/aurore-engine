@@ -416,8 +416,10 @@ rhi::BufferHandle GpuBench::texels(rhi::Texture texture, std::uint32_t width, st
 }
 
 rhi::BufferHandle GpuBench::texels(rhi::ImageHandle image, const rhi::SampledImageDesc& desc) {
-    const std::size_t count =
-        rhi::sampled_image_data_bytes(desc) / rhi::sampled_image_texel_bytes(desc.format);
+    // At least 1: a refused format has no texel size, and no image either.
+    const std::size_t texel_bytes =
+        std::max<std::size_t>(rhi::sampled_image_texel_bytes(desc.format), 1);
+    const std::size_t count = rhi::sampled_image_data_bytes(desc) / texel_bytes;
     const rhi::BufferHandle result = buffer(count * 4 * sizeof(float));
     const rhi::PipelineHandle pipeline =
         cached(desc.depth > 1 ? kVolumeTexelShader : kLayerTexelShader, 16);
