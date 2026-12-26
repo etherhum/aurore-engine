@@ -55,8 +55,13 @@ TEST_CASE("Golden fixtures have full resolution LFS images and Sandbox scenes", 
         CAPTURE(name);
         const auto scene = fixture.at("scene").get<std::string>();
         CHECK(fs::is_regular_file(sandbox / "Assets/Scenes" / (scene + ".json")));
-        // The Windows set, then the Mac set (ADR-0052 Decision 2).
-        for (const auto& png : {folder / (name + ".png"), folder / "metal" / (name + ".png")}) {
+        // The Windows set, but for a case that names the task which will add its image, then the
+        // Mac set (ADR-0052 Decision 2).
+        std::vector<fs::path> images{folder / "metal" / (name + ".png")};
+        if (!fixture.contains("windows_pending")) {
+            images.push_back(folder / (name + ".png"));
+        }
+        for (const auto& png : images) {
             CAPTURE(png);
             std::ifstream file(png, std::ios::binary);
             std::array<unsigned char, 64> bytes{};
