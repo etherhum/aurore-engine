@@ -73,6 +73,7 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/cloud_noise.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_map.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_march.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/cloud_history.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_inject.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_integrate.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/vegetation_cull.comp.slang"

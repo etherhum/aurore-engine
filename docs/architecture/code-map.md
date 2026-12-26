@@ -37,7 +37,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 247 | 3k |
-| `lighting` | core, gpu_layouts, rhi, render_graph | 11 | 2503 | 35k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 11 | 2545 | 36k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2531 | 26k |
@@ -46,7 +46,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1755 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 23 | 3535 | 42k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 42 | 7592 | 103k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 42 | 7805 | 106k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
@@ -57,11 +57,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 197 | 28219 | 339k |
+| `editor/` | 197 | 28222 | 339k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 232 | 71441 | 906k |
-| `shaders/` | 72 | 5489 | 72k |
+| `tests/` | 232 | 71579 | 907k |
+| `shaders/` | 74 | 5793 | 76k |
 
 ### Most-included project headers
 
@@ -88,7 +88,7 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2105 |
+| `editor/editor_app.cpp` | 2108 |
 | `editor/edit_history.cpp` | 1322 |
 | `engine/residency/src/residency_manager.cpp` | 1197 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |

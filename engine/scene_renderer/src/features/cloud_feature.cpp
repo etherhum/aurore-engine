@@ -1,11 +1,14 @@
 #include "cloud_feature.hpp"
 
+#include <aurore/core/light_units.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/lighting/fog.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_access.hpp>
 #include <glm/matrix.hpp>
 #include <string_view>
 #include <utility>
@@ -25,6 +28,16 @@ void put_vec3(float (&destination)[3], const glm::vec3& value) noexcept {
     destination[2] = value.z;
 }
 
+lighting::FogViewRays view_rays(const core::Camera& camera) {
+    return lighting::fog_view_rays(glm::inverse(camera.view_projection()), camera.position);
+}
+
+// core::perspective_reverse_z's: view depth = x / (the depth buffer's value + y).
+glm::vec2 depth_terms(const core::Camera& camera) {
+    const float range = camera.far_plane - camera.near_plane;
+    return {camera.far_plane * camera.near_plane / range, camera.near_plane / range};
+}
+
 } // namespace
 
 CloudFeature::CloudFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders, bool enabled)
@@ -41,6 +54,8 @@ CloudFeature::CloudFeature(rhi::Device& device, shader_system::ShaderLibrary& sh
     noise_pipeline_ = create("cloud_noise.comp", sizeof(gpu_layouts::CloudNoisePushConstants));
     map_pipeline_ = create("cloud_map.comp", sizeof(gpu_layouts::CloudMapPushConstants));
     march_pipeline_ = create("cloud_march.comp", sizeof(gpu_layouts::CloudMarchPushConstants));
+    history_pipeline_ =
+        create("cloud_history.comp", sizeof(gpu_layouts::CloudHistoryPushConstants));
 }
 
 bool CloudFeature::ensure_images() {
@@ -77,19 +92,73 @@ bool CloudFeature::ensure_images() {
     return !creation_failed_;
 }
 
+bool CloudFeature::ensure_history(std::uint32_t width, std::uint32_t height) {
+    const glm::uvec2 size{group_count(width, 2), group_count(height, 2)};
+    if (size.x == 0 || size.y == 0) {
+        return false;
+    }
+    if (size == history_size_) {
+        return !history_failed_;
+    }
+    history_ = {}; // the old ones go before the new ones come
+    history_key_.reset();
+    history_size_ = size;
+    history_failed_ = false;
+    for (History& history : history_) {
+        for (PersistentImage* image : {&history.color, &history.distance}) {
+            *image = {.image = {device_,
+                                device_.create_sampled_image(
+                                    {.width = size.x,
+                                     .height = size.y,
+                                     .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage},
+                                    {})},
+                      .rest = rhi::ResourceState::ComputeShaderReadOnly,
+                      .storage = true};
+            history_failed_ = history_failed_ || !image->handle().valid();
+        }
+    }
+    if (history_failed_) {
+        history_ = {};
+        AURORE_LOG_WARN("SceneRenderer",
+                        "The images of the clouds ({}x{}) could not be created; the sky stays "
+                        "empty until the render size changes.",
+                        size.x, size.y);
+    }
+    return !history_failed_;
+}
+
 lighting::CloudParams CloudFeature::prepare(FrameView& frame, const FrameInput& input) {
     const double now = std::isfinite(input.time_seconds) ? input.time_seconds : 0.0;
     const double before = std::exchange(drift_time_, now).value_or(0.0);
+    const std::optional<lighting::CloudHistoryKey> last = std::exchange(history_key_, std::nullopt);
     const lighting::CloudSettings* settings = input.clouds;
     if (settings == nullptr || !march_pipeline_.get().valid() ||
         lighting::cloud_settings_error(*settings) != nullptr) {
         return {};
     }
     drift_ = lighting::cloud_drift_after(drift_, settings->wind, now - before);
+    history_drift_ += glm::dvec3(settings->wind) * std::max(now - before, 0.0);
     // The march reads the atmosphere's record and lookups.
     if (!frame.stats.atmosphere_active || !lighting::has_clouds(*settings) || !ensure_images()) {
         return {};
     }
+    const bool same_size =
+        history_size_ == glm::uvec2(group_count(frame.width, 2), group_count(frame.height, 2));
+    if (!ensure_history(frame.width, frame.height)) {
+        return {};
+    }
+    key_ = {
+        .ev100 = std::isfinite(input.ev100)
+                     ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100)
+                     : core::kDefaultEv100,
+        .width = frame.width,
+        .height = frame.height,
+        .camera_position = frame.camera.position,
+        .camera_forward = glm::normalize(frame.camera.target - frame.camera.position),
+    };
+    frame.stats.cloud_history_used =
+        same_size && history_[history_index_].written() &&
+        lighting::cloud_history_usable(last, key_, input.reset_fog_history);
     coverage_ = {settings->low.coverage, settings->high.coverage};
     frame.stats.clouds_active = true;
     return lighting::make_cloud_params(*settings, drift_);
@@ -121,11 +190,18 @@ void CloudFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, F
                         .execute = [this](rhi::CommandList& cmd) { record_map(cmd); }});
     }
 
-    const rg::TransientImageDesc half{.width = group_count(frame.width, 2),
-                                      .height = group_count(frame.height, 2),
-                                      .format = SceneRenderer::kHdrColorFormat};
-    textures.cloud_color = graph.create_image("cloud color", half);
-    textures.cloud_distance = graph.create_image("cloud distance", half);
+    marched_ = false;
+    const std::uint32_t covers = frame.quality.clouds.every_pixel ? 2 : 4; // pixels of the scene
+    const rg::TransientImageDesc marched{.width = group_count(frame.width, covers),
+                                         .height = group_count(frame.height, covers),
+                                         .format = SceneRenderer::kHdrColorFormat};
+    const rg::GraphImageHandle color = graph.create_image("marched clouds", marched);
+    const rg::GraphImageHandle distance = graph.create_image("marched cloud distance", marched);
+    const auto images = [&graph, color, distance, depth = textures.scene_depth] {
+        return March{.scene_depth = graph.image(depth),
+                     .color = graph.image(color),
+                     .distance = graph.image(distance)};
+    };
     rg::PassDesc march{
         .name = "Cloud march",
         .kind = rg::PassKind::Compute,
@@ -134,18 +210,39 @@ void CloudFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, F
                    {.image = detail, .usage = rg::Usage::ComputeRead},
                    {.image = textures.transmittance, .usage = rg::Usage::ComputeRead},
                    {.image = textures.scene_depth, .usage = rg::Usage::ComputeRead},
-                   {.image = textures.cloud_color, .usage = rg::Usage::ComputeWrite},
-                   {.image = textures.cloud_distance, .usage = rg::Usage::ComputeWrite}},
-        .execute = [this, &graph, &frame, depth = textures.scene_depth,
-                    color = textures.cloud_color,
-                    distance = textures.cloud_distance](rhi::CommandList& cmd) {
-            record_march(cmd, frame, graph.image(depth), graph.image(color), graph.image(distance));
+                   {.image = color, .usage = rg::Usage::ComputeWrite},
+                   {.image = distance, .usage = rg::Usage::ComputeWrite}},
+        .execute = [this, &frame, images](rhi::CommandList& cmd) {
+            record_march(cmd, frame, images());
         }};
     if (textures.environment_diffuse.valid()) {
         march.buffers.push_back(
             {.buffer = textures.environment_diffuse, .usage = rg::Usage::ComputeRead});
     }
     graph.add_pass(std::move(march));
+
+    const History& target = history_[history_index_ ^ 1U];
+    textures.cloud_color = target.color.import_into(graph, "clouds");
+    textures.cloud_distance = target.distance.import_into(graph, "cloud distance");
+    rg::PassDesc average{
+        .name = "Cloud history",
+        .kind = rg::PassKind::Compute,
+        .images = {{.image = color, .usage = rg::Usage::ComputeRead},
+                   {.image = distance, .usage = rg::Usage::ComputeRead},
+                   {.image = textures.scene_depth, .usage = rg::Usage::ComputeRead},
+                   {.image = textures.cloud_color, .usage = rg::Usage::ComputeWrite},
+                   {.image = textures.cloud_distance, .usage = rg::Usage::ComputeWrite}},
+        .execute = [this, &frame, images](rhi::CommandList& cmd) {
+            record_history(cmd, frame, images());
+        }};
+    if (frame.stats.cloud_history_used) {
+        const History& last = history_[history_index_];
+        average.images.push_back({.image = last.color.import_into(graph, "last clouds"),
+                                  .usage = rg::Usage::ComputeRead});
+        average.images.push_back({.image = last.distance.import_into(graph, "last cloud distance"),
+                                  .usage = rg::Usage::ComputeRead});
+    }
+    graph.add_pass(std::move(average));
 }
 
 void CloudFeature::record_noise(rhi::CommandList& cmd, PersistentImage& image, std::uint32_t kind,
@@ -185,9 +282,8 @@ void CloudFeature::record_map(rhi::CommandList& cmd) {
     map_coverage_ = coverage_;
 }
 
-void CloudFeature::record_march(rhi::CommandList& cmd, FrameView& frame,
-                                rhi::ImageHandle scene_depth, rhi::ImageHandle color,
-                                rhi::ImageHandle distance) const {
+void CloudFeature::record_march(rhi::CommandList& cmd, const FrameView& frame,
+                                const March& images) {
     // The atmosphere writes its lookups before the sky view.
     if (!images_written() || !frame.sky_view_written) {
         return;
@@ -202,30 +298,99 @@ void CloudFeature::record_march(rhi::CommandList& cmd, FrameView& frame,
                         {"shape", rhi::SampledTextureView{.image = shape_.handle()}},
                         {"detail", rhi::SampledTextureView{.image = detail_.handle()}},
                         {"linear_repeat", rhi::StaticSampler::LinearRepeat},
-                        {"scene_depth", rhi::SampledTextureView{.image = scene_depth}},
-                        {"color", rhi::StorageTextureView{.image = color}},
-                        {"distance", rhi::StorageTextureView{.image = distance}}});
+                        {"scene_depth", rhi::SampledTextureView{.image = images.scene_depth}},
+                        {"color", rhi::StorageTextureView{.image = images.color}},
+                        {"distance", rhi::StorageTextureView{.image = images.distance}}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Cloud march pass not recorded: {}", error.what());
         return;
     }
-    const lighting::FogViewRays rays = lighting::fog_view_rays(
-        glm::inverse(frame.camera.view_projection()), frame.camera.position);
-    const float range = frame.camera.far_plane - frame.camera.near_plane;
+    const lighting::FogViewRays rays = view_rays(frame.camera);
+    const CloudQuality& quality = frame.quality.clouds;
+    const std::uint32_t quad = quality.every_pixel ? 1 : 2;
+    const std::uint64_t pixels = std::uint64_t{quad} * quad;
     gpu_layouts::CloudMarchPushConstants push{};
     put_vec3(push.camera_position, rays.position);
     put_vec3(push.ray_centre, rays.centre);
     put_vec3(push.ray_right, rays.right);
     put_vec3(push.ray_up, rays.up);
-    push.width = group_count(frame.width, 2);
-    push.height = group_count(frame.height, 2);
+    push.width = group_count(frame.width, 2 * quad);
+    push.height = group_count(frame.height, 2 * quad);
     push.scene_width = frame.width;
     push.scene_height = frame.height;
-    // core::perspective_reverse_z's two depth terms.
-    push.depth_scale = frame.camera.far_plane * frame.camera.near_plane / range;
-    push.depth_offset = frame.camera.near_plane / range;
+    const glm::vec2 depth = depth_terms(frame.camera);
+    push.depth_scale = depth.x;
+    push.depth_offset = depth.y;
+    // Each pixel goes on from its own last start, whichever frame that was.
+    push.jitter = lighting::cloud_ray_jitter(frame_index_ / pixels);
+    push.step_scale = quality.step_scale;
+    push.quad = quad;
+    push.pattern = static_cast<std::uint32_t>(frame_index_ % pixels);
+    push.max_steps = quality.max_steps;
+    push.light_steps = quality.light_steps;
     cmd.push_constants(pipeline, &push, sizeof(push));
     cmd.dispatch(group_count(push.width, kGroupEdge), group_count(push.height, kGroupEdge), 1);
+    marched_ = true;
+}
+
+void CloudFeature::record_history(rhi::CommandList& cmd, FrameView& frame, const March& images) {
+    if (!marched_) {
+        return;
+    }
+    const std::uint32_t target_index = history_index_ ^ 1U;
+    History& target = history_[target_index];
+    const History& last = history_[history_index_];
+    const bool use_history = frame.stats.cloud_history_used;
+    const auto last_or_black = [&](const PersistentImage& image) {
+        return rhi::SampledTextureView{.image = use_history ? image.handle() : frame.black_image};
+    };
+    const rhi::PipelineHandle pipeline = history_pipeline_.get();
+    try {
+        cmd.bind_pipeline(pipeline);
+        cmd.bind_group(pipeline, "pass",
+                       {{"marched_color", rhi::SampledTextureView{.image = images.color}},
+                        {"marched_distance", rhi::SampledTextureView{.image = images.distance}},
+                        {"previous_color", last_or_black(last.color)},
+                        {"previous_distance", last_or_black(last.distance)},
+                        {"scene_depth", rhi::SampledTextureView{.image = images.scene_depth}},
+                        {"color", rhi::StorageTextureView{.image = target.color.handle()}},
+                        {"distance", rhi::StorageTextureView{.image = target.distance.handle()}}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Cloud history pass not recorded: {}", error.what());
+        return;
+    }
+    const lighting::FogViewRays rays = view_rays(frame.camera);
+    gpu_layouts::CloudHistoryPushConstants push{};
+    put_vec3(push.ray_centre, rays.centre);
+    put_vec3(push.ray_right, rays.right);
+    put_vec3(push.ray_up, rays.up);
+    push.width = history_size_.x;
+    push.height = history_size_.y;
+    push.scene_width = frame.width;
+    push.scene_height = frame.height;
+    const glm::vec2 depth = depth_terms(frame.camera);
+    push.depth_scale = depth.x;
+    push.depth_offset = depth.y;
+    push.flags = (use_history ? gpu_layouts::kCloudHistoryUsable : 0U) |
+                 (frame.quality.clouds.every_pixel ? 0U : gpu_layouts::kCloudHistoryQuads);
+    if (use_history) {
+        const glm::mat3 to_previous = lighting::fog_reprojection_matrix(history_rays_);
+        put_vec3(push.to_previous_origin,
+                 rays.position - history_rays_.position - glm::vec3(history_drift_));
+        put_vec3(push.to_previous_row0, glm::row(to_previous, 0));
+        put_vec3(push.to_previous_row1, glm::row(to_previous, 1));
+        put_vec3(push.to_previous_row2, glm::row(to_previous, 2));
+    }
+    cmd.push_constants(pipeline, &push, sizeof(push));
+    cmd.dispatch(group_count(push.width, kGroupEdge), group_count(push.height, kGroupEdge), 1);
+    // This frame is the next one's history.
+    target.color.written = true;
+    target.distance.written = true;
+    history_index_ = target_index;
+    history_key_ = key_;
+    history_rays_ = rays;
+    history_drift_ = glm::dvec3(0.0);
+    ++frame_index_;
     frame.stats.clouds_recorded = true;
 }
 

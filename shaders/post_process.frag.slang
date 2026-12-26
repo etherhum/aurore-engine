@@ -18,6 +18,7 @@
 import layouts.frame;
 import layouts.lighting;
 #include "atmosphere_common.slang"
+#include "cloud_rays.slang"
 #include "environment_params.slang"
 #include "frame_block.slang"
 #include "fog_common.slang"
@@ -33,7 +34,8 @@ struct PassResources {
     Texture2D<float4> scene_color;
     DepthTexture2D scene_depth;
     // Half the size, black in a frame without clouds: their light (rgb, pre-exposed) with their
-    // transmittance (a), and how far they are (r, kilometres times 1 - transmittance).
+    // transmittance (a), how far they are (r, kilometres times 1 - transmittance) and the surface
+    // they were marched to (g, kilometres).
     Texture2D<float4> cloud_color;
     Texture2D<float4> cloud_distance;
 };
@@ -125,18 +127,53 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
     return color * transmittance + inscattering;
 }
 
+// The clouds of the four half-resolution pixels around this one, without those that were marched to
+// another surface: a ridge keeps its edge, and the sky beside it its clouds.
+void enlarge_clouds(float2 uv, float surface, out float4 color, out float distance) {
+    const uint2 scene_size = uint2(pc.screen_size);
+    const int2 last = int2(cloud_half_size(scene_size)) - 1;
+    const float2 position = uv * pc.screen_size * 0.5 - 0.5;
+    const float2 base = floor(position);
+    const float2 part = position - base;
+    const int2 covering = int2(uv * pc.screen_size) / 2;
+    color = float4(0.0, 0.0, 0.0, 0.0);
+    distance = 0.0;
+    float weights = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        const int2 corner = int2(i & 1, i >> 1);
+        const int2 texel = clamp(int2(base) + corner, int2(0, 0), last);
+        const float2 there = pass.cloud_distance.Load(int3(texel, 0)).rg;
+        const float2 side = lerp(1.0 - part, part, float2(corner));
+        // The pixel that covers this one is there when no other fits: its surface is the farthest.
+        const float weight = cloud_same_surface(there.g * 1000.0, surface) ? side.x * side.y
+                             : all(texel == covering)                      ? 1e-4
+                                                                           : 0.0;
+        color += pass.cloud_color.Load(int3(texel, 0)) * weight;
+        distance += there.r * weight;
+        weights += weight;
+    }
+    if (weights > 0.0) {
+        color /= weights;
+        distance /= weights;
+    } else {
+        color = float4(0.0, 0.0, 0.0, 1.0);
+    }
+}
+
 // The clouds (ADR-0055) over `color`, which is final but for the tone map: `limit` is how far the
 // surface behind them is, or how far the background is fogged. The fog and the haze in front of the
 // clouds cover them as they would a surface at the clouds' distance.
 float3 apply_clouds(float3 color, float2 uv, float3 direction, bool surface, float limit,
                     float exposure) {
-    const float4 clouds = pass.cloud_color.SampleLevel(frame.linear_clamp, uv, 0.0);
+    float4 clouds;
+    float weighted_distance;
+    enlarge_clouds(uv, surface ? min(limit, kCloudFadeEnd) : kCloudFadeEnd, clouds,
+                   weighted_distance);
     const float hidden = 1.0 - clouds.a;
     if (!(hidden > 1e-3)) {
         return color;
     }
-    const float distance =
-        pass.cloud_distance.SampleLevel(frame.linear_clamp, uv, 0.0).r / hidden * 1000.0;
+    const float distance = weighted_distance / hidden * 1000.0;
     if (surface && distance > limit) {
         return color; // the surface is in front of them
     }

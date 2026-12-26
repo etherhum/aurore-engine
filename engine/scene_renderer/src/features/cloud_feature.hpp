@@ -2,8 +2,10 @@
 
 #include <aurore/gpu_layouts/clouds.hpp>
 #include <aurore/lighting/clouds.hpp>
+#include <aurore/lighting/fog.hpp>
 #include <aurore/shader_system/shader_library.hpp>
 
+#include <array>
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -16,7 +18,8 @@
 namespace aurore::scene_renderer {
 
 // The volumetric clouds (ADR-0055): a map of where they are and two noises, computed on the GPU for
-// the first frame that has them, and each frame a half-resolution march that the post pass draws.
+// the first frame that has them, and each frame a half-resolution march that is averaged with the
+// frames before it and drawn by the post pass.
 // They take their light from the sky, so a frame without one has none.
 class CloudFeature {
 public:
@@ -37,13 +40,29 @@ private:
     void record_noise(rhi::CommandList& cmd, PersistentImage& image, std::uint32_t kind,
                       std::uint32_t size);
     void record_map(rhi::CommandList& cmd);
-    void record_march(rhi::CommandList& cmd, FrameView& frame, rhi::ImageHandle scene_depth,
-                      rhi::ImageHandle color, rhi::ImageHandle distance) const;
+    // This frame's march, on the graph's images.
+    struct March {
+        rhi::ImageHandle scene_depth;
+        rhi::ImageHandle color;
+        rhi::ImageHandle distance;
+    };
+    // The averaged clouds of one frame: their light and how far they are.
+    struct History {
+        PersistentImage color;
+        PersistentImage distance;
+        [[nodiscard]] bool written() const noexcept {
+            return color.written && distance.written;
+        }
+    };
+    [[nodiscard]] bool ensure_history(std::uint32_t width, std::uint32_t height);
+    void record_march(rhi::CommandList& cmd, const FrameView& frame, const March& images);
+    void record_history(rhi::CommandList& cmd, FrameView& frame, const March& images);
 
     rhi::Device& device_;
-    OwnedPipeline noise_pipeline_; // these three are invalid when not enabled
+    OwnedPipeline noise_pipeline_; // these four are invalid when not enabled
     OwnedPipeline map_pipeline_;
     OwnedPipeline march_pipeline_;
+    OwnedPipeline history_pipeline_;
 
     PersistentImage shape_;
     PersistentImage detail_;
@@ -54,6 +73,18 @@ private:
 
     glm::dvec3 drift_{0.0};
     std::optional<double> drift_time_; // the clock of the last frame, with clouds or without
+
+    // The last frame's is history_[history_index_], and this one's the other.
+    std::array<History, 2> history_;
+    std::uint32_t history_index_ = 0;
+    glm::uvec2 history_size_{0}; // of the images, or the size that failed
+    bool history_failed_ = false;
+    std::optional<lighting::CloudHistoryKey> history_key_; // the last frame's
+    lighting::CloudHistoryKey key_{};                      // this one's
+    lighting::FogViewRays history_rays_{};
+    glm::dvec3 history_drift_{0.0}; // how far the wind has moved the clouds since
+    std::uint64_t frame_index_ = 0;
+    bool marched_ = false; // in this frame
 };
 
 } // namespace aurore::scene_renderer

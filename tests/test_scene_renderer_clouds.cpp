@@ -89,6 +89,25 @@ test::GroupBind march_bind(const Frame& frame) {
     return *found;
 }
 
+test::GroupBind history_bind(const Frame& frame) {
+    const std::vector<test::GroupBind> binds = frame.pass_binds();
+    const auto found = std::ranges::find_if(
+        binds, [](const test::GroupBind& bind) { return bind.sampled("marched_color").valid(); });
+    REQUIRE(found != binds.end());
+    return *found;
+}
+
+gpu_layouts::CloudMarchPushConstants march_push(const Frame& frame) {
+    const rhi::PipelineHandle pipeline = march_bind(frame).pipeline;
+    const auto found = std::ranges::find_if(
+        frame.push_constant_log, [&](const auto& pushed) { return pushed.first == pipeline; });
+    REQUIRE(found != frame.push_constant_log.end());
+    gpu_layouts::CloudMarchPushConstants push{};
+    REQUIRE(found->second.size() == sizeof(push));
+    std::memcpy(&push, found->second.data(), sizeof(push));
+    return push;
+}
+
 lighting::CloudParams march_record(const test::CountingDevice& device, const Frame& frame) {
     return device.read_record<lighting::CloudParams>(march_bind(frame).range("clouds"));
 }
@@ -98,7 +117,7 @@ bool post_draws_clouds(const Frame& frame) {
             gpu_layouts::kPostClouds) != 0;
 }
 
-const std::vector<std::string> kMarchOnly{"Cloud march"};
+const std::vector<std::string> kMarchOnly{"Cloud march", "Cloud history"};
 
 } // namespace
 
@@ -109,12 +128,13 @@ TEST_CASE("a frame with clouds marches them and the post pass draws them",
 
     const Frame& first = f.run(renderer);
     CHECK(cloud_passes(first) ==
-          std::vector<std::string>{"Cloud noise", "Cloud map", "Cloud march"});
+          std::vector<std::string>{"Cloud noise", "Cloud map", "Cloud march", "Cloud history"});
     CHECK(renderer.frame_stats().clouds_active);
     CHECK(renderer.frame_stats().clouds_recorded);
     CHECK(post_draws_clouds(first));
 
-    // The march reads what the frame made and the scene's depth; the post pass reads the march.
+    // The march reads what the frame made and the scene's depth; the history reads the
+    // march, and the post pass the history.
     const test::GroupBind march = march_bind(first);
     const auto* map = f.device.sampled_image_desc(march.sampled("map"));
     REQUIRE(map != nullptr);
@@ -122,9 +142,13 @@ TEST_CASE("a frame with clouds marches them and the post pass draws them",
     CHECK(map->format == rhi::Format::R8G8B8A8_UNORM);
     const test::GroupBind post = first.pass_binds().back();
     CHECK(march.sampled("scene_depth") == post.sampled("scene_depth"));
-    CHECK(march.storage("color") == post.sampled("cloud_color"));
-    CHECK(march.storage("distance") == post.sampled("cloud_distance"));
-    const auto push = last_push<gpu_layouts::CloudMarchPushConstants>(first);
+    const test::GroupBind history = history_bind(first);
+    CHECK(march.storage("color") == history.sampled("marched_color"));
+    CHECK(march.storage("distance") == history.sampled("marched_distance"));
+    CHECK(march.sampled("scene_depth") == history.sampled("scene_depth"));
+    CHECK(history.storage("color") == post.sampled("cloud_color"));
+    CHECK(history.storage("distance") == post.sampled("cloud_distance"));
+    const auto push = march_push(first);
     CHECK(push.width == 33);
     CHECK(push.height == 16);
     CHECK(push.scene_width == 65);
@@ -140,7 +164,8 @@ TEST_CASE("a frame with clouds marches them and the post pass draws them",
     CHECK(cloud_passes(f.run(renderer)) == kMarchOnly);
     f.clouds.high.coverage = 0.5F;
     const Frame& changed = f.run(renderer);
-    CHECK(cloud_passes(changed) == std::vector<std::string>{"Cloud map", "Cloud march"});
+    CHECK(cloud_passes(changed) ==
+          std::vector<std::string>{"Cloud map", "Cloud march", "Cloud history"});
     CHECK(march_record(f.device, changed).coverage[1] == 0.5F);
 }
 
@@ -217,4 +242,92 @@ TEST_CASE("images that the device refuses leave the sky empty and are reported o
     CHECK_FALSE(renderer.frame_stats().clouds_active);
     CHECK(f.device.live_sampled_images() == images);
     CHECK(log.count("cloud") == 1);
+}
+
+TEST_CASE("the clouds go on from the last frame until something cuts them off",
+          "[scene_renderer][clouds]") {
+    Fixture f;
+    f.clouds.wind = {10.0F, 0.0F, 0.0F};
+    SceneRenderer renderer(f.device, cloud_desc());
+    const auto used = [&] {
+        const Frame& frame = f.run(renderer);
+        const auto push = last_push<gpu_layouts::CloudHistoryPushConstants>(frame);
+        CHECK(((push.flags & gpu_layouts::kCloudHistoryUsable) != 0) ==
+              renderer.frame_stats().cloud_history_used);
+        return renderer.frame_stats().cloud_history_used;
+    };
+    const rhi::ImageHandle first = history_bind(f.run(renderer)).storage("color");
+    CHECK_FALSE(renderer.frame_stats().cloud_history_used);
+
+    // The next frame reads what the last one wrote, moved by the camera and against the wind.
+    f.input.time_seconds = 0.5;
+    f.input.camera.position.y += 2.0F;
+    f.input.camera.target.y += 2.0F;
+    const Frame& second = f.run(renderer);
+    CHECK(renderer.frame_stats().cloud_history_used);
+    CHECK(history_bind(second).sampled("previous_color") == first);
+    CHECK_FALSE(history_bind(second).storage("color") == first);
+    const auto push = last_push<gpu_layouts::CloudHistoryPushConstants>(second);
+    CHECK(push.to_previous_origin[0] == Approx(-5.0F));
+    CHECK(push.to_previous_origin[1] == Approx(2.0F));
+
+    SECTION("a weather that changes the clouds keeps them") {
+        f.clouds.low.coverage = 0.6F;
+        f.clouds.density *= 1.1F;
+        CHECK(used());
+    }
+    SECTION("a reset") {
+        f.input.reset_fog_history = true;
+        CHECK_FALSE(used());
+        f.input.reset_fog_history = false;
+        CHECK(used());
+    }
+    SECTION("a cut") {
+        f.input.camera.position.x += lighting::kCloudHistoryCutDistance * 2.0F;
+        f.input.camera.target.x += lighting::kCloudHistoryCutDistance * 2.0F;
+        CHECK_FALSE(used());
+        CHECK(used());
+    }
+    SECTION("another exposure") {
+        f.input.ev100 += 1.0F;
+        CHECK_FALSE(used());
+        CHECK(used());
+    }
+    SECTION("another size, even with the same images") {
+        f.input.render_width = 66;
+        CHECK_FALSE(used());
+        f.input.render_width = 128;
+        CHECK_FALSE(used());
+        CHECK(used());
+    }
+    SECTION("a frame without clouds") {
+        f.input.clouds = nullptr;
+        static_cast<void>(f.run(renderer));
+        f.input.clouds = &f.clouds;
+        CHECK_FALSE(used());
+    }
+}
+
+TEST_CASE("below High one pixel of four is marched, each in its turn", "[scene_renderer][clouds]") {
+    Fixture f;
+    SceneRenderer renderer(f.device, cloud_desc());
+    REQUIRE_FALSE(renderer.set_quality(quality_profile(QualityLevel::Low)).has_value());
+    std::vector<std::uint32_t> patterns;
+    std::vector<float> jitters;
+    for (int i = 0; i < 8; ++i) {
+        const Frame& frame = f.run(renderer);
+        const auto push = march_push(frame);
+        CHECK(push.quad == 2);
+        CHECK(push.width == 17); // of the 33 x 16
+        CHECK(push.height == 8);
+        const auto history = last_push<gpu_layouts::CloudHistoryPushConstants>(frame);
+        CHECK(history.width == 33);
+        CHECK((history.flags & gpu_layouts::kCloudHistoryQuads) != 0);
+        patterns.push_back(push.pattern);
+        jitters.push_back(push.jitter);
+    }
+    CHECK(patterns == std::vector<std::uint32_t>{0, 1, 2, 3, 0, 1, 2, 3});
+    // A pixel starts elsewhere each time that it is marched.
+    CHECK(jitters[0] == jitters[3]);
+    CHECK(jitters[0] != jitters[4]);
 }

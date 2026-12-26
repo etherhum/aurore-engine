@@ -33,18 +33,21 @@ std::optional<QualityLevel> quality_level_named(std::string_view name) noexcept 
 QualityProfile quality_profile(QualityLevel level) noexcept {
     switch (level) {
     case QualityLevel::Low:
-        return {.shadows = {.cascades = 3, .map_size = 1024, .distance_scale = 0.5F},
-                .fog = {.tile_size = 16, .slices = 64},
-                .sky = {.view_width = 96, .view_height = 54, .view_steps = 16},
-                .terrain = {.lod_distance_scale = 1.0F, .finest_lod = 1},
-                .vegetation = {.distance_scale = 0.6F, .version_error_pixels = 2.0F},
-                .grass = {.distance_scale = 0.6F, .density_scale = 0.5F},
-                .residency = {.memory_bytes = 512 * kMebibyte,
-                              .texture_slots = 2048,
-                              .upload_bytes_per_frame = 4 * kMebibyte}};
+        return {
+            .shadows = {.cascades = 3, .map_size = 1024, .distance_scale = 0.5F},
+            .fog = {.tile_size = 16, .slices = 64},
+            .clouds = {.every_pixel = false, .step_scale = 1.5F, .max_steps = 96, .light_steps = 4},
+            .sky = {.view_width = 96, .view_height = 54, .view_steps = 16},
+            .terrain = {.lod_distance_scale = 1.0F, .finest_lod = 1},
+            .vegetation = {.distance_scale = 0.6F, .version_error_pixels = 2.0F},
+            .grass = {.distance_scale = 0.6F, .density_scale = 0.5F},
+            .residency = {.memory_bytes = 512 * kMebibyte,
+                          .texture_slots = 2048,
+                          .upload_bytes_per_frame = 4 * kMebibyte}};
     case QualityLevel::Medium:
         return {.shadows = {.cascades = 4, .map_size = 1536, .distance_scale = 0.75F},
                 .fog = {.tile_size = 12, .slices = 96},
+                .clouds = {.every_pixel = false, .max_steps = 128, .light_steps = 5},
                 .sky = {.view_width = 144, .view_height = 81, .view_steps = 24},
                 .terrain = {},
                 .vegetation = {.distance_scale = 0.8F, .version_error_pixels = 1.5F},
@@ -57,6 +60,7 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
     case QualityLevel::Ultra:
         return {.shadows = {.cascades = 4, .map_size = 4096, .distance_scale = 1.0F},
                 .fog = {.tile_size = 8, .slices = 192},
+                .clouds = {.step_scale = 0.6F, .max_steps = 320, .light_steps = 7},
                 .sky = {.view_width = 256, .view_height = 144, .view_steps = 48},
                 .terrain = {.lod_distance_scale = 1.5F, .finest_lod = 0},
                 .vegetation = {.distance_scale = 1.5F,

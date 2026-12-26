@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M36
 - Feature: 0052-volumetric-clouds
-- Task: 0052:T003
+- Task: 0052:T004
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0052-t003-draw-clouds
-- Integration base: c4a024bf16ab988829f00ad7656d3ed299848e83
+- Branch: feature/0052-t004-cloud-history
+- Integration base: 6ebb9c93
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t003-draw-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0052:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t004-cloud-history`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t003-draw-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0052:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t004-cloud-history`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
