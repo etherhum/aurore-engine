@@ -214,6 +214,10 @@ void FogFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, Fra
         injection.buffers = {{.buffer = textures.cluster_ranges, .usage = rg::Usage::ComputeRead},
                              {.buffer = textures.light_indices, .usage = rg::Usage::ComputeRead}};
     }
+    if (clouds && textures.clear_sky_diffuse.valid()) {
+        injection.buffers.push_back(
+            {.buffer = textures.clear_sky_diffuse, .usage = rg::Usage::ComputeRead});
+    }
     if (textures.environment_diffuse.valid()) {
         injection.buffers.push_back(
             {.buffer = textures.environment_diffuse, .usage = rg::Usage::ComputeRead});

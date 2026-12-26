@@ -15,7 +15,6 @@
 #include "collider_outline.hpp"
 #include "edit_history.hpp"
 #include "gizmo.hpp"
-#include "gpu_timing.hpp"
 #include "kit/drag_drop.hpp"
 #include "kit/input.hpp"
 #include "kit/paint.hpp"
@@ -90,10 +89,8 @@ namespace {
 
 // Drawn, not a widget, so the timings neither resize the render target nor claim
 // pointer input from the viewport. The caller already clips to the image.
-void draw_gpu_timings(const ViewportImageRegion& image,
-                      std::span<const rhi::GpuPassTiming> passes) {
-    const auto rows = std::ranges::count_if(passes, show_gpu_pass);
-    if (rows == 0) {
+void draw_gpu_timings(const ViewportImageRegion& image, std::span<const rhi::GpuPassTiming> rows) {
+    if (rows.empty()) {
         return;
     }
     const kit::Style& look = kit::style();
@@ -102,18 +99,16 @@ void draw_gpu_timings(const ViewportImageRegion& image,
     const float right = image.max.x - (2.0F * pad);
     const float left = right - kit::text_size("Multiple scattering    000.000").x;
     float y = image.min.y + (2.0F * pad);
-    const float bottom = y + (line * (static_cast<float>(rows) + 1.0F));
+    const float bottom = y + (line * (static_cast<float>(rows.size()) + 1.0F));
     kit::card({.min_x = left - pad, .min_y = y - pad, .max_x = right + pad, .max_y = bottom + pad});
     const auto row = [&](std::string_view name, std::string_view value, kit::Color color) {
         kit::draw_text({.x = left, .y = y}, name, color);
         kit::draw_text({.x = right - kit::text_size(value).x, .y = y}, value, color);
         y += line;
     };
-    row("GPU pass", "ms", look.text_muted);
-    for (const auto& pass : passes) {
-        if (show_gpu_pass(pass)) {
-            row(pass.name, gpu_duration(pass), look.text);
-        }
+    row("GPU pass", "mean ms", look.text_muted);
+    for (const auto& pass : rows) {
+        row(pass.name, gpu_duration(pass), look.text);
     }
 }
 
@@ -365,7 +360,8 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, const SelectionVi
                                label, color);
             }
             if (mode_ == ViewMode::Lit && submitted_frame_) {
-                draw_gpu_timings(image, device_.gpu_timings());
+                gpu_timings_.add_frame(device_.gpu_timings());
+                draw_gpu_timings(image, gpu_timings_.rows());
             }
         }
 

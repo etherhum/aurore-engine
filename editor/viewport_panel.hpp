@@ -14,6 +14,7 @@
 #include "asset_payload.hpp"
 #include "frame_options.hpp"
 #include "frame_selection.hpp"
+#include "gpu_timing.hpp"
 #include "menu_bar.hpp"
 #include "placement.hpp"
 #include "scene_draws.hpp"
@@ -230,6 +231,7 @@ private:
     int width_ = 0;
     int height_ = 0;
     bool is_hovered_ = false;
+    GpuTimingRows gpu_timings_;
     std::uint64_t image_generation_ = 0;
     std::uint64_t frame_serial_ = 0;
     ViewportImageRegion image_region_{};

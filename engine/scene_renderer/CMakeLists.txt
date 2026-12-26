@@ -76,6 +76,8 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/cloud_history.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_shadow.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_shadow_blur.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/cloud_sky_cube.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/sky_light_fade.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_inject.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_integrate.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/vegetation_cull.comp.slang"

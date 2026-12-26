@@ -120,12 +120,19 @@ void AtmosphereFeature::import_sky_view(rg::RenderGraph& graph, FrameTextures& t
     }
 }
 
+void AtmosphereFeature::import_transmittance(rg::RenderGraph& graph,
+                                             FrameTextures& textures) const {
+    if (!textures.transmittance.valid()) {
+        textures.transmittance = transmittance_.import_into(graph, "transmittance");
+    }
+}
+
 void AtmosphereFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
                                    FrameView& frame) {
     if (!frame.stats.atmosphere_active) {
         return;
     }
-    textures.transmittance = transmittance_.import_into(graph, "transmittance");
+    import_transmittance(graph, textures);
     textures.multi_scattering = multi_scattering_.import_into(graph, "multiple scattering");
     import_sky_view(graph, textures);
     textures.aerial_perspective = aerial_perspective_.import_into(graph, "aerial perspective");

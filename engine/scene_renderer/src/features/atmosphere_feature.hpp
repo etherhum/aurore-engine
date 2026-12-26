@@ -40,8 +40,9 @@ public:
     // medium, the frame writes neither of the other two and the next frame with a sky retries.
     void add_passes(render_graph::RenderGraph& graph, FrameTextures& textures, FrameView& frame);
 
-    // The sky view as a resource of `graph`, once per graph, whoever uses it first.
+    // The images as resources of `graph`, once per graph, whoever uses them first.
     void import_sky_view(render_graph::RenderGraph& graph, FrameTextures& textures) const;
+    void import_transmittance(render_graph::RenderGraph& graph, FrameTextures& textures) const;
 
     // The images, invalid before the first sky. Only a frame with a sky may read them.
     [[nodiscard]] rhi::ImageHandle transmittance() const noexcept {

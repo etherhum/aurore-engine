@@ -11,12 +11,24 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <optional>
+#include <vector>
 
 #include "frame_view.hpp"
 #include "owned.hpp"
 #include "persistent_image.hpp"
 
 namespace aurore::scene_renderer {
+
+// The clouds that a build of the sky's environment takes in.
+struct SkyClouds {
+    lighting::CloudParams params{};
+    glm::vec2 map_coverage{0.0F}; // of the map they were read from
+    glm::vec3 camera_position{0.0F};
+
+    // Whether the wind or the camera's own way is all that is between them.
+    [[nodiscard]] bool same_but_for_movement(const SkyClouds& other) const noexcept;
+    [[nodiscard]] bool same_place(const SkyClouds& other) const noexcept;
+};
 
 // The volumetric clouds (ADR-0055): a map of where they are and two noises, computed on the GPU for
 // the first frame that has them, and each frame a half-resolution march that is averaged with the
@@ -42,6 +54,13 @@ public:
     [[nodiscard]] rhi::ImageHandle shadow_map() const noexcept {
         return shadow_.handle();
     }
+    // The clouds as this frame's light can take them in: what earlier frames made of them. None
+    // without clouds.
+    [[nodiscard]] std::optional<SkyClouds> sky_clouds(const FrameView& frame) const noexcept;
+    // The images as resources of `graph`, once per graph, whoever uses them first.
+    void import_images(render_graph::RenderGraph& graph, FrameTextures& textures) const;
+    // What a pass that marches the clouds names in its own block.
+    [[nodiscard]] std::vector<rhi::BindGroupResource> resources(const FrameView& frame) const;
     // The images that hold the clouds and their shadows, before the fog reads them.
     void add_image_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
                           const FrameView& frame);
@@ -88,6 +107,7 @@ private:
     PersistentImage detail_;
     PersistentImage map_;
     bool creation_failed_ = false;          // reported once, not retried
+    lighting::CloudParams params_{};        // the last frame's that had clouds
     glm::vec2 coverage_{0.0F};              // this frame's
     std::optional<glm::vec2> map_coverage_; // what the map was made with
 

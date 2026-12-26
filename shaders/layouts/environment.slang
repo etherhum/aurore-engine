@@ -54,6 +54,14 @@ struct BrdfPushConstants {
     uint _pad1;
 };
 
+// sky_light_fade.comp.slang.
+struct SkyLightFadePushConstants {
+    uint face_size; // the level's
+    uint level;
+    float amount; // of the way to the built environment
+    uint _pad0;
+};
+
 // environment_diffuse_projection.comp.slang.
 struct DiffuseProjectionPushConstants {
     uint face_size; // the face size of the projected level

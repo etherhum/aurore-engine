@@ -48,6 +48,12 @@ struct CloudShadowPushConstants {
     uint _pad1;
 };
 
+// cloud_sky_cube.comp.slang.
+struct CloudSkyCubePushConstants {
+    PackedFloat3 camera_position; // m
+    uint face_size;
+};
+
 // cloud_noise.comp.slang: which image to write.
 static const uint kCloudNoiseShape = 0;
 static const uint kCloudNoiseDetail = 1;

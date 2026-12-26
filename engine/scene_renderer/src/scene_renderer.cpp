@@ -275,13 +275,38 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
             std::span(shadow_feature_->cascades()).first(frame_->quality.shadows.cascades);
     }
 
+    atmosphere_record_ = atmosphere_feature_->prepare(*frame_, sky);
+
+    frame_->stats.fog_active = false;
+    frame_->stats.fog_volume_bound = false;
+    frame_->stats.fog_volume_recorded = false;
+    frame_->stats.fog_history_used = false;
+    frame_->stats.fog_jitter = 0.0F;
+    fog_record_ = {};
+    frame_->fog_volumes = false;
+    frame_->near_clouds = false;
+    frame_->near_clouds_end = 0.0F;
+    if (input.upload_environment) {
+        fog_record_ = fog_feature_->prepare(*frame_, input, cloud_feature_->drawn(*frame_, input));
+    }
+    frame_->stats.clouds_active = false;
+    frame_->stats.clouds_recorded = false;
+    frame_->stats.cloud_history_used = false;
+    cloud_record_ = {};
+    cloud_shadow_record_ = {};
+    frame_->cloud_shadows = false;
+    if (input.upload_environment) {
+        cloud_record_ = cloud_feature_->prepare(*frame_, input, fog_record_.volumetric_distance);
+        cloud_shadow_record_ = cloud_feature_->prepare_shadow(*frame_, input, atmosphere_record_);
+    }
+
     environment_record_ = {};
     frame_->stats.sky_environment_rebuilt = false;
     if (sky.has_value()) {
         // With a sky the sky's environment lights the frame in place of the image one (ADR-0033
         // section 4), and until it is built the frame has the constant ambient term.
         environment_record_ = sky_environment_feature_->prepare(
-            frame_->stats, atmosphere_feature_->sky_view_params());
+            *frame_, atmosphere_feature_->sky_view_params(), cloud_feature_->sky_clouds(*frame_));
     } else {
         sky_environment_feature_->skip();
         if (input.upload_environment) {
@@ -310,31 +335,6 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
             ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100) - core::kDefaultEv100
             : 0.0F;
     frame_->stats.background_active = frame_->background_active;
-
-    atmosphere_record_ = atmosphere_feature_->prepare(*frame_, sky);
-
-    frame_->stats.fog_active = false;
-    frame_->stats.fog_volume_bound = false;
-    frame_->stats.fog_volume_recorded = false;
-    frame_->stats.fog_history_used = false;
-    frame_->stats.fog_jitter = 0.0F;
-    fog_record_ = {};
-    frame_->fog_volumes = false;
-    frame_->near_clouds = false;
-    frame_->near_clouds_end = 0.0F;
-    if (input.upload_environment) {
-        fog_record_ = fog_feature_->prepare(*frame_, input, cloud_feature_->drawn(*frame_, input));
-    }
-    frame_->stats.clouds_active = false;
-    frame_->stats.clouds_recorded = false;
-    frame_->stats.cloud_history_used = false;
-    cloud_record_ = {};
-    cloud_shadow_record_ = {};
-    frame_->cloud_shadows = false;
-    if (input.upload_environment) {
-        cloud_record_ = cloud_feature_->prepare(*frame_, input, fog_record_.volumetric_distance);
-        cloud_shadow_record_ = cloud_feature_->prepare_shadow(*frame_, input, atmosphere_record_);
-    }
 
     materials_.assign(input.materials.begin(), input.materials.end());
     if (materials_.size() > gpu_layouts::kMaxMaterials) {
@@ -435,6 +435,9 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         {"environment_diffuse",
          sky_diffuse_ ? rhi::BufferRange{.buffer = sky_environment_feature_->diffuse()}
                       : record(record_offsets_.environment, lighting::kEnvironmentDiffuseShSize)},
+        {"clear_sky_diffuse",
+         sky_diffuse_ ? rhi::BufferRange{.buffer = sky_environment_feature_->clear_diffuse()}
+                      : record(record_offsets_.environment, lighting::kEnvironmentDiffuseShSize)},
         {"environment_specular",
          image_or(environment.active, environment.cube, black_cube_, environment.mip_count)},
         {"environment_brdf", image_or(environment.active, environment.brdf_lookup, black_image_)},
@@ -493,7 +496,8 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
 
     FrameTextures textures;
     // Also without the other prepasses: the frame block already names what they write.
-    sky_environment_feature_->add_passes(graph, textures, *atmosphere_feature_);
+    sky_environment_feature_->add_passes(graph, textures, *frame_, *atmosphere_feature_,
+                                         *cloud_feature_);
     if (view.prepasses) {
         // Before the cascades, which draw the culled shadow casters.
         vegetation_feature_->add_passes(graph, textures, *frame_);

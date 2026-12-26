@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M36
 - Feature: 0052-volumetric-clouds
-- Task: 0052:T006
+- Task: 0052:T007
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0052-t006-cloud-shadows
-- Integration base: 137d1e8c06e043e177abdac7f9974582a9c8814b
+- Branch: feature/0052-t007-cloudy-sky-light
+- Integration base: 94a67255087a3907d585a4f64ee48c8fc5f8af7f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t006-cloud-shadows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0052:T007's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t007-cloudy-sky-light`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t006-cloud-shadows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0052:T007's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0052-t007-cloudy-sky-light`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

@@ -229,7 +229,7 @@ TEST_CASE("a renderer created without light culling never dispatches",
     // pipelines, the fog injection and integration pipelines (0036:T002), the vegetation
     // culling (0038:T003), the grass generation (0038:T003b), the sky environment's five
     // (0045:T008) and the clouds' six (ADR-0055).
-    CHECK(compute_with_culling == 20);
+    CHECK(compute_with_culling == 22);
     CHECK(device.compute_pipelines_created() == compute_with_culling);
 
     FrameInput input = frame_with({});

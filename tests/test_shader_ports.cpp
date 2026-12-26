@@ -102,6 +102,7 @@ void check_frame_block(const ReflectionData& reflection) {
          {"shadow_sampler", BindingKind::Sampler},
          {"environment", BindingKind::ReadOnlyBuffer},
          {"environment_diffuse", BindingKind::ReadOnlyBuffer},
+         {"clear_sky_diffuse", BindingKind::ReadOnlyBuffer},
          {"environment_specular", BindingKind::SampledTexture, TextureShape::TextureCube},
          {"environment_brdf", BindingKind::SampledTexture},
          {"atmosphere", BindingKind::ReadOnlyBuffer},

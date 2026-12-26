@@ -37,6 +37,8 @@ struct CloudQuality {
     std::uint32_t max_steps = 192;
     std::uint32_t light_steps = 6;   // lookups towards the sun for each step
     std::uint32_t shadow_size = 768; // texels per side of the clouds' shadow map
+    // While the clouds move, the frames from one build of the sky's light to the next.
+    std::uint32_t sky_light_rest = 5;
     friend bool operator==(const CloudQuality&, const CloudQuality&) = default;
 };
 

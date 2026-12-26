@@ -24,6 +24,8 @@ struct FrameResources {
     // The diffuse coefficients of an image environment or of the sky (ADR-0033 section 4). Read these,
     // never the record's own, which are zero for a sky.
     StructuredBuffer<EnvironmentDiffuse> environment_diffuse;
+    // The same without the clouds, which are lit by it.
+    StructuredBuffer<EnvironmentDiffuse> clear_sky_diffuse;
     TextureCube<float4> environment_specular; // the prefiltered chain
     Texture2D<float4> environment_brdf;       // the split-sum lookup
 

@@ -36,6 +36,20 @@ glm::vec2 depth_terms(const core::Camera& camera) {
 
 } // namespace
 
+bool SkyClouds::same_but_for_movement(const SkyClouds& other) const noexcept {
+    const lighting::CloudParams& a = params;
+    const lighting::CloudParams& b = other.params;
+    return std::ranges::equal(a.base_height, b.base_height) &&
+           std::ranges::equal(a.inverse_thickness, b.inverse_thickness) &&
+           std::ranges::equal(a.kind, b.kind) && std::ranges::equal(a.coverage, b.coverage) &&
+           a.density == b.density && map_coverage == other.map_coverage;
+}
+
+bool SkyClouds::same_place(const SkyClouds& other) const noexcept {
+    return std::ranges::equal(params.drift, other.params.drift) &&
+           camera_position == other.camera_position;
+}
+
 CloudFeature::CloudFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders, bool enabled)
     : device_(device) {
     if (!enabled) {
@@ -180,9 +194,9 @@ lighting::CloudParams CloudFeature::prepare(FrameView& frame, const FrameInput& 
         lighting::cloud_history_usable(last, key_, input.reset_fog_history);
     coverage_ = {settings->low.coverage, settings->high.coverage};
     frame.stats.clouds_active = true;
-    lighting::CloudParams params = lighting::make_cloud_params(*settings, drift_);
-    params.light_steps = frame.quality.clouds.light_steps;
-    return params;
+    params_ = lighting::make_cloud_params(*settings, drift_);
+    params_.light_steps = frame.quality.clouds.light_steps;
+    return params_;
 }
 
 lighting::CloudShadowParams CloudFeature::prepare_shadow(FrameView& frame, const FrameInput& input,
@@ -226,17 +240,43 @@ lighting::CloudShadowParams CloudFeature::prepare_shadow(FrameView& frame, const
     return params;
 }
 
+std::optional<SkyClouds> CloudFeature::sky_clouds(const FrameView& frame) const noexcept {
+    if (!frame.stats.clouds_active || !images_written() || !map_coverage_.has_value()) {
+        return std::nullopt;
+    }
+    return SkyClouds{.params = params_,
+                     .map_coverage = *map_coverage_,
+                     .camera_position = frame.camera.position};
+}
+
+void CloudFeature::import_images(rg::RenderGraph& graph, FrameTextures& textures) const {
+    if (!textures.cloud_map.valid()) {
+        textures.cloud_shape = shape_.import_into(graph, "cloud shape");
+        textures.cloud_detail = detail_.import_into(graph, "cloud detail");
+        textures.cloud_map = map_.import_into(graph, "cloud map");
+        if (shadow_wanted_) {
+            textures.cloud_shadow = shadow_.import_into(graph, "cloud shadows");
+        }
+    }
+}
+
+std::vector<rhi::BindGroupResource> CloudFeature::resources(const FrameView& frame) const {
+    return {{"clouds", frame.cloud_record},
+            {"map", rhi::SampledTextureView{.image = map_.handle()}},
+            {"shape", rhi::SampledTextureView{.image = shape_.handle()}},
+            {"detail", rhi::SampledTextureView{.image = detail_.handle()}},
+            {"linear_repeat", rhi::StaticSampler::LinearRepeat}};
+}
+
 void CloudFeature::add_image_passes(rg::RenderGraph& graph, FrameTextures& textures,
                                     const FrameView& frame) {
     if (!frame.stats.clouds_active) {
         return;
     }
-    const rg::GraphImageHandle shape = shape_.import_into(graph, "cloud shape");
-    const rg::GraphImageHandle detail = detail_.import_into(graph, "cloud detail");
-    const rg::GraphImageHandle map = map_.import_into(graph, "cloud map");
-    textures.cloud_shape = shape;
-    textures.cloud_detail = detail;
-    textures.cloud_map = map;
+    import_images(graph, textures);
+    const rg::GraphImageHandle shape = textures.cloud_shape;
+    const rg::GraphImageHandle detail = textures.cloud_detail;
+    const rg::GraphImageHandle map = textures.cloud_map;
     if (!shape_.written || !detail_.written) {
         graph.add_pass({.name = "Cloud noise",
                         .kind = rg::PassKind::Compute,
@@ -262,7 +302,6 @@ void CloudFeature::add_image_passes(rg::RenderGraph& graph, FrameTextures& textu
     const rg::GraphImageHandle sharp = graph.create_image(
         "sharp cloud shadows",
         {.width = shadow_size_, .height = shadow_size_, .format = SceneRenderer::kHdrColorFormat});
-    textures.cloud_shadow = shadow_.import_into(graph, "cloud shadows");
     graph.add_pass({.name = "Cloud shadows",
                     .kind = rg::PassKind::Compute,
                     .images = {{.image = map, .usage = rg::Usage::ComputeRead},
@@ -310,9 +349,11 @@ void CloudFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, F
         .execute = [this, &frame, images](rhi::CommandList& cmd) {
             record_march(cmd, frame, images());
         }};
-    if (textures.environment_diffuse.valid()) {
-        march.buffers.push_back(
-            {.buffer = textures.environment_diffuse, .usage = rg::Usage::ComputeRead});
+    if (const rg::GraphBufferHandle sky = textures.clear_sky_diffuse.valid()
+                                              ? textures.clear_sky_diffuse
+                                              : textures.environment_diffuse;
+        sky.valid()) {
+        march.buffers.push_back({.buffer = sky, .usage = rg::Usage::ComputeRead});
     }
     if (textures.cloud_shadow.valid()) {
         march.images.push_back({.image = textures.cloud_shadow, .usage = rg::Usage::ComputeRead});
@@ -388,14 +429,11 @@ void CloudFeature::record_shadow(rhi::CommandList& cmd, const FrameView& frame,
     const rhi::PipelineHandle pipeline = shadow_pipeline_.get();
     try {
         cmd.bind_pipeline(pipeline);
-        cmd.bind_group(pipeline, "pass",
-                       {{"clouds", frame.cloud_record},
-                        {"shadow", frame.cloud_shadow_record},
-                        {"map", rhi::SampledTextureView{.image = map_.handle()}},
-                        {"shape", rhi::SampledTextureView{.image = shape_.handle()}},
-                        {"detail", rhi::SampledTextureView{.image = detail_.handle()}},
-                        {"linear_repeat", rhi::StaticSampler::LinearRepeat},
-                        {"destination", rhi::StorageTextureView{.image = destination}}});
+        std::vector<rhi::BindGroupResource> values = resources(frame);
+        values.insert(values.end(),
+                      {{"shadow", frame.cloud_shadow_record},
+                       {"destination", rhi::StorageTextureView{.image = destination}}});
+        cmd.bind_group(pipeline, "pass", values);
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Cloud shadow pass not recorded: {}", error.what());
         return;
@@ -440,15 +478,12 @@ void CloudFeature::record_march(rhi::CommandList& cmd, const FrameView& frame,
     try {
         cmd.bind_pipeline(pipeline);
         cmd.bind_group(pipeline, "frame", frame.frame_block);
-        cmd.bind_group(pipeline, "pass",
-                       {{"clouds", frame.cloud_record},
-                        {"map", rhi::SampledTextureView{.image = map_.handle()}},
-                        {"shape", rhi::SampledTextureView{.image = shape_.handle()}},
-                        {"detail", rhi::SampledTextureView{.image = detail_.handle()}},
-                        {"linear_repeat", rhi::StaticSampler::LinearRepeat},
-                        {"scene_depth", rhi::SampledTextureView{.image = images.scene_depth}},
-                        {"color", rhi::StorageTextureView{.image = images.color}},
-                        {"distance", rhi::StorageTextureView{.image = images.distance}}});
+        std::vector<rhi::BindGroupResource> values = resources(frame);
+        values.insert(values.end(),
+                      {{"scene_depth", rhi::SampledTextureView{.image = images.scene_depth}},
+                       {"color", rhi::StorageTextureView{.image = images.color}},
+                       {"distance", rhi::StorageTextureView{.image = images.distance}}});
+        cmd.bind_group(pipeline, "pass", values);
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Cloud march pass not recorded: {}", error.what());
         return;
