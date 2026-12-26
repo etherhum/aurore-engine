@@ -62,7 +62,7 @@ Status: APPROVED
   GPU ms (march, history), macos-release, display sync off by a temporary patch, medians of 1198 frames, two rounds: Low 0.53, 0.72; Medium 0.71, 0.65; High 1.70, 0.59; Ultra 2.28, 0.56. The clock was not fixed: rounds differ by up to 16%. No Vulkan GPU run.
   PR: https://github.com/etherhum/aurore-engine/pull/74
 
-- [ ] T005 — Fill the inside of the clouds.
+- [~] T005 — Fill the inside of the clouds.
   Weight: heavy
   Host: mac
   Depends on: T004
