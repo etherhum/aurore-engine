@@ -26,9 +26,16 @@ public:
     // Not `enabled` (a preview renderer): no frame has clouds.
     CloudFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders, bool enabled);
 
+    // The settings whose clouds the frame will have if the device can make their images, or null.
+    [[nodiscard]] const lighting::CloudSettings* drawn(const FrameView& frame,
+                                                       const FrameInput& input) const noexcept;
     // Moves the clouds with the wind, and sets FrameStats::clouds_active when the frame has some.
-    // The record is zero when it has none.
-    [[nodiscard]] lighting::CloudParams prepare(FrameView& frame, const FrameInput& input);
+    // The record is zero when it has none. After the fog, whose volume ends at `volume_distance`.
+    [[nodiscard]] lighting::CloudParams prepare(FrameView& frame, const FrameInput& input,
+                                                float volume_distance);
+    // The images that hold the clouds, before the fog reads them.
+    void add_image_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
+                          const FrameView& frame);
     // After the scene pass, whose depth ends the rays.
     void add_passes(render_graph::RenderGraph& graph, FrameTextures& textures, FrameView& frame);
 
@@ -79,6 +86,7 @@ private:
     std::uint32_t history_index_ = 0;
     glm::uvec2 history_size_{0}; // of the images, or the size that failed
     bool history_failed_ = false;
+    float last_near_end_ = 0.0F;                           // FrameView::near_clouds_end
     std::optional<lighting::CloudHistoryKey> history_key_; // the last frame's
     lighting::CloudHistoryKey key_{};                      // this one's
     lighting::FogViewRays history_rays_{};

@@ -16,12 +16,11 @@
 // oracle). Reads the frame block (the lights with the clusters the culling pass wrote earlier in
 // the frame, the cascades and shadow map, the environment and fog records) and the pass block's
 // history; writes the pass block's volume. The shadow map is in ComputeShaderReadOnly while this
-// runs.
+// runs. With clouds near the camera (kFogInjectClouds, ADR-0055) their medium is added to the
+// fog's.
 import layouts.lighting;
 import layouts.shadows;
-#include "environment_params.slang"
-#include "frame_block.slang"
-#include "fog_common.slang"
+#include "cloud_light.slang"
 
 // lit_common.slang's constants.
 static const float kShadowBiasMin = 0.0015;
@@ -36,6 +35,12 @@ struct PassResources {
     [format("rgba16f")]
     RWTexture3D<float4> destination;
     SamplerState linear_clamp;
+    // The clouds (ADR-0055), read only when the flags say so.
+    StructuredBuffer<CloudParams> clouds; // one record
+    Texture2D<float4> cloud_map;
+    Texture3D<float4> cloud_shape;
+    Texture3D<float4> cloud_detail;
+    SamplerState linear_repeat;
 };
 
 ParameterBlock<PassResources> pass;
@@ -113,6 +118,7 @@ float sun_visibility(float3 position) {
         incident += sun.color * sun.intensity * sun_visibility(position) *
                     henyey_greenstein_phase(params.anisotropy, dot(direction, toward_sun));
     }
+    float3 points = float3(0.0, 0.0, 0.0); // for the clouds
     if ((pc.flags & kFogInjectPointLights) != 0u) {
         // The point lights of the froxel's cluster cell (lighting::fog_cluster_index, the cell the
         // lit shader reads at the same screen position and depth), unshadowed, in candela
@@ -134,14 +140,39 @@ float sun_visibility(float3 position) {
             const float3 to_light = light.position_or_direction - position;
             const float distance = length(to_light);
             const float3 toward_light = to_light / max(distance, 1e-4);
-            incident += light.color * (light.intensity *
-                                       point_light_attenuation(distance, light.range) *
-                                       henyey_greenstein_phase(params.anisotropy,
-                                                               dot(direction, toward_light)));
+            const float3 arriving =
+                light.color * (light.intensity * point_light_attenuation(distance, light.range) *
+                               henyey_greenstein_phase(params.anisotropy,
+                                                       dot(direction, toward_light)));
+            incident += arriving;
+            points += arriving;
         }
     }
     const float3 scattered = params.albedo * extinction * incident;
     float4 result = float4(scattered * environment_exposure(environment), extinction);
+
+    if ((pc.flags & kFogInjectClouds) != 0u) {
+        // The clouds of cloud_march.comp.slang, whose rays start where the volume ends, with the
+        // scene's shadows and the point lights besides.
+        const AtmosphereParams air = frame.atmosphere[0];
+        CloudImages images;
+        images.params = pass.clouds[0];
+        images.map = pass.cloud_map;
+        images.shape = pass.cloud_shape;
+        images.detail = pass.cloud_detail;
+        images.linear_repeat = pass.linear_repeat;
+        const float3 offset = position - pc.camera_position.xyz;
+        const float altitude =
+            cloud_altitude(offset, pc.camera_position.xyz.y, cloud_planet_radius(air));
+        const float cloud = cloud_extinction(images, position, altitude, true);
+        if (cloud > 0.0) {
+            const float3 light =
+                cloud_light(images, air, cloud_ray_light(direction, air.sun_direction),
+                            pc.camera_position.xyz, offset, altitude, sun_visibility(position)) +
+                points;
+            result += float4(light * (cloud * environment_exposure(environment)), cloud);
+        }
+    }
 
     if ((pc.flags & kFogInjectHistory) != 0u) {
         // The froxel's centre (not its jittered sample) in the previous frame's volume.

@@ -68,6 +68,9 @@ void PostFeature::draw(rhi::CommandList& cmd, const FrameView& frame, const Imag
     if (frame.stats.clouds_recorded) {
         push.fog_flags |= gpu_layouts::kPostClouds;
     }
+    if (frame.near_clouds_end > 0.0F && frame.stats.fog_volume_recorded) {
+        push.fog_flags |= gpu_layouts::kPostNearClouds;
+    }
     push.far_plane = frame.background_fog_distance; // the background's (ADR-0036)
     const rhi::PipelineHandle pipeline = pipeline_.get();
     cmd.bind_pipeline(pipeline);

@@ -62,7 +62,7 @@ Status: APPROVED
   GPU ms (march, history), macos-release, display sync off by a temporary patch, medians of 1198 frames, two rounds: Low 0.53, 0.72; Medium 0.71, 0.65; High 1.70, 0.59; Ultra 2.28, 0.56. The clock was not fixed: rounds differ by up to 16%. No Vulkan GPU run.
   PR: https://github.com/etherhum/aurore-engine/pull/74
 
-- [ ] T005 — Fill the inside of the clouds.
+- [x] T005 — Fill the inside of the clouds.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -71,8 +71,10 @@ Status: APPROVED
   Read: shaders/fog_inject.comp.slang, shaders/fog_common.slang, engine/scene_renderer/src/features/fog_feature.cpp (prepare), shaders/post_process.frag.slang (sample_fog_volume).
   Acceptance: The camera flies from the ground through a cloud and above it: no break, ring or doubled density at the hand-over, and shape and light inside. A scene without clouds changes no pixel.
   Validation: M with -L scene_renderer and -L lighting, MG, U with a flight, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-26, M2 Pro, macos-debug at 9e60937c: CTest -L "lighting|scene_renderer|editor|gpu_layouts|shader_system|render_graph|shadows" 1115/1115; clang-tidy and format pass. `golden compare`: seven cases identical, foliage 2 and grass 144, grass_low 124 pixels, within KI-0029; it also passes with shader validation, which compares by FLIP only.
+  Flight in macos-release, High, 1920x1080, from 985 to 2110 m in three stretches at 3.5 m a frame, and to 1500 m at 14 m a frame: a frame differs from the mean of its neighbours by at most 0.48 of 255 (3.1 at 14 m). Before the exact view rays the clouds shook by up to 4 pixels. The volume ending at 8, 64 or 128 m changes the image by at most 0.24 of 255 on average. Shape and light show inside, also with a fog, at Low, and with point lights. Live: inside, Play, Stop, ground; log clean.
+  GPU ms at 1300 m, macos-release, display sync off by a temporary patch, medians of 600 frames, clock not fixed (injection, integration, march): Low 0.11, 0.04, 0.43; High 0.91 to 1.03, 0.37, 1.46 to 1.60; Ultra 1.39, 0.57, 2.24. No Vulkan GPU run (T011).
+  PR: https://github.com/etherhum/aurore-engine/pull/75
 
 - [ ] T006 — Let the clouds shade the ground and the fog.
   Weight: heavy

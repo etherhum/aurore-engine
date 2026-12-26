@@ -226,6 +226,14 @@ bool has_clouds(const CloudSettings& settings) noexcept {
            (settings.low.coverage > 0.0F || settings.high.coverage > 0.0F);
 }
 
+bool clouds_within(const CloudSettings& settings, float height, float distance) noexcept {
+    const auto near = [&](const CloudLayerSettings& layer) {
+        return layer.coverage > 0.0F && height + distance > layer.base_height &&
+               height - distance < layer.base_height + (layer.thickness * cloud_top(layer.kind));
+    };
+    return settings.density > 0.0F && (near(settings.low) || near(settings.high));
+}
+
 CloudParams make_cloud_params(const CloudSettings& settings, const glm::dvec3& drift) noexcept {
     CloudParams params{};
     int i = 0;

@@ -8,6 +8,7 @@
 #include <glm/geometric.hpp>
 #include <glm/matrix.hpp>
 #include <numbers>
+#include <utility>
 
 namespace aurore::lighting {
 
@@ -213,6 +214,14 @@ float fog_frame_jitter(std::uint64_t frame) noexcept {
     return fog_halton(static_cast<std::uint32_t>(frame % kFogJitterSequenceLength) + 1U, 2U);
 }
 
+FogViewRays fog_view_rays(core::Camera camera) noexcept {
+    const glm::vec3 position = std::exchange(camera.position, glm::vec3(0.0F));
+    camera.target -= position;
+    FogViewRays rays = fog_view_rays(glm::inverse(camera.view_projection()), camera.position);
+    rays.position = position;
+    return rays;
+}
+
 FogViewRays fog_view_rays(const glm::mat4& inverse_view_projection,
                           const glm::vec3& position) noexcept {
     const auto unproject = [&](float x, float y) {
@@ -269,7 +278,8 @@ bool fog_history_usable(const std::optional<FogHistoryKey>& previous, const FogH
         return false;
     }
     if (!(previous->settings == current.settings) || previous->ev100 != current.ev100 ||
-        previous->width != current.width || previous->height != current.height) {
+        previous->width != current.width || previous->height != current.height ||
+        previous->clouds != current.clouds) {
         return false;
     }
     const float moved = glm::length(current.camera_position - previous->camera_position);

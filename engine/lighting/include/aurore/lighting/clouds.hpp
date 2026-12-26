@@ -51,6 +51,10 @@ struct CloudSettings {
 // Whether `settings` puts any cloud in the sky.
 [[nodiscard]] bool has_clouds(const CloudSettings& settings) noexcept;
 
+// Whether a layer with clouds comes within `distance` of a camera at `height`.
+[[nodiscard]] bool clouds_within(const CloudSettings& settings, float height,
+                                 float distance) noexcept;
+
 // Defined in shaders/layouts/clouds.slang.
 using gpu_layouts::CloudParams;
 

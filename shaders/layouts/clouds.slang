@@ -18,9 +18,9 @@ struct CloudParams {
     float3 drift;  // how far the wind has moved the clouds, in [0, kCloudMapExtent) per axis
     float density; // 1/m in the heart of a cloud
     uint flags;
+    uint light_steps; // lookups towards the sun for each point of a cloud
     uint _pad0;
     uint _pad1;
-    uint _pad2;
 };
 
 // cloud_noise.comp.slang: which image to write.
@@ -59,7 +59,7 @@ struct CloudMarchPushConstants {
     uint quad;        // 1, or 2 to march one pixel of each 2 x 2
     uint pattern;     // which one, in [0, 4)
     uint max_steps;
-    uint light_steps;
+    float start; // metres: the fog's volume holds the clouds before it
 };
 
 // cloud_history.comp.slang. Two cameras: this frame's rays, and the matrix that takes an offset from

@@ -2,6 +2,7 @@
 // the counting device. The whole frame is covered by test_scene_renderer*.cpp.
 #include <aurore/gpu_layouts/frame.hpp>
 #include <aurore/gpu_layouts/lighting.hpp>
+#include <aurore/lighting/clouds.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
@@ -462,12 +463,15 @@ TEST_CASE("a refused fog injection keeps the history and writes no volume",
     f.frame.fog_record = {.buffer =
                               f.device.create_buffer({.size = sizeof(lighting::FogParams),
                                                       .usage = rhi::BufferUsage::StorageBuffer})};
+    f.frame.cloud_record = {.buffer =
+                                f.device.create_buffer({.size = sizeof(lighting::CloudParams),
+                                                        .usage = rhi::BufferUsage::StorageBuffer})};
     const lighting::FogSettings settings{.density = 0.05F};
     FrameInput input;
     input.fog = &settings;
     const auto record = [&]() -> const Frame& {
         f.frame.stats = {};
-        (void)fog.prepare(f.frame, input);
+        (void)fog.prepare(f.frame, input, nullptr);
         return f.record([&](rg::RenderGraph& graph) {
             shadows.add_passes(graph, f.textures, f.frame, [](rhi::CommandList&, std::uint32_t) {});
             fog.add_passes(graph, f.textures, f.frame);
