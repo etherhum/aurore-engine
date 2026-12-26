@@ -1,0 +1,227 @@
+// 0052:T003 (ADR-0055): the CPU reference of the volumetric clouds. test_gpu_clouds.cpp compares
+// the shaders with it.
+#include <aurore/lighting/clouds.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <cmath>
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <limits>
+#include <string_view>
+#include <utility>
+
+using namespace aurore;
+using namespace aurore::lighting;
+using Catch::Approx;
+
+namespace {
+
+constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+constexpr float kPlanet = 6360000.0F; // m
+
+// The optical depth straight up through the low layer.
+float depth_above(const CloudParams& params, float x, float z) {
+    constexpr int kSteps = 12;
+    const float thickness = 1.0F / params.inverse_thickness[0];
+    float depth = 0.0F;
+    for (int i = 0; i < kSteps; ++i) {
+        const float altitude =
+            params.base_height[0] + (thickness * (static_cast<float>(i) + 0.5F) / kSteps);
+        depth += cloud_extinction(params, {x, 0.0F, z}, altitude) * thickness / kSteps;
+    }
+    return depth;
+}
+
+// The part of the sky that the low layer hides, over a grid of the map.
+float covered(const CloudSettings& settings) {
+    constexpr int kSide = 16;
+    const CloudParams params = make_cloud_params(settings, {});
+    int hidden = 0;
+    for (int i = 0; i < kSide * kSide; ++i) {
+        const float x = (static_cast<float>(i % kSide) * kCloudMapExtent / kSide) + 137.0F;
+        const float z = (static_cast<float>(i / kSide) * kCloudMapExtent / kSide) + 71.0F;
+        hidden += depth_above(params, x, z) > 1.0F ? 1 : 0;
+    }
+    return static_cast<float>(hidden) / (kSide * kSide);
+}
+
+} // namespace
+
+TEST_CASE("cloud settings: the defaults are valid and every bad value is named",
+          "[lighting][clouds]") {
+    CHECK(cloud_settings_error({}) == nullptr);
+    const struct {
+        void (*poison)(CloudSettings&);
+        const char* word;
+    } bad[] = {
+        {[](CloudSettings& s) { s.low.coverage = 1.5F; }, "coverage"},
+        {[](CloudSettings& s) { s.high.coverage = kNaN; }, "coverage"},
+        {[](CloudSettings& s) { s.high.kind = -0.1F; }, "kind"},
+        {[](CloudSettings& s) { s.low.base_height = kNaN; }, "base height"},
+        {[](CloudSettings& s) { s.high.thickness = 0.0F; }, "thickness"},
+        {[](CloudSettings& s) { s.density = -1.0F; }, "density"},
+        {[](CloudSettings& s) { s.wind.y = kNaN; }, "wind"},
+    };
+    for (const auto& [poison, word] : bad) {
+        CAPTURE(word);
+        CloudSettings settings;
+        poison(settings);
+        const char* error = cloud_settings_error(settings);
+        REQUIRE(error != nullptr);
+        CHECK(std::string_view(error).find(word) != std::string_view::npos);
+    }
+
+    CHECK(has_clouds({}));
+    CHECK_FALSE(has_clouds({.density = 0.0F}));
+    CHECK_FALSE(has_clouds({.low = {.coverage = 0.0F}}));
+    CHECK(has_clouds({.low = {.coverage = 0.0F}, .high = {.coverage = 0.1F}}));
+}
+
+TEST_CASE("the clouds drift by the wind of each moment, and never jump", "[lighting][clouds]") {
+    const glm::dvec3 start{100.0, 0.0, 31999.0};
+    const glm::dvec3 moved = cloud_drift_after(start, {10.0F, 0.0F, 4.0F}, 0.5);
+    CHECK(moved.x == Approx(105.0));
+    CHECK(moved.y == 0.0);
+    CHECK(moved.z == Approx(1.0)); // wrapped
+
+    // Another wind goes on from there.
+    const glm::dvec3 turned = cloud_drift_after(moved, {-10.0F, 2.0F, 0.0F}, 0.5);
+    CHECK(turned.x == Approx(100.0));
+    CHECK(turned.y == Approx(1.0));
+    CHECK(turned.z == Approx(1.0));
+
+    // A clock that was set back, or that is no number, moves nothing.
+    for (const double seconds : {0.0, -5.0, std::numeric_limits<double>::infinity(),
+                                 std::numeric_limits<double>::quiet_NaN()}) {
+        CHECK(cloud_drift_after(start, {10.0F, 0.0F, 0.0F}, seconds) == start);
+    }
+
+    // Moved clouds are the same clouds elsewhere.
+    const CloudSettings settings{.low = {.coverage = 0.7F}};
+    const CloudParams still = make_cloud_params(settings, {});
+    const CloudParams drifted = make_cloud_params(settings, {640.0, 0.0, 320.0});
+    int clouds = 0;
+    for (int i = 0; i < 40; ++i) {
+        const glm::vec3 p{static_cast<float>(i) * 311.0F, 0.0F, 95.0F};
+        const float before = cloud_extinction(still, p, 1600.0F);
+        clouds += before > 0.0F ? 1 : 0;
+        CHECK(cloud_extinction(drifted, p + glm::vec3(640.0F, 0.0F, 320.0F), 1600.0F) ==
+              Approx(before).margin(1e-4));
+    }
+    CHECK(clouds > 5);
+}
+
+TEST_CASE("the coverage is about the part of the sky that is hidden", "[lighting][clouds]") {
+    CHECK(covered({.low = {.coverage = 0.0F}}) == 0.0F);
+    CHECK(covered({.low = {.coverage = 1.0F}}) == 1.0F);
+    float last = 0.0F;
+    for (const float coverage : {0.1F, 0.25F, 0.5F, 0.75F}) {
+        CAPTURE(coverage);
+        const float hidden = covered({.low = {.coverage = coverage}});
+        CHECK(hidden == Approx(coverage).margin(0.12));
+        CHECK(hidden > last);
+        last = hidden;
+    }
+}
+
+TEST_CASE("the kind sets how high the clouds reach in their layer", "[lighting][clouds]") {
+    CHECK(cloud_top(0.0F) == Approx(0.25F));
+    CHECK(cloud_top(1.0F) == Approx(1.0F));
+    float last = 0.0F;
+    for (int i = 0; i <= 20; ++i) {
+        const float kind = static_cast<float>(i) / 20.0F;
+        const float top = cloud_top(kind);
+        CHECK(top > last);
+        last = top;
+        CHECK(cloud_profile(kind, 0.0F) == 0.0F);
+        CHECK(cloud_profile(kind, top) == Approx(0.0F).margin(1e-5));
+        CHECK(cloud_profile(kind, top * 1.01F) == 0.0F);
+        CHECK(cloud_profile(kind, top * 0.3F) > 0.8F);
+    }
+
+    const CloudParams params = make_cloud_params({.low = {.coverage = 1.0F}}, {});
+    for (const float altitude : {1199.0F, 3001.0F}) { // outside the layer
+        CHECK(cloud_extinction(params, {}, altitude) == 0.0F);
+    }
+    for (int i = 0; i < 30; ++i) {
+        const float extinction =
+            cloud_extinction(params, {static_cast<float>(i) * 977.0F, 0.0F, 40.0F}, 1500.0F);
+        CHECK(extinction >= 0.0F);
+        CHECK(extinction <= 0.05F);
+    }
+}
+
+TEST_CASE("the noises repeat without a seam", "[lighting][clouds]") {
+    constexpr float kStep = 1e-4F;
+    for (int i = 0; i < 12; ++i) {
+        const float a = (static_cast<float>(i) + 0.37F) / 12.0F;
+        const float b = std::fmod((a * 7.0F) + 0.11F, 1.0F);
+        for (const auto& [first, second] :
+             {std::pair{glm::vec3(kStep, a, b), glm::vec3(1.0F - kStep, a, b)},
+              std::pair{glm::vec3(a, kStep, b), glm::vec3(a, 1.0F - kStep, b)},
+              std::pair{glm::vec3(a, b, kStep), glm::vec3(a, b, 1.0F - kStep)}}) {
+            CHECK(glm::distance(cloud_shape_texel(first), cloud_shape_texel(second)) < 0.05F);
+            CHECK(glm::distance(cloud_detail_texel(first), cloud_detail_texel(second)) < 0.05F);
+        }
+        const glm::vec2 coverage(0.5F);
+        CHECK(glm::distance(cloud_map_texel({kStep, a}, coverage),
+                            cloud_map_texel({1.0F - kStep, a}, coverage)) < 0.05F);
+        CHECK(glm::distance(cloud_map_texel({a, kStep}, coverage),
+                            cloud_map_texel({a, 1.0F - kStep}, coverage)) < 0.05F);
+    }
+}
+
+TEST_CASE("a height above the round planet keeps its metres", "[lighting][clouds]") {
+    const auto exact = [](const glm::dvec3& offset, double height) {
+        return glm::length(glm::dvec3(offset.x, kPlanet + height + offset.y, offset.z)) - kPlanet;
+    };
+    for (const glm::vec3& offset :
+         {glm::vec3(0.0F), glm::vec3(0.0F, 2500.0F, 0.0F), glm::vec3(30000.0F, 900.0F, -20000.0F),
+          glm::vec3(-80000.0F, 0.0F, 0.0F), glm::vec3(5000.0F, -4000.0F, 100.0F)}) {
+        CHECK(cloud_altitude(offset, 5000.0F, kPlanet) ==
+              Approx(exact(offset, 5000.0)).margin(0.1));
+    }
+}
+
+TEST_CASE("a ray crosses a layer from every side", "[lighting][clouds]") {
+    constexpr float kLow = 1200.0F;
+    constexpr float kHigh = 3000.0F;
+    const auto span = [](float height, float rise) {
+        return cloud_layer_span(height, rise, kLow, kHigh, kPlanet);
+    };
+    const auto altitude_at = [](float height, float rise, float t) {
+        const float flat = std::sqrt(1.0F - (rise * rise));
+        return cloud_altitude({flat * t, rise * t, 0.0F}, height, kPlanet);
+    };
+
+    SECTION("from below") {
+        CHECK(span(0.0F, 1.0F).x == Approx(1200.0F).margin(1.0));
+        CHECK(span(0.0F, 1.0F).y == Approx(3000.0F).margin(1.0));
+        for (const float rise : {0.5F, 0.05F, 0.0F}) { // down to the horizon
+            const glm::vec2 found = span(2.0F, rise);
+            CHECK(altitude_at(2.0F, rise, found.x) == Approx(kLow).margin(2.0));
+            CHECK(altitude_at(2.0F, rise, found.y) == Approx(kHigh).margin(2.0));
+        }
+    }
+    SECTION("from above") {
+        const glm::vec2 down = span(5000.0F, -0.5F);
+        CHECK(altitude_at(5000.0F, -0.5F, down.x) == Approx(kHigh).margin(2.0));
+        CHECK(altitude_at(5000.0F, -0.5F, down.y) == Approx(kLow).margin(2.0));
+        const glm::vec2 up = span(5000.0F, 0.5F);
+        CHECK_FALSE(up.y > up.x);
+        // Past its horizon the ray does not meet the layer.
+        const glm::vec2 over = span(5000.0F, -0.02F);
+        CHECK_FALSE(over.y > over.x);
+        // A little lower it goes through the top of the layer and out again.
+        const glm::vec2 grazing = span(5000.0F, -0.03F);
+        CHECK(grazing.y > grazing.x);
+        CHECK(altitude_at(5000.0F, -0.03F, grazing.y) == Approx(kHigh).margin(20.0));
+    }
+    SECTION("from inside") {
+        CHECK(span(2000.0F, 1.0F).x == 0.0F);
+        CHECK(span(2000.0F, 1.0F).y == Approx(1000.0F).margin(1.0));
+        CHECK(span(2000.0F, -1.0F).x == 0.0F);
+        CHECK(span(2000.0F, -1.0F).y == Approx(800.0F).margin(1.0));
+    }
+}

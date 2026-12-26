@@ -127,6 +127,7 @@ add_executable(aurore_cpu_tests
     test_material_instance.cpp
     test_light_data.cpp
     test_atmosphere.cpp
+    test_clouds.cpp
     test_fog.cpp
     test_environment_lighting.cpp
     test_environment_filtering.cpp
@@ -138,6 +139,7 @@ add_executable(aurore_cpu_tests
     test_scene_renderer_frame.cpp
     test_scene_renderer_atmosphere.cpp
     test_scene_renderer_post.cpp
+    test_scene_renderer_clouds.cpp
     test_scene_renderer_fog.cpp
     test_scene_features.cpp
     test_terrain_drawing.cpp
@@ -207,6 +209,7 @@ add_executable(aurore_cpu_tests
     test_editor_ui_images.cpp
     test_editor_environment.cpp
     test_editor_sky.cpp
+    test_editor_clouds.cpp
     test_editor_fog.cpp
     test_editor_terrain_authoring.cpp
     test_editor_terrain_paint.cpp
@@ -341,6 +344,7 @@ add_executable(aurore_gpu_tests
     test_gpu_barriers.cpp
     test_gpu_bench.cpp
     test_gpu_bind_group.cpp
+    test_gpu_clouds.cpp
     test_gpu_drawing.cpp
     test_gpu_frame_recovery.cpp
     test_gpu_lifetime.cpp

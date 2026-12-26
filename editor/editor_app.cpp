@@ -1965,6 +1965,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             editor::atmosphere_settings_for(*editor_scene_);
         const std::optional<aurore::lighting::FogSettings> fog =
             editor::fog_settings_for(*editor_scene_);
+        const std::optional<aurore::lighting::CloudSettings> clouds =
+            editor::cloud_settings_for(*editor_scene_);
         // The stored plants, culled and drawn on the GPU (0038:T003).
         // The renderer's clock: the editor's outside Play, the Play clock in it (0038:T003a).
         const double scene_seconds = play_session_.playing()
@@ -2009,6 +2011,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             .ev100 = editor_scene_->exposure().ev100,
             .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,
             .fog = fog.has_value() ? &*fog : nullptr,
+            .clouds = clouds.has_value() ? &*clouds : nullptr,
             .reset_fog_history = std::exchange(reset_fog_history_, false),
             .time_seconds = scene_seconds,
 

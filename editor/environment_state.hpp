@@ -2,6 +2,7 @@
 
 #include <aurore/core/asset_id.hpp>
 #include <aurore/lighting/atmosphere.hpp>
+#include <aurore/lighting/clouds.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/fog.hpp>
 #include <aurore/rhi/device.hpp>
@@ -90,5 +91,10 @@ atmosphere_settings_for(const scene_io::Scene& scene) noexcept;
 // pointer to the value as FrameInput::fog.
 [[nodiscard]] std::optional<lighting::FogSettings>
 fog_settings_for(const scene_io::Scene& scene) noexcept;
+
+// The renderer's settings for the scene's clouds (ADR-0055), which its wind moves, or none. Pass a
+// pointer to the value as FrameInput::clouds.
+[[nodiscard]] std::optional<lighting::CloudSettings>
+cloud_settings_for(const scene_io::Scene& scene) noexcept;
 
 } // namespace aurore::editor

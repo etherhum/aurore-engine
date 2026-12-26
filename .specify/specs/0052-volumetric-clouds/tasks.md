@@ -35,7 +35,7 @@ Status: APPROVED
   Evidence: 2026-12-26, M2 Pro, macos-debug at ff336572: CTest -L "scene_io|world|editor|rhi" 1178/1178. New cases: a version 6 scene loads without clouds or weather, both entries survive save and load, 21 malformed entries give one warning each and are dropped, and the weather is continuous over a whole sequence and equal for equal times. clang-tidy passes on the changed source files. Windows and the sanitizers: CI. No golden run: nothing is drawn, and the six scenes change only their version number.
   PR: https://github.com/etherhum/aurore-engine/pull/72
 
-- [ ] T003 — Draw the clouds.
+- [~] T003 — Draw the clouds.
   Weight: heavy
   Host: mac
   Depends on: T002

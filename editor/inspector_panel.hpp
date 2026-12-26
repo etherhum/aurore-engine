@@ -128,8 +128,8 @@ void edit_entity_name();
 // gizmos T003, R1): shows every registered component `selected` has,
 // with editable widgets for each. Of a group (0051:T010) it shows the last, the main entity; a dash
 // stands for a value that differs among them, and a changed one is written to every entity of the
-// group that has it, in one step. When `selected` is empty, nothing is selected and the
-// panel shows the settings of the scene: environment, sky, exposure, fog and wind (0051:T004).
+// group that has it, in one step. When `selected` is empty, nothing is selected and the panel shows
+// the settings of the scene: environment, sky, exposure, fog, clouds and wind (0051:T004).
 // `scene_epoch` is the selection authority's current scene epoch: a pending name edit never
 // survives a scene replacement. Every value edit made here is recorded in `history`: one entry per
 // name commit, one per transform widget interaction (activation to deactivation) and the material

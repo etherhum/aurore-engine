@@ -5,6 +5,7 @@ add_library(aurore_scene_renderer STATIC
     src/environment_builder.cpp
     src/environment_passes.cpp
     src/features/atmosphere_feature.cpp
+    src/features/cloud_feature.cpp
     src/features/fog_feature.cpp
     src/features/grass_feature.cpp
     src/features/light_culling_feature.cpp
@@ -69,6 +70,9 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/atmosphere_aerial_perspective.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/atmosphere_sky_cube.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_diffuse_projection.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/cloud_noise.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/cloud_map.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/cloud_march.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_inject.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_integrate.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/vegetation_cull.comp.slang"

@@ -27,24 +27,29 @@ PostFeature::PostFeature(rhi::Device& device, shader_system::ShaderLibrary& shad
 
 void PostFeature::add_passes(rg::RenderGraph& graph, const FrameTextures& textures,
                              const FrameView& frame) const {
-    const rg::GraphImageHandle color = textures.scene_color;
-    const rg::GraphImageHandle depth = textures.scene_depth;
     rg::PassDesc pass{.name = frame.preview ? "Preview post" : "Post",
                       .color = {{.image = frame.view.color, .load = rhi::LoadOp::Discard}},
-                      .images = {{.image = color}, {.image = depth}},
-                      .execute = [this, &graph, &frame, color, depth](rhi::CommandList& cmd) {
-                          draw(cmd, frame, graph.image(color), graph.image(depth));
+                      .images = {{.image = textures.scene_color}, {.image = textures.scene_depth}},
+                      .execute = [this, &graph, &frame, textures](rhi::CommandList& cmd) {
+                          const auto image_or_black = [&](rg::GraphImageHandle image) {
+                              return image.valid() ? graph.image(image) : frame.black_image;
+                          };
+                          draw(cmd, frame,
+                               {.color = graph.image(textures.scene_color),
+                                .depth = graph.image(textures.scene_depth),
+                                .cloud_color = image_or_black(textures.cloud_color),
+                                .cloud_distance = image_or_black(textures.cloud_distance)});
                       }};
-    for (const rg::GraphImageHandle volume : {textures.aerial_perspective, textures.fog_volume}) {
-        if (volume.valid()) {
-            pass.images.push_back({.image = volume});
+    for (const rg::GraphImageHandle image : {textures.aerial_perspective, textures.fog_volume,
+                                             textures.cloud_color, textures.cloud_distance}) {
+        if (image.valid()) {
+            pass.images.push_back({.image = image});
         }
     }
     graph.add_pass(std::move(pass));
 }
 
-void PostFeature::draw(rhi::CommandList& cmd, const FrameView& frame, rhi::ImageHandle color,
-                       rhi::ImageHandle depth) const {
+void PostFeature::draw(rhi::CommandList& cmd, const FrameView& frame, const Images& images) const {
     gpu_layouts::PostPushConstants push{};
     // The depth target holds reverse-Z depth (ADR-0036 section 1).
     const core::Mat4 inverse_view_projection =
@@ -60,13 +65,18 @@ void PostFeature::draw(rhi::CommandList& cmd, const FrameView& frame, rhi::Image
     push.fog_flags = frame.stats.fog_volume_bound && frame.stats.fog_volume_recorded
                          ? gpu_layouts::kPostFogVolume
                          : 0U;
+    if (frame.stats.clouds_recorded) {
+        push.fog_flags |= gpu_layouts::kPostClouds;
+    }
     push.far_plane = frame.background_fog_distance; // the background's (ADR-0036)
     const rhi::PipelineHandle pipeline = pipeline_.get();
     cmd.bind_pipeline(pipeline);
     cmd.bind_group(pipeline, "frame", frame.frame_block);
     cmd.bind_group(pipeline, "pass",
-                   {{"scene_color", rhi::SampledTextureView{.image = color}},
-                    {"scene_depth", rhi::SampledTextureView{.image = depth}}});
+                   {{"scene_color", rhi::SampledTextureView{.image = images.color}},
+                    {"scene_depth", rhi::SampledTextureView{.image = images.depth}},
+                    {"cloud_color", rhi::SampledTextureView{.image = images.cloud_color}},
+                    {"cloud_distance", rhi::SampledTextureView{.image = images.cloud_distance}}});
     cmd.push_constants(pipeline, &push, sizeof(push));
     cmd.draw(3);
 }

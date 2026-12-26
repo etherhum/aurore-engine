@@ -32,6 +32,8 @@ struct BackgroundPushConstants {
 
 // PostPushConstants::fog_flags: this frame's fog passes wrote the integrated volume (0036:T002).
 static const uint kPostFogVolume = 1;
+// The same for its clouds (ADR-0055).
+static const uint kPostClouds = 2;
 
 // post_process.frag.slang: the inverse of the frame's view-projection (the lit shaders' matrix), the
 // camera position, the target size in pixels and the camera's far plane (the distance the background

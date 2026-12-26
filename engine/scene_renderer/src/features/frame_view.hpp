@@ -49,6 +49,7 @@ struct FrameView {
     rhi::BufferRange light_records{}; // the records, for the passes that name them themselves
     rhi::BufferRange atmosphere_record{};
     rhi::BufferRange fog_record{};
+    rhi::BufferRange cloud_record{};
     rhi::BufferRange vegetation_record{};
     std::span<const rhi::BindGroupResource> frame_block{};
     std::span<const rhi::BindGroupResource> scene_block{};
@@ -56,8 +57,9 @@ struct FrameView {
     // Set by an earlier pass of the graph while it records: the sky background may be drawn.
     bool sky_view_written = false;
 
-    // A black 3D image, for a slot whose volume holds nothing yet.
+    // Black images, for a slot whose volume holds nothing yet, or that this frame does not fill.
     rhi::ImageHandle black_volume{};
+    rhi::ImageHandle black_image{};
     // Each module fills in its own; the passes add to them while they record.
     FrameStats stats{};
 };
@@ -80,6 +82,8 @@ struct FrameTextures {
     render_graph::GraphImageHandle fog_volume{};
     render_graph::GraphImageHandle scene_color{};
     render_graph::GraphImageHandle scene_depth{};
+    render_graph::GraphImageHandle cloud_color{};
+    render_graph::GraphImageHandle cloud_distance{};
 };
 
 // The workgroups of `edge` invocations that cover `count` of them.

@@ -37,7 +37,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 247 | 3k |
-| `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 11 | 2503 | 35k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2531 | 26k |
@@ -46,7 +46,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1755 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 23 | 3535 | 42k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7252 | 98k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 42 | 7592 | 103k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
@@ -57,11 +57,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 195 | 28089 | 337k |
+| `editor/` | 197 | 28219 | 339k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 228 | 70660 | 896k |
-| `shaders/` | 67 | 4872 | 64k |
+| `tests/` | 232 | 71441 | 906k |
+| `shaders/` | 72 | 5489 | 72k |
 
 ### Most-included project headers
 
@@ -70,15 +70,15 @@ Changing one needs a grep of its includers.
 | Header | Including files |
 |---|---|
 | `aurore/world/components.hpp` | 96 |
-| `aurore/scene_io/scene.hpp` | 77 |
-| `aurore/core/logging.hpp` | 64 |
+| `aurore/scene_io/scene.hpp` | 79 |
+| `aurore/core/logging.hpp` | 65 |
+| `editor/edit_history.hpp` | 60 |
 | `aurore/core/utf8.hpp` | 59 |
-| `editor/edit_history.hpp` | 58 |
+| `aurore/rhi/device.hpp` | 57 |
 | `aurore/core/asset_id.hpp` | 56 |
-| `aurore/rhi/device.hpp` | 56 |
 | `aurore/ecs/registry.hpp` | 55 |
-| `aurore/core/math.hpp` | 53 |
-| `editor/selection_state.hpp` | 48 |
+| `aurore/core/math.hpp` | 54 |
+| `editor/selection_state.hpp` | 49 |
 | `aurore/ecs/view.hpp` | 42 |
 | `editor/scene_assets.hpp` | 38 |
 
@@ -88,8 +88,8 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2102 |
-| `editor/edit_history.cpp` | 1314 |
+| `editor/editor_app.cpp` | 2105 |
+| `editor/edit_history.cpp` | 1322 |
 | `engine/residency/src/residency_manager.cpp` | 1197 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 961 |
@@ -182,7 +182,7 @@ Read these in ranges.
 - The scene renderer's views are reverse-Z (depth cleared to 0, `Greater`; shadow
   maps keep standard depth; CPU math keeps `core::perspective`, ADR-0036).
 - Each view is one render graph, built by `SceneRenderer::add_passes` and executed in the same `render_frame` callback. The graph places every barrier: `test_graph_barriers.cpp` fails on one recorded by hand in the renderer, the editor or a sample. `EnvironmentBuilder`'s blocking jobs record a graph of their own too.
-- The renderer's features are modules in `engine/scene_renderer/src/features/`: `ShadowFeature`, `LightCullingFeature`, `AtmosphereFeature`, `SkyEnvironmentFeature`, `FogFeature`, `TerrainFeature`, `VegetationFeature`, `GrassFeature`, `SceneOpaqueFeature`, `PostFeature` (0045:T003 to T008); `SceneRenderer` orchestrates them. A module owns its GPU resources, reads the frame from `FrameView`, records its `FrameStats` there and hands graph resources on through `FrameTextures`; it places no barrier. An image it keeps between frames is a `PersistentImage`: set `written` only in the pass that filled it. The plants and the grass each keep one buffer of indirect arguments and instances (`generated_instances.hpp`): a pass that draws them declares both reads. `mesh_pipelines.hpp` holds the pipeline states the surfaces share.
+- The renderer's features are modules in `engine/scene_renderer/src/features/`: `ShadowFeature`, `LightCullingFeature`, `AtmosphereFeature`, `SkyEnvironmentFeature`, `FogFeature`, `CloudFeature`, `TerrainFeature`, `VegetationFeature`, `GrassFeature`, `SceneOpaqueFeature`, `PostFeature` (0045:T003 to T008, 0052:T003); `SceneRenderer` orchestrates them. A module owns its GPU resources, reads the frame from `FrameView`, records its `FrameStats` there and hands graph resources on through `FrameTextures`; it places no barrier. An image it keeps between frames is a `PersistentImage`: set `written` only in the pass that filled it. The plants and the grass each keep one buffer of indirect arguments and instances (`generated_instances.hpp`): a pass that draws them declares both reads. `mesh_pipelines.hpp` holds the pipeline states the surfaces share.
 - Everything a scene shader reads belongs to `SceneRenderer`; `rhi::Device` knows no renderer feature.
   Shading passes bind `frame_block()` (`shaders/frame_block.slang`: lights, clusters, shadows,
   environment, atmosphere, fog) and `scene_block()` (`shaders/scene_block.slang`: materials, terrain,

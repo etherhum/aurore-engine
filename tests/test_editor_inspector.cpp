@@ -26,6 +26,7 @@
 #include <string>
 #include <tuple>
 
+#include "../editor/cloud_authoring.hpp"
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
 #include "../editor/fog_authoring.hpp"
@@ -322,9 +323,11 @@ TEST_CASE("with nothing selected, every drag on the scene's settings is at most 
           "[editor][ui]") {
     Session session;
     editor::enable_scene_sky(session.scene, session.history, true);
+    editor::enable_scene_clouds(session.scene, session.history, true);
     editor::enable_scene_fog(session.scene, session.history, true);
-    // Sky: exposure, haze, ground. Fog: eight values and the colour. Wind: velocity, gustiness.
-    CHECK(session.drag_over_panel(aurore::ecs::kNullEntity) >= 12);
+    // Sky: exposure, haze, ground. Clouds: four values per layer and the density. Fog: eight values
+    // and the colour. Wind: velocity, gustiness.
+    CHECK(session.drag_over_panel(aurore::ecs::kNullEntity) >= 21);
 }
 
 TEST_CASE("a drag in the picker of a colour is one undo step", "[editor][ui]") {
