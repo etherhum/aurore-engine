@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aurore/gpu_layouts/clouds.hpp>
+#include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/clouds.hpp>
 #include <aurore/lighting/fog.hpp>
 #include <aurore/shader_system/shader_library.hpp>
@@ -33,7 +34,15 @@ public:
     // The record is zero when it has none. After the fog, whose volume ends at `volume_distance`.
     [[nodiscard]] lighting::CloudParams prepare(FrameView& frame, const FrameInput& input,
                                                 float volume_distance);
-    // The images that hold the clouds, before the fog reads them.
+    // The record of the shadows that prepare()'s clouds cast, zero without any. Sets
+    // FrameView::cloud_shadows once shadow_map() holds something.
+    [[nodiscard]] lighting::CloudShadowParams prepare_shadow(FrameView& frame,
+                                                             const FrameInput& input,
+                                                             const lighting::AtmosphereParams& air);
+    [[nodiscard]] rhi::ImageHandle shadow_map() const noexcept {
+        return shadow_.handle();
+    }
+    // The images that hold the clouds and their shadows, before the fog reads them.
     void add_image_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
                           const FrameView& frame);
     // After the scene pass, whose depth ends the rays.
@@ -47,6 +56,8 @@ private:
     void record_noise(rhi::CommandList& cmd, PersistentImage& image, std::uint32_t kind,
                       std::uint32_t size);
     void record_map(rhi::CommandList& cmd);
+    void record_shadow(rhi::CommandList& cmd, const FrameView& frame, rhi::ImageHandle destination);
+    void record_shadow_blur(rhi::CommandList& cmd, rhi::ImageHandle source);
     // This frame's march, on the graph's images.
     struct March {
         rhi::ImageHandle scene_depth;
@@ -66,10 +77,12 @@ private:
     void record_history(rhi::CommandList& cmd, FrameView& frame, const March& images);
 
     rhi::Device& device_;
-    OwnedPipeline noise_pipeline_; // these four are invalid when not enabled
+    OwnedPipeline noise_pipeline_; // these six are invalid when not enabled
     OwnedPipeline map_pipeline_;
     OwnedPipeline march_pipeline_;
     OwnedPipeline history_pipeline_;
+    OwnedPipeline shadow_pipeline_;
+    OwnedPipeline shadow_blur_pipeline_;
 
     PersistentImage shape_;
     PersistentImage detail_;
@@ -77,6 +90,12 @@ private:
     bool creation_failed_ = false;          // reported once, not retried
     glm::vec2 coverage_{0.0F};              // this frame's
     std::optional<glm::vec2> map_coverage_; // what the map was made with
+
+    PersistentImage shadow_;
+    std::uint32_t shadow_size_ = 0; // of the image, or the size that failed
+    bool shadow_wanted_ = false;    // in this frame
+    bool shadow_marched_ = false;
+    float planet_radius_ = 0.0F; // m
 
     glm::dvec3 drift_{0.0};
     std::optional<double> drift_time_; // the clock of the last frame, with clouds or without

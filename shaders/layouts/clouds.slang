@@ -23,6 +23,31 @@ struct CloudParams {
     uint _pad1;
 };
 
+// The clouds' shadows: a square map seen from the sun, around the camera (cloud_shadow.slang).
+static const uint kCloudShadowReadable = 1; // CloudShadowParams::flags: the frame may read the map
+struct CloudShadowParams {
+    float3 origin; // the camera
+    float inverse_extent; // 1 / the width of the map (1/m)
+    float3 right;
+    float open; // the visibility beyond the map
+    float3 up;
+    uint flags;
+    float3 toward_sun; // unit, as `right` and `up`
+    uint _pad0;
+    // From the centre of the map, which lies on a whole texel, to the camera, in widths of the map.
+    float2 centre_offset;
+    uint _pad1;
+    uint _pad2;
+};
+
+// cloud_shadow.comp.slang and cloud_shadow_blur.comp.slang.
+struct CloudShadowPushConstants {
+    uint size;    // texels per side
+    float radius; // of the planet (m)
+    uint _pad0;
+    uint _pad1;
+};
+
 // cloud_noise.comp.slang: which image to write.
 static const uint kCloudNoiseShape = 0;
 static const uint kCloudNoiseDetail = 1;

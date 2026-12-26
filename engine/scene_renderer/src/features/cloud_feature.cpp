@@ -52,6 +52,9 @@ CloudFeature::CloudFeature(rhi::Device& device, shader_system::ShaderLibrary& sh
     march_pipeline_ = create("cloud_march.comp", sizeof(gpu_layouts::CloudMarchPushConstants));
     history_pipeline_ =
         create("cloud_history.comp", sizeof(gpu_layouts::CloudHistoryPushConstants));
+    shadow_pipeline_ = create("cloud_shadow.comp", sizeof(gpu_layouts::CloudShadowPushConstants));
+    shadow_blur_pipeline_ =
+        create("cloud_shadow_blur.comp", sizeof(gpu_layouts::CloudShadowPushConstants));
 }
 
 bool CloudFeature::ensure_images() {
@@ -182,6 +185,47 @@ lighting::CloudParams CloudFeature::prepare(FrameView& frame, const FrameInput& 
     return params;
 }
 
+lighting::CloudShadowParams CloudFeature::prepare_shadow(FrameView& frame, const FrameInput& input,
+                                                         const lighting::AtmosphereParams& air) {
+    shadow_wanted_ = false;
+    frame.cloud_shadows = false;
+    if (!frame.stats.clouds_active) {
+        return {};
+    }
+    const std::uint32_t size = frame.quality.clouds.shadow_size;
+    lighting::CloudShadowParams params = lighting::make_cloud_shadow_params(
+        *input.clouds, frame.camera.position,
+        {air.sun_direction[0], air.sun_direction[1], air.sun_direction[2]}, size);
+    if (!(params.inverse_extent > 0.0F)) {
+        return {};
+    }
+    if (size != shadow_size_) {
+        shadow_ = {}; // the old one goes before the new one comes
+        shadow_size_ = size;
+        shadow_ = {
+            .image = {device_, device_.create_sampled_image(
+                                   {.width = size,
+                                    .height = size,
+                                    .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage},
+                                   {})},
+            .storage = true};
+        if (!shadow_.handle().valid()) {
+            AURORE_LOG_WARN("SceneRenderer",
+                            "The shadow map of the clouds ({}x{}) could not be created; they cast "
+                            "no shadow until the quality changes.",
+                            size, size);
+        }
+    }
+    if (!shadow_.handle().valid()) {
+        return {};
+    }
+    shadow_wanted_ = true;
+    planet_radius_ = air.bottom_radius / lighting::kAtmosphereKilometresPerSceneUnit;
+    frame.cloud_shadows = shadow_.written;
+    params.flags = frame.cloud_shadows ? gpu_layouts::kCloudShadowReadable : 0U;
+    return params;
+}
+
 void CloudFeature::add_image_passes(rg::RenderGraph& graph, FrameTextures& textures,
                                     const FrameView& frame) {
     if (!frame.stats.clouds_active) {
@@ -211,6 +255,30 @@ void CloudFeature::add_image_passes(rg::RenderGraph& graph, FrameTextures& textu
                         .images = {{.image = map, .usage = rg::Usage::ComputeWrite}},
                         .execute = [this](rhi::CommandList& cmd) { record_map(cmd); }});
     }
+    if (!shadow_wanted_) {
+        return;
+    }
+    shadow_marched_ = false;
+    const rg::GraphImageHandle sharp = graph.create_image(
+        "sharp cloud shadows",
+        {.width = shadow_size_, .height = shadow_size_, .format = SceneRenderer::kHdrColorFormat});
+    textures.cloud_shadow = shadow_.import_into(graph, "cloud shadows");
+    graph.add_pass({.name = "Cloud shadows",
+                    .kind = rg::PassKind::Compute,
+                    .images = {{.image = map, .usage = rg::Usage::ComputeRead},
+                               {.image = shape, .usage = rg::Usage::ComputeRead},
+                               {.image = detail, .usage = rg::Usage::ComputeRead},
+                               {.image = sharp, .usage = rg::Usage::ComputeWrite}},
+                    .execute = [this, &graph, &frame, sharp](rhi::CommandList& cmd) {
+                        record_shadow(cmd, frame, graph.image(sharp));
+                    }});
+    graph.add_pass({.name = "Cloud shadow blur",
+                    .kind = rg::PassKind::Compute,
+                    .images = {{.image = sharp, .usage = rg::Usage::ComputeRead},
+                               {.image = textures.cloud_shadow, .usage = rg::Usage::ComputeWrite}},
+                    .execute = [this, &graph, sharp](rhi::CommandList& cmd) {
+                        record_shadow_blur(cmd, graph.image(sharp));
+                    }});
 }
 
 void CloudFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, FrameView& frame) {
@@ -245,6 +313,9 @@ void CloudFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, F
     if (textures.environment_diffuse.valid()) {
         march.buffers.push_back(
             {.buffer = textures.environment_diffuse, .usage = rg::Usage::ComputeRead});
+    }
+    if (textures.cloud_shadow.valid()) {
+        march.images.push_back({.image = textures.cloud_shadow, .usage = rg::Usage::ComputeRead});
     }
     graph.add_pass(std::move(march));
 
@@ -307,6 +378,56 @@ void CloudFeature::record_map(rhi::CommandList& cmd) {
     cmd.dispatch(groups, groups, 1);
     map_.written = true;
     map_coverage_ = coverage_;
+}
+
+void CloudFeature::record_shadow(rhi::CommandList& cmd, const FrameView& frame,
+                                 rhi::ImageHandle destination) {
+    if (!images_written()) {
+        return;
+    }
+    const rhi::PipelineHandle pipeline = shadow_pipeline_.get();
+    try {
+        cmd.bind_pipeline(pipeline);
+        cmd.bind_group(pipeline, "pass",
+                       {{"clouds", frame.cloud_record},
+                        {"shadow", frame.cloud_shadow_record},
+                        {"map", rhi::SampledTextureView{.image = map_.handle()}},
+                        {"shape", rhi::SampledTextureView{.image = shape_.handle()}},
+                        {"detail", rhi::SampledTextureView{.image = detail_.handle()}},
+                        {"linear_repeat", rhi::StaticSampler::LinearRepeat},
+                        {"destination", rhi::StorageTextureView{.image = destination}}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Cloud shadow pass not recorded: {}", error.what());
+        return;
+    }
+    const gpu_layouts::CloudShadowPushConstants push{.size = shadow_size_,
+                                                     .radius = planet_radius_};
+    cmd.push_constants(pipeline, &push, sizeof(push));
+    const std::uint32_t groups = group_count(shadow_size_, kGroupEdge);
+    cmd.dispatch(groups, groups, 1);
+    shadow_marched_ = true;
+}
+
+void CloudFeature::record_shadow_blur(rhi::CommandList& cmd, rhi::ImageHandle source) {
+    if (!shadow_marched_) {
+        return;
+    }
+    const rhi::PipelineHandle pipeline = shadow_blur_pipeline_.get();
+    try {
+        cmd.bind_pipeline(pipeline);
+        cmd.bind_group(pipeline, "pass",
+                       {{"source", rhi::SampledTextureView{.image = source}},
+                        {"destination", rhi::StorageTextureView{.image = shadow_.handle()}}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Cloud shadow blur pass not recorded: {}", error.what());
+        return;
+    }
+    const gpu_layouts::CloudShadowPushConstants push{.size = shadow_size_,
+                                                     .radius = planet_radius_};
+    cmd.push_constants(pipeline, &push, sizeof(push));
+    const std::uint32_t groups = group_count(shadow_size_, kGroupEdge);
+    cmd.dispatch(groups, groups, 1);
+    shadow_.written = true;
 }
 
 void CloudFeature::record_march(rhi::CommandList& cmd, const FrameView& frame,

@@ -49,6 +49,7 @@
 // not a first-attempt-correct formula) - T014 tunes them against
 // samples/lighting_demo's specific geometry/light setup.
 
+#include "cloud_shadow.slang"
 import layouts.frame;
 import layouts.lighting;
 import layouts.material;
@@ -328,14 +329,19 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
     const LightData sun = frame.lights[0];
     const float3 sun_L = normalize(-sun.position_or_direction);
 #if ENABLE_SHADOWS
-    const float shadow_factor =
+    float shadow_factor =
         compute_shadow_factor(worldPosition, surface.geometric_normal, sun_L, view_z);
 #else
     // spec 0009 T013: shadows disabled - compiled out entirely, not
     // just multiplied by 1.0, so this permutation never touches the
     // cascades or the shadow map at all.
-    const float shadow_factor = 1.0;
+    float shadow_factor = 1.0;
 #endif
+    const CloudShadowParams clouds = frame.cloud_shadow[0];
+    if ((clouds.flags & kCloudShadowReadable) != 0u) {
+        shadow_factor *= cloud_shadow_visibility(clouds, frame.cloud_shadow_map, frame.linear_clamp,
+                                                 worldPosition);
+    }
     color += evaluate_brdf(N, V, sun_L, albedo, roughness, metallic,
                            sun.color * sun.intensity) *
              shadow_factor;

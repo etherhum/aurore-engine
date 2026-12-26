@@ -40,6 +40,7 @@ struct FrameView {
     // The distance up to which the volume that the post pass reads holds the clouds: the march
     // starts there. 0 when it holds none.
     float near_clouds_end = 0.0F;
+    bool cloud_shadows = false; // the frame block names the map of the clouds' shadows
     bool background_active = false;
     bool sky_background = false; // the background is the sky, not the environment
     // The drawable draws in variant order and every instance, the terrain's after the draws'.
@@ -54,6 +55,7 @@ struct FrameView {
     rhi::BufferRange atmosphere_record{};
     rhi::BufferRange fog_record{};
     rhi::BufferRange cloud_record{};
+    rhi::BufferRange cloud_shadow_record{};
     rhi::BufferRange vegetation_record{};
     std::span<const rhi::BindGroupResource> frame_block{};
     std::span<const rhi::BindGroupResource> scene_block{};
@@ -89,6 +91,7 @@ struct FrameTextures {
     render_graph::GraphImageHandle cloud_map{};
     render_graph::GraphImageHandle cloud_shape{};
     render_graph::GraphImageHandle cloud_detail{};
+    render_graph::GraphImageHandle cloud_shadow{}; // read by all that the sun lights
     render_graph::GraphImageHandle cloud_color{};
     render_graph::GraphImageHandle cloud_distance{};
 };

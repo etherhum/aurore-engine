@@ -201,6 +201,10 @@ void FogFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, Fra
             injection.images.push_back({.image = image, .usage = rg::Usage::ComputeRead});
         }
     }
+    if (textures.cloud_shadow.valid()) {
+        injection.images.push_back(
+            {.image = textures.cloud_shadow, .usage = rg::Usage::ComputeRead});
+    }
     if (frame.stats.fog_history_used) {
         injection.images.push_back(
             {.image = volumes_.injected[history_index_].import_into(graph, "fog history"),

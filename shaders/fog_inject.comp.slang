@@ -115,7 +115,9 @@ float sun_visibility(float3 position) {
     const float travel_length = length(sun.position_or_direction);
     if (sun.intensity > 0.0 && travel_length > 0.0) {
         const float3 toward_sun = -sun.position_or_direction / travel_length;
-        incident += sun.color * sun.intensity * sun_visibility(position) *
+        const float clouds = cloud_shadow_visibility(
+            frame.cloud_shadow[0], frame.cloud_shadow_map, frame.linear_clamp, position);
+        incident += sun.color * sun.intensity * (sun_visibility(position) * clouds) *
                     henyey_greenstein_phase(params.anisotropy, dot(direction, toward_sun));
     }
     float3 points = float3(0.0, 0.0, 0.0); // for the clouds
