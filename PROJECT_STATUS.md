@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0050-vegetation-lod
 - Task: 0050:T005
 - Execution host: windows
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0050-t005-windows-plants
 - Integration base: 9ba487c6268d6899fb3efdc689fee51cfc03dd12
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0050:T005 (Prove it on Windows and renew the references) [Host: windows] on branch `feature/0050-t005-windows-plants`.
+- Resume: Run `/next`: deliver 0050:T005's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0050-t005-windows-plants`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0050:T005 (Prove it on Windows and renew the references) [Host: windows] on branch `feature/0050-t005-windows-plants`.
+**Only allowed action:** `/next` — deliver 0050:T005's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0050-t005-windows-plants`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

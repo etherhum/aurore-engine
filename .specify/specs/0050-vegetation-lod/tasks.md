@@ -67,7 +67,7 @@ Status: APPROVED
   `golden compare` passes for all nine scenes against the Mac set, but still ends in failure: `foliage` (0.145) and `grass_low` (0.096) exceed the FLIP limit of 0.075 against the Windows images, which predate the versions. T005 renews those and must check this again. Not run: Windows.
   PR: https://github.com/etherhum/aurore-engine/pull/67
 
-- [~] T005 — Prove it on Windows and renew the references.
+- [x] T005 — Prove it on Windows and renew the references.
   Weight: light
   Host: windows
   Depends on: T004
@@ -76,6 +76,10 @@ Status: APPROVED
   Read: .agents/procedures/live-editor-check.md, tests/golden/suite.json, plan.md "Order".
   Acceptance: The six other scenes change no pixel. The human approves the three new images. The FLIP values of the Mac set against the new Windows set are recorded; a miss has a proven cause and an owner (T005a, human decision of 2026-12-26).
   Validation: G, P.
+  Evidence: 2026-12-26, RX 7900 XTX, Windows 11, code of f97004a9, msvc-debug: `golden compare` passes on the nine cases with 0 changed pixels and clean logs, validation on. Before the renewal the six scenes without plants had 0 too. The human was shown the three new images beside the old ones: "Approve all three". Runs repeat every byte, also with an empty plant cache and in Release. The hidden [gpu] cases (41) and 604 tests of assets, residency, scene_renderer and rhi pass on 9ba487c6; 335 of assets and residency after the fix.
+  Live editor: camera from 5 to 45 m and back, the four quality levels, Play and its stop, a clean exit, no validation message. Picking and the wind were not checked by hand. Frame times before and after are in research.md, "On Windows (T005)": 1.3 to 2.3 ms for `foliage` instead of 7.1.
+  FLIP against the Mac set: `foliage` 0.095 misses the limit of 0.075; `grass` 0.051, `grass_low` 0.063. Cause, proven in research.md: meshoptimizer was fused on the Mac. Fixed by an overlay port, algorithm number 2 and a test of three plants, which fails with a fused library. The human chose "Fix now, Mac task next (Recommended)": T005a renews the Mac set. Not run here: the Mac build (CI of the PR) and its images.
+  PR: https://github.com/etherhum/aurore-engine/pull/68
 
 - [ ] T005a — Renew the Mac references of the plants.
   Weight: light
