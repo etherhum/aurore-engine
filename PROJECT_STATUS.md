@@ -19,7 +19,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Integration base: 116bd5adf855e2049e3fbdd5b13fe4b9b482a167
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0050:T005a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t005a-t006-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+- Resume: Run `/next`: deliver 0050:T005a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t005a-t006-converge`); once it is MERGED, M36 opens with 0052:T001 (Add a repeating sampler and 8-bit 3D images to the RHI).
 
 ## Program and pending decisions
 
@@ -27,7 +27,8 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
   - [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md) holds the order: M39 workflow v2, M40-M41 tooling, M42-M45 architecture, M46 cross-platform, M47-M48 Metal, M49 UI (M50 before the renumbering of 2026-12-24);
   - [ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) holds the protocol;
   - the [audit](docs/audit/2026-12-codebase-audit.md) is the evidence base.
-- **Deferred engine stages:** M36 clouds, M37 particles, M25 reference scene, M23 spotlights, Phase 14 animation. They resume when the human chooses.
+- **Current objective:** M36 volumetric clouds and weather ([0052](.specify/specs/0052-volumetric-clouds/spec.md)), resumed by the human on 2026-12-26.
+- **Deferred engine stages:** M37 particles, M25 reference scene, M23 spotlights, Phase 14 animation. They resume when the human chooses.
 - **Pending human decisions:** none. [ADR-0043 Decision 6](docs/decisions/ADR-0043-backend-neutral-rhi.md) records the dedicated Vulkan transfer queue deferral until world partition profiling.
   Settled on 2026-12-18 for 0044:T006: the bindless table holds
   separate textures plus a small set of samplers ([probe report](.specify/specs/0044-backend-neutral-rhi/research.md#metal-probe-t003-2026-12-18-slangc-2026131-on-windows)).
@@ -42,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0050:T005a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t005a-t006-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+**Only allowed action:** `/next` — deliver 0050:T005a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t005a-t006-converge`); once it is MERGED, M36 opens with 0052:T001 (Add a repeating sampler and 8-bit 3D images to the RHI).

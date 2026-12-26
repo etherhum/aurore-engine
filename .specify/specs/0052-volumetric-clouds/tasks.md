@@ -1,8 +1,8 @@
-# Tasks: 0052 - Volumetric clouds
+# Tasks: 0052 - Volumetric clouds and weather
 
 Milestone: M36
 Feature-ID: F5201
-Status: DRAFT
+Status: APPROVED
 
 ## Shared task contract
 
@@ -15,23 +15,23 @@ Status: DRAFT
   Weight: light
   Host: mac
   Depends on: none
-  Requirements: spec.md R9; D7
+  Requirements: spec.md R10; D7
   Scope: `StaticSampler::LinearRepeat` and `R8G8B8A8_UNORM` in `create_sampled_image`, on Vulkan, Metal and the fakes. Other formats stay refused.
   Read: engine/rhi/include/aurore/rhi/bind_group.hpp, engine/rhi/include/aurore/rhi/descriptor.hpp, engine/rhi/vulkan/src/vulkan_resources.cpp, engine/rhi/metal/src/metal_bind_groups.cpp, tests/gpu_bench.hpp.
   Acceptance: A conformance case writes an 8-bit 3D image in a compute pass and reads it across its border with the repeating sampler. Sizes in bytes follow the format.
-  Validation: M with -L rhi and the GPU suite on the Mac with Metal validation; Windows in T008; P.
+  Validation: M with -L rhi and the GPU suite on the Mac with Metal validation; Windows in T011; P.
   Evidence: pending
   PR: pending
 
-- [ ] T002 — Save clouds in the scene and edit them.
+- [ ] T002 — Save clouds and weather in the scene.
   Weight: heavy
   Host: any
   Depends on: T001
-  Requirements: spec.md R7; D5, D6
-  Scope: `world::CloudSettings` with its fields, scene version 7 with its migration, the "Clouds" section with undo, Play and Stop, the committed scenes written again at version 7. Nothing is drawn yet.
-  Read: engine/world/include/aurore/world/fog_settings.hpp, engine/scene_io/src/fog_settings.cpp, engine/scene_io/src/scene_migration.cpp, editor/fog_authoring.hpp, editor/sky_panel.cpp, engine/world/include/aurore/world/fields.hpp.
-  Acceptance: A version 6 scene loads without clouds and unchanged. Clouds survive save, load, undo, Play and Stop. A malformed entry gives one warning and no clouds.
-  Validation: M with -L scene_io and -L editor, P.
+  Requirements: spec.md R7, R8; D5, D5a, D5b, D6
+  Scope: Cloud settings, weather states and the sequence in `world` with their fields, the function from time to clouds, fog and wind, scene version 7 with its migration, the committed scenes written again. Nothing is drawn and no editor section.
+  Read: engine/world/include/aurore/world/fog_settings.hpp, engine/scene_io/src/fog_settings.cpp, engine/scene_io/src/scene_migration.cpp, engine/world/include/aurore/world/fields.hpp.
+  Acceptance: A version 6 scene loads unchanged, without clouds or weather. Both entries survive save and load. A malformed entry gives one warning and is dropped. The function is continuous over a whole sequence and gives the same result for the same time.
+  Validation: M with -L scene_io and -L world, P.
   Evidence: pending
   PR: pending
 
@@ -39,11 +39,11 @@ Status: DRAFT
   Weight: heavy
   Host: mac
   Depends on: T002
-  Requirements: spec.md R1, R2, R3, R9; D1
-  Scope: `CloudFeature`: the noises, the density and its C++ twin, the march at reduced resolution with its light, the drawing in the post pass before the fog, the drift with the wind. No history, shadows or sky light.
-  Read: engine/scene_renderer/src/features/fog_feature.cpp, engine/scene_renderer/src/scene_renderer.cpp (begin_frame, add_passes), shaders/post_process.frag.slang, shaders/atmosphere_common.slang, shaders/frame_block.slang.
-  Acceptance: Clouds show from below, inside and above, at noon and at sunset, behind terrain and in front of the sun's disc. The shader and its C++ twin give the same density. The nine present cases change no pixel. Clean API validation.
-  Validation: M with -L scene_renderer and -L lighting, MG, U, P.
+  Requirements: spec.md R1, R2, R3, R7, R10; D1
+  Scope: `CloudFeature`: map, noises, density and its C++ twin, the march at half resolution with its light, the drawing in the post pass, the drift with the wind, the "Clouds" section with undo, Play and Stop. No history, near volume, shadows or sky light.
+  Read: engine/scene_renderer/src/features/fog_feature.cpp, engine/scene_renderer/src/scene_renderer.cpp (begin_frame, add_passes), shaders/post_process.frag.slang, shaders/atmosphere_common.slang, shaders/frame_block.slang, editor/sky_panel.cpp, editor/fog_authoring.hpp.
+  Acceptance: Both layers show at noon and at sunset, behind terrain and in front of the sun's disc, and fade into the haze. The shader and its C++ twin give the same density. An edit is one undo step. The nine present cases change no pixel. Clean API validation.
+  Validation: M with -L scene_renderer, -L lighting and -L editor, MG, U, P.
   Evidence: pending
   PR: pending
 
@@ -51,30 +51,42 @@ Status: DRAFT
   Weight: heavy
   Host: mac
   Depends on: T003
-  Requirements: spec.md R3, R4, R8; D2
-  Scope: The march at quarter resolution, the history with its movement and rejection, enlargement by depth, the `clouds` group of the quality profile.
-  Read: engine/scene_renderer/src/features/fog_feature.cpp (history), engine/scene_renderer/include/aurore/scene_renderer/quality.hpp, plan.md "Design".
-  Acceptance: A camera at rest settles to a still image. A fast turn, a move behind a ridge and a cut leave no visible trail. Two runs of a scenario give the same image. The time of each pass is recorded once per quality level.
+  Requirements: spec.md R3, R4, R9; D2
+  Scope: The history with its movement and limits, the placement of rays when 1 in 4 is marched, the enlargement by depth, the `clouds` group of the quality profile.
+  Read: engine/scene_renderer/src/features/fog_feature.cpp (history), engine/scene_renderer/include/aurore/scene_renderer/quality.hpp, research.md (Rockstar, march).
+  Acceptance: A camera at rest settles to a still image without grain. A fast turn, a move behind a ridge or leaves, and a cut leave no visible trail. Two runs of a scenario give the same image. The time of each level is recorded once.
   Validation: M with -L scene_renderer, MG, U, P.
   Evidence: pending
   PR: pending
 
-- [ ] T005 — Let the clouds shade the ground and the fog.
+- [ ] T005 — Fill the inside of the clouds.
   Weight: heavy
   Host: mac
   Depends on: T004
-  Requirements: spec.md R5, R9; D3
-  Scope: The shadow map of the clouds and its use for the sun in the lit surfaces, terrain, plants, grass and fog.
-  Read: shaders/lit_common.slang, shaders/terrain.frag.slang, shaders/fog_inject.comp.slang, shaders/post_process.frag.slang (apply_fog).
+  Requirements: spec.md R3, R10; D1, D2
+  Scope: Clouds in the near volume of the fog, also in a scene without fog, and the hand-over to the march.
+  Read: shaders/fog_inject.comp.slang, shaders/fog_common.slang, engine/scene_renderer/src/features/fog_feature.cpp (prepare), shaders/post_process.frag.slang (sample_fog_volume).
+  Acceptance: The camera flies from the ground through a cloud and above it: no break, ring or doubled density at the hand-over, and shape and light inside. A scene without clouds changes no pixel.
+  Validation: M with -L scene_renderer and -L lighting, MG, U with a flight, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T006 — Let the clouds shade the ground and the fog.
+  Weight: heavy
+  Host: mac
+  Depends on: T005
+  Requirements: spec.md R5, R10; D3
+  Scope: The shadow map of the clouds and its use for the sun in lit surfaces, terrain, plants, grass, the near volume and the analytic fog.
+  Read: shaders/lit_common.slang, shaders/terrain.frag.slang, shaders/fog_inject.comp.slang, shaders/post_process.frag.slang (apply_fog), research.md (Rockstar, shadows).
   Acceptance: Shadows lie under their clouds for a high and a low sun, move with them and do not swim when the camera moves. Fog shows shafts between clouds. Without clouds no pixel changes.
   Validation: M with -L scene_renderer, MG, U, P.
   Evidence: pending
   PR: pending
 
-- [ ] T006 — Light the scene with the cloudy sky.
+- [ ] T007 — Light the scene with the cloudy sky.
   Weight: heavy
   Host: mac
-  Depends on: T005
+  Depends on: T006
   Requirements: spec.md R6; D4
   Scope: Clouds in the source cube of the sky's environment, and its repeated rebuild in slices while they move.
   Read: engine/scene_renderer/src/features/sky_environment_feature.cpp, shaders/atmosphere_sky_cube.comp.slang, ADR-0033 section 4.
@@ -83,35 +95,59 @@ Status: DRAFT
   Evidence: pending
   PR: pending
 
-- [ ] T007 — Set the look and the time, with a cloud scene.
+- [ ] T008 — Add the thin high clouds.
+  Weight: light
+  Host: mac
+  Depends on: T007
+  Requirements: spec.md R1, R2; D1
+  Scope: One flat layer at 8 km with its own map, coverage setting and the light of the other clouds, also in the sky light.
+  Read: research.md (Rockstar, thin high clouds), plan.md "Design".
+  Acceptance: Thin clouds show between and above the others, take the colour of a low sun, and move with the wind. Coverage 0 costs nothing.
+  Validation: M with -L scene_renderer, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T009 — Change the weather.
   Weight: heavy
   Host: mac
-  Depends on: T006
-  Requirements: spec.md R1, R2, R4, R8; D8
-  Scope: The generated `cloud_scene.json` (the terrain under clouds), defaults and quality levels, two golden cases (noon and sunset) with their Mac references, frame times on the M2 Pro.
+  Depends on: T008
+  Requirements: spec.md R4, R8; D5, D5a, D5b
+  Scope: The five ready states, the "Weather" section with undo, commands to choose a state, the sequence in Play, drift that adds up frame by frame, histories that survive a transition.
+  Read: engine/lighting/src/fog.cpp (fog_history_usable, fog_noise_offset), shaders/wind.slang, editor/play_session.hpp, editor/fog_authoring.hpp, editor/scene_clock.hpp.
+  Acceptance: In Play the sky goes from clear to overcast and back; clouds, fog, plants, shadows and ambient light change without a jump or flicker. Stop restores the scene. The same clock gives the same frame. A scene without weather changes no pixel.
+  Validation: M with -L world, -L editor and -L lighting, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T010 — Set the look, with a cloud scene.
+  Weight: heavy
+  Host: mac
+  Depends on: T009
+  Requirements: spec.md R1, R2, R4, R8, R9; D1, D8
+  Scope: The generated `cloud_scene.json` (the terrain under clouds, with a sequence), the ready states and quality levels, golden cases at noon, at sunset and inside a cloud with their Mac references, frame times on the M2 Pro.
   Read: tests/golden/suite.json, docs/performance/mac-frame-times.md, tests that generate terrain_scene.json.
-  Acceptance: The goal of D8 is met in Release. The human accepts the clouds in motion and the two references.
+  Acceptance: The human accepts the five states in motion and the references, beside photographs or images of Red Dead Redemption 2 kept outside Git. The human sees the frame times of the cloud scene and of a forest under clouds, and decides whether a goal is needed.
   Validation: M, MG with the new cases, U watched by the human, P.
   Evidence: pending
   PR: pending
 
-- [ ] T008 — Prove the clouds on Windows.
+- [ ] T011 — Prove the clouds on Windows.
   Weight: heavy
   Host: windows
-  Depends on: T007
-  Requirements: spec.md R8, R9
-  Scope: The GPU suite with T001's case, the Windows references of the two new cases, the FLIP comparison with the Mac, frame times on the RX 7900 XTX, fixes.
+  Depends on: T010
+  Requirements: spec.md R9, R10
+  Scope: The GPU suite with T001's case, the Windows references of the new cases, the FLIP comparison with the Mac, frame times on the RX 7900 XTX, fixes.
   Read: ADR-0052, tests/golden/suite.json.
   Acceptance: The nine present cases change no pixel. The new ones stay under the FLIP limit and the human accepts them. Vulkan validation is clean.
   Validation: G, P.
   Evidence: pending
   PR: pending
 
-- [ ] T009 — Converge M36.
+- [ ] T012 — Converge M36.
   Weight: light
   Host: any
-  Depends on: T008
-  Requirements: spec.md R1 to R9
+  Depends on: T011
+  Requirements: spec.md R1 to R10
   Scope: Code against spec, plan, tasks and ADR-0055; the full CI matrix; the catalog, the roadmap and the demo.
   Read: plan.md, ADR-0055, constitution section 6.
   Acceptance: No missing requirement or unapproved difference. The full matrix passes on the converging head. The human demo is stated.

@@ -30,6 +30,18 @@ From [mac-frame-times.md](../../../docs/performance/mac-frame-times.md), High, 2
 
 ## External findings
 
+- **Rockstar, Red Dead Redemption 2** ([Bauer 2019](https://advances.realtimerendering.com/s2019/index.htm), slides and notes read): the reference chosen by the human (D1). One system draws clouds and fog, with one model of light:
+  - **Placement:** a 512² map seen from above, over 32x32 km, holds the density of two cloud layers. It is made from masks, noise, weather and time of day.
+  - **Shape:** a small table gives the profile over the height for each kind of cloud. Weather changes blend two tables. 3D Perlin-Worley noise, moved by the wind and a 2D displacement, carves the detail.
+  - **Near and far:** a volume of 160x88x64 before the camera, up to 160 m, holds clouds and fog. A ray march starts where it ends, up to the scene's depth, with steps that are halved at the edge of a cloud.
+  - **March:** half resolution, 1 ray in 4 per frame. The others come from the last frame, limited to their 3x3 neighbours without those at another depth. Rays are placed so that near and far depths are both covered.
+  - **Light:** two octaves of the Henyey-Greenstein phase for multiple scattering (g 0.8 for clouds), a floor for light scattered back, and one density sample towards the sun on top of the shadow map.
+  - **Shadows:** a 768² map with 6 blurred levels stores the depth weighted by transmittance (an exponential shadow map). It serves the ground, the volume and the march.
+  - **Haze:** applied once, at the weighted depth of the ray.
+  - **Thin high clouds:** one flat texture at 8 km, with the same light.
+  - **Sky light:** probes and a small cube around the camera, from a simpler march without detail noise.
+  - **Not repeated here:** no history on the scattered light, because moving lights left trails (our fog has one, ADR-0034).
+  - **Time on a PlayStation 4:** 1.31 ms for the march, 0.23 for its history, 0.16 for the shadow map, 2.6 in all.
 - **Guerrilla, Horizon Zero Dawn** ([Schneider and Vos 2015](https://www.advances.realtimerendering.com/s2015/The%20Real-time%20Volumetric%20Cloudscapes%20of%20Horizon%20-%20Zero%20Dawn%20-%20ARTR.pdf), read):
   - clouds from 1,500 to 4,000 m, drawn in a radius of 35 km;
   - a 128³ noise with four channels (Perlin-Worley and Worley), a 32³ one with three for detail, and a map of coverage, rain and type;
@@ -50,3 +62,7 @@ From [mac-frame-times.md](../../../docs/performance/mac-frame-times.md), High, 2
 - **Cost of shadows and light.** Both read the noise again. Each has its own size and rate in the quality level.
 - **Two hosts.** Noise from integer hashes gives the same clouds; small float differences stay under the FLIP limit of ADR-0052.
 - **Metal has no second queue** (deferred in M48), so clouds run in line with the rest on the Mac.
+- **No temporal anti-aliasing.** RDR2 leaves noise for it to remove. Our enlargement must give a clean image by itself.
+- **Weather that changes breaks two present rules:**
+  - `fog_history_usable` drops the fog's history when a setting differs, so in a transition it would be dropped every frame;
+  - `fog_noise_offset` is the wind times the whole time, so a change of wind would make the fog jump. The drift must add up frame by frame.
