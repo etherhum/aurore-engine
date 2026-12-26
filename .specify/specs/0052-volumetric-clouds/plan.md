@@ -46,3 +46,27 @@ scripts/dev.sh build --preset macos-release
 ```bash
 scripts/dev.sh editor --preset macos-release --scene Assets/Scenes/cloud_scene.json
 ```
+
+## Convergence (T012)
+
+The code of M36 was read against R1 to R10, this plan and ADR-0055. No code changed in T012.
+
+| Requirement | Evidence |
+| --- | --- |
+| R1, R2 | T003, T008, T010: both layers and the thin clouds at noon, sunset and low sun; the look accepted by the human |
+| R3 | T003 to T005: behind terrain and through a cloud, on the Mac; T011: a flight through a cloud on Windows, without a spike |
+| R4 | T004: at rest, turns, moves and cuts, at High and Low |
+| R5 | T006: shadows under their clouds at three sun heights, moving with them; shafts in the fog |
+| R6 | T007: a covered sky darkens and greys ambient light and reflections, without a jump |
+| R7, R8 | T002, T003, T009: undo, save and load, Play and Stop, five states, a continuous sequence that repeats |
+| R9 | T004 to T007, T010, T011: each level timed, both hosts recorded, no goal for now (human, 2026-12-26) |
+| R10 | T010, T011, T012: the nine earlier cases keep their image on both hosts (on the Mac within KI-0029), validation clean |
+
+Differences and limits:
+
+- **More than planned:** under a closed cover the air and the far ground take the clouds' light in place of the clear sky's (T010). The sky's light fades from one build to the next (T007). The editor's list of GPU times shows means, so that it stays readable (T007).
+- **Time:** a forest under clouds takes up to 10.5 ms at 1920x1080 on the M2 Pro, so it misses 120 frames per second. 2462x1184 was not measured with clouds.
+- **Low and Medium** march one pixel in four: edges just revealed are rough for some frames.
+- **Shadows** follow single clouds within 6 km of the camera. Farther away the ground gets the mean of the cover.
+- **The pattern** repeats every 32 km, and its seed is fixed: all scenes with the same settings have the same clouds.
+- **Not recorded:** an edit of the Inspector's fields with the pointer in the live window. Tests and commands made the edits.

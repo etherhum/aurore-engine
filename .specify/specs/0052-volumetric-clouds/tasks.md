@@ -161,7 +161,7 @@ Status: APPROVED
   1080p, High, msvc-release: cloud scene 0.59 to 1.05 ms, forest under clouds 1.43 to 1.74 ms (1.22 without weather); table in research.md, "On Windows (T011)". The human was shown the three images beside the Mac ones and accepted them on 2026-12-27 ("Accept and deliver").
   PR: https://github.com/etherhum/aurore-engine/pull/81
 
-- [ ] T012 — Converge M36.
+- [~] T012 — Converge M36.
   Weight: light
   Host: any
   Depends on: T011

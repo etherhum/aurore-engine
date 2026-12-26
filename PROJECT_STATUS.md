@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M36
 - Feature: 0052-volumetric-clouds
-- Task: 0052:T011
-- Execution host: windows
-- Phase: publication
-- Branch: feature/0052-t011-windows-clouds
-- Integration base: 8ffe678bcd789581262d624a9775ecf88f669791
+- Task: 0052:T012
+- Execution host: mac
+- Phase: implementation
+- Branch: feature/0052-t012-converge
+- Integration base: 533ecd7b4bcdd493f6cae6f9173f9fcab26fd465
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T011's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0052-t011-windows-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0052:T012 (Converge M36) [Host: any] on branch `feature/0052-t012-converge`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T011's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0052-t011-windows-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0052:T012 (Converge M36) [Host: any] on branch `feature/0052-t012-converge`.
