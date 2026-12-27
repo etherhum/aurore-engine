@@ -4,7 +4,8 @@
 static const uint kParticleDust = 0;
 static const uint kParticlePollen = 1;
 static const uint kParticleRain = 2;
-static const uint kParticleKindCount = 3;
+static const uint kParticleSnow = 3;
+static const uint kParticleKindCount = 4;
 static const uint kParticleGroupSize = 64; // threads of the simulation
 
 // One slot. The simulation moves `position` and the splash from frame to frame and writes the rest
@@ -29,8 +30,8 @@ struct ParticleKind {
     float in_use;     // slots, the last one in part
     float drift_share;   // of ParticleParams::drift
     float opacity;       // of a particle as wide as it is drawn
-    float splash_radius; // m; 0 for what the map from above does not stop
-    float _pad0;
+    float splash_radius; // m; 0 for what lands without one
+    uint falls;          // 1 for what falls from the sky, which the map from above stops
 };
 
 struct ParticleParams {

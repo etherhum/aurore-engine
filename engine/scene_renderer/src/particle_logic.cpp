@@ -72,14 +72,26 @@ constexpr std::array<ParticleKind, kParticleKindCount> kKinds = {{
      .turbulence = 0.4F,
      .drift_share = 1.5F,
      .opacity = 0.6F,
-     .splash_radius = 0.04F},
+     .splash_radius = 0.04F,
+     .falls = 1},
+    // Snow: loose white flakes, which the air carries more than they fall. They shine against the
+    // sun, but less than dust.
+    {.albedo = {0.95F, 0.97F, 1.0F},
+     .anisotropy = 0.3F,
+     .box_size = 20.0F,
+     .radius = 0.012F,
+     .fall_speed = 1.0F,
+     .turbulence = 0.7F,
+     .drift_share = 1.0F,
+     .opacity = 1.0F,
+     .falls = 1},
 }};
 
 } // namespace
 
 std::array<std::uint32_t, kParticleKindCount>
 particle_slots(const ParticleQuality& quality) noexcept {
-    return {quality.dust_slots, quality.pollen_slots, quality.rain_slots};
+    return {quality.dust_slots, quality.pollen_slots, quality.rain_slots, quality.snow_slots};
 }
 
 float particles_in_use(float amount, std::uint32_t slots) noexcept {
@@ -123,7 +135,8 @@ ParticleParams make_particle_params(const ParticleInput& input, const ParticleQu
              .time = params.time});
         put_vec3(params.drift, wind * (gust * kParticleWindShare));
     }
-    const std::array<float, kParticleKindCount> amounts = {input.dust, input.pollen, input.rain};
+    const std::array<float, kParticleKindCount> amounts = {input.dust, input.pollen, input.rain,
+                                                           input.snow};
     const std::array<std::uint32_t, kParticleKindCount> slots = particle_slots(quality);
     for (std::size_t kind = 0; kind < kKinds.size(); ++kind) {
         params.kinds[kind] = kKinds[kind];

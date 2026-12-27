@@ -1,7 +1,7 @@
 // particles.comp.slang - moves the particles of one kind around the camera and lights each where it is
 // (ADR-0056 Decisions 1, 2 and 4). A particle keeps its slot, so the same clock gives the same
-// image. Rain stops at the map from above (Decision 3): a drop below the highest surface is not
-// drawn, and one that has just crossed it leaves a splash there. The colour is the light it scatters
+// image. Rain and snow stop at the map from above (Decision 3): what is below the highest surface is
+// not drawn, and a drop that has just crossed it leaves a splash there. The colour is the light it scatters
 // to the camera, pre-exposed, behind the fog and the haze in front of it: albedo * (the sun, shadowed
 // by the scene and the clouds, and the point lights of its cluster, each times the Henyey-Greenstein
 // phase, plus the mean radiance around it).
@@ -110,6 +110,8 @@ void main(uint3 id : SV_DispatchThreadID) {
             particle.landing.y -= height_over_cover(particle.landing);
             particle.splash = 1.0;
         }
+    }
+    if (kind.falls != 0u) {
         covered = height_over_cover(particle.position) < 0.0;
     }
     particle.radius = 0.0;
