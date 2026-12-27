@@ -389,6 +389,9 @@ void make_part_versions(const MeshData& mesh, const std::uint32_t number, PlantV
 
 PlantVersions make_plant_versions(const MeshData& mesh, const std::atomic<bool>* cancelled) {
     PlantVersions made;
+    if (!mesh.skin.empty()) {
+        return made; // the new vertices would have no weights
+    }
     for (std::uint32_t number = 0; number < mesh.sub_meshes.size(); ++number) {
         if (is_set(cancelled)) {
             break;

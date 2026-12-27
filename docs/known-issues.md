@@ -311,9 +311,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   approved multi-primitive/node-hierarchy static import and it is delivered:
   the importer reads every primitive of the imported nodes' meshes and the node
   tree (0020:T002, PR#105), and `File > Import Mesh...` places the hierarchy as
-  editable entities (0020:T003a, PR#109); materials, textures, skinning and
-  animation stay out of scope and are still rejected or ignored with a
-  diagnostic.
+  editable entities (0020:T003a, PR#109). Since 0054:T001 a model with one skin
+  comes with its skeleton and clips ([ADR-0057](decisions/ADR-0057-skeletal-animation.md)).
+  Materials and textures are ignored, and morph targets, several skins and
+  animations without a skin are refused, each with a diagnostic.
 - **Revisit:** real authored content needs more than that slice; schedule
   the requirement through the asset/animation roadmap, with format and
   ownership approval where needed. A limitation is not proof of malformed

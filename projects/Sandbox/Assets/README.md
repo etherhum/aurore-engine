@@ -256,6 +256,25 @@ weather states in autumn colours, with thinner clouds in the storm and the snow.
 goes from calm to a storm to snow and back in 95 s. The generator in `tests/test_particle_scene.cpp`
 rebuilds it byte for byte with its three sidecar files.
 
+## Characters (0054:T001, ADR-0057)
+
+### `Characters/Mannequin`
+
+Source: the free set of the [Universal Animation Library](https://quaternius.itch.io/universal-animation-library)
+by Quaternius, `Universal Animation Library[Standard].zip` (SHA-256
+`cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724`), fetched 2026-12-28 with the
+human's approval. `UAL1_Standard.glb` is its `Unreal-Godot/UAL1_Standard.glb`, byte-identical:
+7,618,436 bytes, SHA-256 `69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997`. The
+mannequin is 1.83 m high and has 13,744 triangles, 65 joints and 43 clips that stay on the spot.
+The `_RM` file with root motion, the FBX files and the setup pictures are not committed.
+
+`Mannequin_Main.material.json` and `Mannequin_Joints.material.json` are project-authored. They hold
+the colours and the roughness of the file's own two materials, which the importer ignores (KI-0011):
+the first belongs to `Primitive 0`, the second to `Primitive 1`.
+
+Licence: `License.txt` in the download says "CC0 1.0 Universal (CC0 1.0) Public Domain Dedication".
+Credit is not required; courtesy credit: "Universal Animation Library by Quaternius, CC0".
+
 ## Environments (0024:T002, ADR-0023 sections 1 and 2)
 
 Added 2026-11-28. An environment asset is a Radiance `.hdr` file (RGBE, run-length encoded,

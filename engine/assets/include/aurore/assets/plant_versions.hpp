@@ -31,7 +31,8 @@ struct PlantVersions {
 // stops earlier when a step no longer removes much, would leave too few triangles or would change
 // the area by more than a tenth. The vertices stay inside the part's bounds, so culling with those
 // bounds stays right. The same mesh gives the same bytes on one host. A CPU job without shared
-// state: any thread may run it. Once `cancelled` is true it returns soon, with a result to drop.
+// state: any thread may run it. A skinned mesh gets none. Once `cancelled` is true it returns soon,
+// with a result to drop.
 [[nodiscard]] PlantVersions make_plant_versions(const MeshData& mesh,
                                                 const std::atomic<bool>* cancelled = nullptr);
 

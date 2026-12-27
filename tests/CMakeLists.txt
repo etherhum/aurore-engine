@@ -108,6 +108,7 @@ add_executable(aurore_cpu_tests
     test_log_ring.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
+    test_gltf_skin.cpp
     test_shader_reflection.cpp
     test_shader_permutation.cpp
     test_shader_cache.cpp

@@ -359,7 +359,7 @@ TEST_CASE("every unsupported input is refused with its own kind, naming the file
         ImportErrorKind kind;
     };
     const std::array<Case, 23> cases{{
-        {"reject_skin.gltf", ImportErrorKind::Skin},
+        {"reject_skin.gltf", ImportErrorKind::InvalidAttribute},
         {"reject_animation.gltf", ImportErrorKind::Animation},
         {"reject_morph_targets.gltf", ImportErrorKind::MorphTargets},
         {"reject_sparse.gltf", ImportErrorKind::SparseAccessor},
