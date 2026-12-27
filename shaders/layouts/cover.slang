@@ -11,7 +11,7 @@ struct CoverParams {
     float depth_range;    // from there down to a depth of 1, where there is no surface
     uint flags;           // kCover*
     uint size;            // texels per side
-    float _pad0;
+    float wetness; // of the surfaces under the open sky, [0, 1]; also without a readable map
 };
 
 // cover_view.frag.slang.

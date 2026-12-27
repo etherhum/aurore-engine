@@ -67,7 +67,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 2, grass 143 or 144 from run to run and grass_low 124 stay within KI-0029. All pass with shader validation. Not run: Vulkan on Windows (T010). The size, number and opacity of the drops are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/90
 
-- [ ] T005 — Wet the surfaces.
+- [x] T005 — Wet the surfaces.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -76,8 +76,10 @@ Status: APPROVED
   Read: shaders/lit_common.slang, shaders/terrain.frag.slang, shaders/textured_mesh.frag.slang, shaders/frame_block.slang, research.md (Lagarde, wet surfaces).
   Acceptance: Open ground darkens and shines within the rain and dries after it. Ground under a roof stays dry, with a soft border. Metals do not darken. Without rain no pixel changes, and the time of the main pass is recorded once with and without.
   Validation: M with -L scene_renderer and -L lighting, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `3d64b368`, M2 Pro, macos-debug: the 357 tests of scene_renderer, lighting and gpu_layouts pass. On the GPU, under Metal shader validation, open ground darkens and shines, ground under a roof keeps every pixel, the border between is soft, metal grows brighter, and the dried ground is the dry one again. clang-format and clang-tidy are clean.
+  Scenarios: courtyard, fog, terrain, forest and storm wet and dry. The courtyard dries to the image before the rain, with no pixel changed. Live editor session with rain, undo, Play and Stop, no validation message. Main pass at 1920x1080, dry and wet: foliage 2.59 and 3.04 ms, grass 1.41 and 1.72, terrain 2.01 and 2.20.
+  Golden: nine of the twelve cases change no pixel; foliage 2 and grass 142 to 145 are KI-0029's noise. grass_low has 125 instead of 124: one pixel, by 1/255, from the shader's new compilation. All pass with shader validation. Not run: Vulkan on Windows (T010). Covered ground fades to wet from 22 to 30 m, where the map ends. The strengths and times are working values for T009.
+  PR: https://github.com/etherhum/aurore-engine/pull/91
 
 - [ ] T006 — Let it snow.
   Weight: light

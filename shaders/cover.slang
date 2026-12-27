@@ -4,7 +4,7 @@ import layouts.cover;
 
 // The height of the highest surface over or under `place` (world x and z), or the map's lowest
 // height where there is none, outside the map and without a map.
-float cover_height(CoverParams params, DepthTexture2D map, float2 place) {
+float cover_height(CoverParams params, Texture2D<float> map, float2 place) {
     const float bottom = params.top - params.depth_range;
     const float2 uv = (place - params.center) * params.inverse_extent + 0.5;
     if ((params.flags & kCoverReadable) == 0u || any(uv < 0.0) || any(uv >= 1.0)) {

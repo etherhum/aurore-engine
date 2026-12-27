@@ -1,11 +1,13 @@
 // The scene renderer's frame block (ADR-0043 Decisions 2 and 5, 0044:T007): the lights and their
-// clusters, the sun's cascades and shadow map, the environment, the atmosphere, the fog and the
-// clouds' shadows of one frame, read by every pass that shades. SceneRenderer::frame_block gives it
-// whole, with black images where a frame has no environment, sky, fog volume or clouds. A pass that
-// writes one of these resources (the light culling, the atmosphere lookups, the fog integration, the
-// clouds' shadows) does not bind this block: it names what it reads in its own.
+// clusters, the sun's cascades and shadow map, the environment, the atmosphere, the fog, the clouds'
+// shadows and the map from above of one frame, read by every pass that shades.
+// SceneRenderer::frame_block gives it whole, with black images where a frame has no environment, sky,
+// fog volume, clouds or map. A pass that writes one of these resources (the light culling, the
+// atmosphere lookups, the fog integration, the clouds' shadows, the map from above) does not bind
+// this block: it names what it reads in its own.
 import layouts.atmosphere;
 import layouts.clouds;
+import layouts.cover;
 import layouts.environment;
 import layouts.fog;
 import layouts.lighting;
@@ -40,6 +42,9 @@ struct FrameResources {
 
     StructuredBuffer<CloudShadowParams> cloud_shadow; // one record
     Texture2D<float4> cloud_shadow_map;               // cloud_shadow.slang reads it
+
+    StructuredBuffer<CoverParams> cover; // one record, with the wetness of the surfaces
+    Texture2D<float> cover_map;          // wet_surface.slang reads it
 
     SamplerState linear_clamp;
 };

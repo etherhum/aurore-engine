@@ -68,7 +68,7 @@ void SceneOpaqueFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textu
     // The sky background reads the sky view and the transmittance toward the sun.
     for (const rg::GraphImageHandle image :
          {textures.shadow_map, textures.cloud_shadow, textures.sky_view, textures.transmittance,
-          textures.environment_specular, textures.environment_brdf}) {
+          textures.environment_specular, textures.environment_brdf, textures.cover_map}) {
         if (image.valid()) {
             pass.images.push_back({.image = image});
         }

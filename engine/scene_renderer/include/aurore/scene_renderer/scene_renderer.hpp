@@ -137,7 +137,8 @@ struct FrameInput {
     // load, Play start and Stop) and when the fog, the clouds or the weather were edited, never
     // for a weather that changes by itself. The renderer resets on its own for an exposure or size
     // change and a camera cut
-    // (lighting::fog_history_usable, lighting::cloud_history_usable).
+    // (lighting::fog_history_usable, lighting::cloud_history_usable). The ground is then as wet as
+    // the rain leaves it, without the time that this takes (cover_logic.hpp).
     bool reset_fog_history = false;
     // The clock of the wind (seconds, any origin). The noise of the fog and the clouds move by
     // their wind times what it advances between two frames. Non-finite counts as 0.
@@ -339,7 +340,7 @@ public:
     [[nodiscard]] std::span<const rhi::BindGroupResource> scene_block();
 
     // This frame's map from above, for a pass that reads it with shaders/cover.slang after the
-    // frame's own; no image and a zeroed record when the frame has none.
+    // frame's own; no image, and only the wetness in the record, when the frame has none.
     [[nodiscard]] CoverMap cover_map() const noexcept;
 
     [[nodiscard]] const FrameStats& frame_stats() const noexcept;

@@ -408,7 +408,12 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     put(record_offsets_.terrain, &terrain_record_, sizeof(terrain_record_));
     put(record_offsets_.vegetation, &frame_->vegetation, sizeof(frame_->vegetation));
     put(record_offsets_.particles, &particle_record_, sizeof(particle_record_));
-    const CoverParams cover = cover_feature_->map().params;
+    CoverMap cover_map = cover_feature_->map();
+    CoverParams& cover = cover_map.params;
+    const bool cover_readable = cover_feature_->readable(*frame_, frame_->view);
+    if (!cover_readable) {
+        cover.flags = 0;
+    }
     put(record_offsets_.cover, &cover, sizeof(cover));
     const std::size_t light_bytes = std::span(frame_->lights.lights).size_bytes();
     put(record_offsets_.lights, frame_->lights.lights.data(), light_bytes);
@@ -472,6 +477,8 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         {"cloud_shadow", frame_->cloud_shadow_record},
         {"cloud_shadow_map",
          image_or(frame_->cloud_shadows, cloud_feature_->shadow_map(), black_image_)},
+        {"cover", frame_->cover_record},
+        {"cover_map", image_or(cover_readable, cover_map.image, black_image_)},
         {"linear_clamp", rhi::StaticSampler::LinearClamp}};
     scene_block_ = {
         {"materials", record(record_offsets_.materials,
@@ -510,8 +517,8 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
         throw std::invalid_argument("SceneRenderer::add_passes: the output size must be the render "
                                     "size, there is no upscaling pass");
     }
-    ensure_frame_uploaded();
     frame_->view = view;
+    ensure_frame_uploaded();
     frame_->sky_view_written = false;
 
     FrameTextures textures;

@@ -22,7 +22,7 @@ struct PassResources {
     StructuredBuffer<ParticleParams> params; // one record
     RWStructuredBuffer<Particle> particles;
     StructuredBuffer<CoverParams> cover; // one record
-    DepthTexture2D cover_map;            // unread unless the record is readable
+    Texture2D<float> cover_map;            // unread unless the record is readable
 };
 
 ParameterBlock<PassResources> pass;
