@@ -24,7 +24,8 @@ public:
     [[nodiscard]] TerrainParams prepare(FrameView& frame, const TerrainInput* terrain);
 
     void draw(rhi::CommandList& cmd, const FrameView& frame) const;
-    void draw_shadow(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t cascade) const;
+    // Into a cascade or kAboveView.
+    void draw_shadow(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t view) const;
 
 private:
     std::array<OwnedPipeline, kLitModes.size()> lit_pipelines_;

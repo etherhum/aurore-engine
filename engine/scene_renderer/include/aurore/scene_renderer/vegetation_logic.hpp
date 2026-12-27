@@ -6,7 +6,7 @@
 // mirrors (shaders/vegetation_cull.comp.slang), so they are tested window-free.
 //
 // The vegetation buffer (one per scene, recreated when the plants change) holds, at the byte
-// offsets VegetationParams names: the indirect arguments (kVegetationViewCount views x draws x
+// offsets VegetationParams names: the indirect arguments (kVegetationMaxViewCount views x draws x
 // kVegetationVersionCount versions x rhi::kDrawIndexedIndirectCommandSize), the plant type table
 // (VegetationTypeRecord), the draw table (VegetationDrawRecord, one per plant type and mesh
 // primitive), the stored instances sorted by plant type (VegetationInstance) and the culled output
@@ -48,6 +48,8 @@ inline constexpr double kWindPeriodSeconds = 4096.0;
 // The views the pass culls for: the main view (0) and the sun cascades (1 to kCascadeCount).
 using gpu_layouts::kVegetationViewCount;
 static_assert(kVegetationViewCount == 1 + shadows::kCascadeCount);
+// The same with the map from above, in a frame that draws it: the last view.
+using gpu_layouts::kVegetationMaxViewCount;
 // The fraction of a plant type's draw distance over which it fades out (ADR-0037 section 3).
 inline constexpr float kVegetationFadeFraction = 0.1F;
 // The versions of a plant part: the original, then up to three simplified ones (ADR-0053).
@@ -215,9 +217,11 @@ struct VegetationBufferLayout {
 
 // The layout and initial bytes of `input` (precondition: vegetation_input_error is empty). The
 // instances are sorted by plant type (stable), each draw's slot range holds as many slots as its
-// type has instances, and `slot_bases` receives one slot base per draw.
-[[nodiscard]] VegetationBufferLayout
-build_vegetation_buffer(const VegetationInput& input, std::vector<std::uint32_t>& slot_bases);
+// type has instances, and `slot_bases` receives one slot base per draw. `above` leaves room for the
+// instances of the map from above.
+[[nodiscard]] VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
+                                                             std::vector<std::uint32_t>& slot_bases,
+                                                             bool above = false);
 
 // The record for one frame: the main view's view-projection, the cascades' (empty = no shadow
 // views), the camera position, the layout of the current buffer and the wind (the input's wind,
@@ -229,6 +233,12 @@ make_vegetation_params(const VegetationInput& input, const VegetationBufferLayou
                        std::span<const shadows::ShadowCascadeData> cascades,
                        core::Vec3 camera_position, double time_seconds = 0.0,
                        const VegetationQuality& quality = {}, std::uint32_t view_height = 0);
+
+// Adds the map from above to a record: its view-projection and the size of its texels (m). It takes
+// every plant inside its planes, whatever the draw distance and the shadows, and at rest, so what
+// it holds does not depend on the camera or the time.
+void add_view_from_above(VegetationParams& params, const core::Mat4& view_projection,
+                         float texel_size, const VegetationQuality& quality = {}) noexcept;
 
 // The wind clock of `time_seconds` (any origin): wrapped into [0, kWindPeriodSeconds); a
 // non-finite time is 0.
@@ -281,7 +291,8 @@ struct WindState {
 [[nodiscard]] bool sphere_outside_view(const core::Mat4& view_projection, core::Vec3 center,
                                        float radius, bool depth_planes) noexcept;
 
-// The culling decision of one plant for one view (0 = the main view, which has depth planes):
+// The culling decision of one plant for one view (0 = the main view, which has depth planes; the
+// map from above only looks at the sphere):
 // within its type's draw distance of the camera, a shadow caster when view > 0, and its sphere
 // (radius x scale around its position) not outside the view.
 [[nodiscard]] bool vegetation_visible(const VegetationParams& params,

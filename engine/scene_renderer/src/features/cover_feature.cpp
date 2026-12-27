@@ -1,0 +1,202 @@
+#include "cover_feature.hpp"
+
+#include <aurore/core/logging.hpp>
+
+#include <algorithm>
+#include <exception>
+#include <span>
+#include <utility>
+
+#include "generated_instances.hpp"
+
+namespace aurore::scene_renderer {
+
+namespace rg = render_graph;
+
+namespace {
+
+// Whether what falls in this frame may land on something, or the map itself is shown.
+[[nodiscard]] bool needs_cover(const FrameInput& input) noexcept {
+    const ParticleInput* const particles = input.particles;
+    return input.debug_cover ||
+           (particles != nullptr &&
+            (particles->leaves > 0.0F || particles->rain > 0.0F || particles->snow > 0.0F));
+}
+
+} // namespace
+
+CoverFeature::CoverFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders, bool enabled,
+                           rhi::Format output_format)
+    : device_(device) {
+    if (!enabled) {
+        return;
+    }
+    rhi::GraphicsPipelineDesc desc{};
+    desc.vertex_shader = shaders.load("environment_background.vert");
+    desc.fragment_shader = shaders.load("cover_view.frag");
+    desc.topology = rhi::PrimitiveTopology::TriangleList;
+    desc.polygon_mode = rhi::PolygonMode::Fill;
+    desc.cull_mode = rhi::CullMode::None;
+    desc.depth_test_enable = false;
+    desc.depth_write_enable = false;
+    desc.color_attachment_format = output_format;
+    desc.push_constant_size = sizeof(gpu_layouts::CoverViewPushConstants);
+    view_pipeline_ = {device, device.create_graphics_pipeline(desc)};
+}
+
+void CoverFeature::release() noexcept {
+    map_ = {};
+    size_ = 0;
+    drawn_.reset();
+}
+
+bool CoverFeature::ensure_map(std::uint32_t size) {
+    if (size_ == size) {
+        return map_.handle().valid();
+    }
+    release();
+    size_ = size;
+    try {
+        map_.image = {device_,
+                      device_.create_image({.width = size,
+                                            .height = size,
+                                            .format = rhi::Format::D32_SFLOAT,
+                                            .usage = rhi::ImageUsage::DepthStencilAttachment |
+                                                     rhi::ImageUsage::Sampled,
+                                            .memory = rhi::MemoryUsage::GpuOnly})};
+    } catch (const std::exception& error) {
+        AURORE_LOG_WARN("SceneRenderer", "{}", error.what());
+    }
+    if (!map_.handle().valid()) {
+        AURORE_LOG_WARN("SceneRenderer",
+                        "The map from above ({0} x {0}) could not be created; nothing stops what "
+                        "falls until the quality changes",
+                        size);
+    }
+    return map_.handle().valid();
+}
+
+void CoverFeature::prepare(FrameView& frame, const FrameInput& input) {
+    frame.above.reset();
+    frame.stats.cover_active = false;
+    frame.stats.cover_drawn = false;
+    params_ = {};
+    if (!input.upload_environment) {
+        return;
+    }
+    if (!view_pipeline_.get().valid() || !needs_cover(input) ||
+        !core::is_finite(frame.camera.position)) {
+        release();
+        return;
+    }
+    const std::uint32_t size = frame.quality.particles.cover_size;
+    if (!ensure_map(size)) {
+        return;
+    }
+    content_ = content_of(frame, input);
+    params_ = make_cover_params(content_.center, size);
+    frame.stats.cover_active = true;
+    if (drawn_ != content_) {
+        frame.stats.cover_drawn = true;
+        frame.above = AboveView{.view_projection = cover_view_projection(content_.center),
+                                .texel_size = kCoverExtent / static_cast<float>(size)};
+    }
+}
+
+CoverFeature::Content CoverFeature::content_of(FrameView& frame, const FrameInput& input) const {
+    Content content;
+    content.center = cover_center(drawn_.has_value() ? std::optional(drawn_->center) : std::nullopt,
+                                  frame.camera.position);
+    content.quality = frame.quality;
+    const core::Mat4 view_projection = cover_view_projection(content.center);
+    bool masked = false;
+    for (std::size_t i = 0; i < frame.plan.draws.size(); ++i) {
+        const Draw& draw = frame.plan.draws[i];
+        // The editor's own markers cast no shadow, and nothing lands on them.
+        if (!draw.casts_shadow ||
+            (draw.bounds.valid && box_outside_view(view_projection * draw.model, draw.bounds.min,
+                                                   draw.bounds.max, false))) {
+            continue;
+        }
+        frame.culling.views[i] |= cascade_view(kAboveView);
+        masked |= draw.alpha_masked;
+        content.meshes.push_back(
+            {.position_buffer = draw.position_buffer,
+             .index_buffer = draw.index_buffer,
+             .first_index = draw.first_index,
+             .index_count = draw.index_count,
+             .material_index = draw.alpha_masked ? draw.material_index : 0U,
+             .texture_index = draw.alpha_masked ? draw.bindless_texture_index : 0U,
+             .model = draw.model});
+    }
+    if (input.terrain != nullptr) {
+        content.terrain_translation = input.terrain->translation;
+        for (const TerrainChunk& chunk : input.terrain->chunks) {
+            if (!box_outside_view(view_projection, chunk.bounds_min + input.terrain->translation,
+                                  chunk.bounds_max + input.terrain->translation, false)) {
+                content.chunks.push_back(chunk.lods[0].vertex_buffer);
+            }
+        }
+    }
+    if (input.vegetation != nullptr) {
+        content.plants_revision = input.vegetation->revision;
+        masked |= std::ranges::any_of(input.vegetation->draws, &VegetationDrawInput::alpha_masked);
+    }
+    if (masked) {
+        const std::span<const std::byte> bytes = std::as_bytes(input.materials);
+        content.materials.assign(bytes.begin(), bytes.end());
+    }
+    return content;
+}
+
+void CoverFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
+                              const FrameView& frame,
+                              const std::function<void(rhi::CommandList&)>& draw_casters) {
+    if (!frame.stats.cover_active) {
+        return;
+    }
+    textures.cover_map = map_.import_into(graph, "map from above");
+    if (!frame.above.has_value()) {
+        return;
+    }
+    rg::PassDesc pass{.name = "Map from above",
+                      .depth = {{.image = textures.cover_map}},
+                      .execute = [this, draw_casters](rhi::CommandList& cmd) {
+                          draw_casters(cmd);
+                          map_.written = true;
+                          drawn_ = content_;
+                      }};
+    read_generated_instances(pass, textures);
+    graph.add_pass(std::move(pass));
+}
+
+bool CoverFeature::add_view(rg::RenderGraph& graph, const FrameTextures& textures,
+                            const FrameView& frame) {
+    if (!textures.cover_map.valid()) {
+        return false;
+    }
+    graph.add_pass({.name = "Map from above view",
+                    .color = {{.image = frame.view.color, .load = rhi::LoadOp::Discard}},
+                    .images = {{.image = textures.cover_map}},
+                    .execute = [this, &frame](rhi::CommandList& cmd) {
+                        gpu_layouts::CoverViewPushConstants push{};
+                        push.cover = params_;
+                        push.screen_size[0] = static_cast<float>(frame.width);
+                        push.screen_size[1] = static_cast<float>(frame.height);
+                        push.height = frame.camera.position.y;
+                        const rhi::PipelineHandle pipeline = view_pipeline_.get();
+                        cmd.bind_pipeline(pipeline);
+                        cmd.bind_group(
+                            pipeline, "pass",
+                            {{"cover_map", rhi::SampledTextureView{.image = map_.handle()}}});
+                        cmd.push_constants(pipeline, &push, sizeof(push));
+                        cmd.draw(3);
+                    }});
+    return true;
+}
+
+CoverMap CoverFeature::map() const noexcept {
+    return {.image = params_.flags != 0 ? map_.handle() : rhi::ImageHandle{}, .params = params_};
+}
+
+} // namespace aurore::scene_renderer

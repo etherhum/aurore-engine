@@ -23,6 +23,7 @@ Use a nonempty UTF-8 JSON array up to 1 MiB. Only run trusted scenarios. Command
 - Optional `commands` lists objects with a registry `name` and optional `args` object. They run in order before simulation. Operations that open dialogs need a `path`. Unsaved work is dropped without a question. Omit `file.quit` and use the capture fields instead of `capture_view` and `editor.capture`. A failed command ends replay with nonzero status and a frame diagnostic in the log.
 - Optional `input` applies for one frame during Play. `move` is [right, forward] with length at most one. `look` is [right, up] in mouse counts. `jump` is a held boolean with edges derived from consecutive frames. Missing values are neutral.
 - Optional `heatmap: true` selects the cluster light-count debug view for that frame only.
+- Optional `cover: true` shows the map from above in place of the scene for that frame only: the heights around the camera, x to the right and z down. The scale runs from black 16 m below the camera to white 16 m above it. Blue has no surface.
 - Optional `capture: true` writes the current frame after GPU submission. Omission skips capture.
 - Optional `capture_window: true` also writes the whole editor window with its panels, as `window-NNNNN.png`. The panels then take the default layout, whose view starts at frame 1.
 

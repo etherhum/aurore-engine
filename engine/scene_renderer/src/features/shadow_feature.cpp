@@ -77,11 +77,10 @@ void ShadowFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
 }
 
 void ShadowFeature::draw_meshes(rhi::CommandList& cmd, const FrameView& frame,
-                                std::uint32_t cascade) const {
+                                std::uint32_t view) const {
     cmd.bind_pipeline(pipeline_.get());
     gpu_layouts::ShadowPushConstants push{};
-    std::memcpy(push.view_projection, cascades_[cascade].view_projection,
-                sizeof(push.view_projection));
+    std::memcpy(push.view_projection, depth_view_matrix(frame, view), sizeof(push.view_projection));
     cmd.push_constants(pipeline_.get(), &push, sizeof(push));
 
     const rhi::BufferHandle instance_buffer[1] = {frame.instances};
@@ -93,7 +92,7 @@ void ShadowFeature::draw_meshes(rhi::CommandList& cmd, const FrameView& frame,
     bool any_masked = false;
     for (std::size_t i = 0; i < frame.plan.draws.size(); ++i) {
         const Draw& draw = frame.plan.draws[i];
-        if ((frame.culling.views[i] & cascade_view(cascade)) == 0) {
+        if ((frame.culling.views[i] & cascade_view(view)) == 0) {
             continue;
         }
         if (draw.alpha_masked) {
@@ -111,25 +110,24 @@ void ShadowFeature::draw_meshes(rhi::CommandList& cmd, const FrameView& frame,
         cmd.draw_indexed(draw.index_count, draw.first_index, 1, static_cast<std::uint32_t>(i));
     }
     if (any_masked) {
-        draw_masked_meshes(cmd, frame, cascade);
+        draw_masked_meshes(cmd, frame, view);
     }
 }
 
 void ShadowFeature::draw_masked_meshes(rhi::CommandList& cmd, const FrameView& frame,
-                                       std::uint32_t cascade) const {
+                                       std::uint32_t view) const {
     const rhi::PipelineHandle pipeline = alpha_pipeline_.get();
     cmd.bind_pipeline(pipeline);
     cmd.bind_group(pipeline, "scene", frame.scene_block);
     gpu_layouts::ShadowAlphaPushConstants push{};
-    std::memcpy(push.view_projection, cascades_[cascade].view_projection,
-                sizeof(push.view_projection));
+    std::memcpy(push.view_projection, depth_view_matrix(frame, view), sizeof(push.view_projection));
     const std::uint64_t zero_offsets[3] = {0, 0, 0};
     rhi::BufferHandle bound_position{};
     rhi::BufferHandle bound_attribute{};
     rhi::BufferHandle bound_index{};
     for (std::size_t i = 0; i < frame.plan.draws.size(); ++i) {
         const Draw& draw = frame.plan.draws[i];
-        if ((frame.culling.views[i] & cascade_view(cascade)) == 0 || !draw.alpha_masked) {
+        if ((frame.culling.views[i] & cascade_view(view)) == 0 || !draw.alpha_masked) {
             continue;
         }
         if (!(draw.position_buffer == bound_position) ||

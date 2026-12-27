@@ -19,6 +19,7 @@
 
 #include "features/atmosphere_feature.hpp"
 #include "features/cloud_feature.hpp"
+#include "features/cover_feature.hpp"
 #include "features/fog_feature.hpp"
 #include "features/frame_view.hpp"
 #include "features/grass_feature.hpp"
@@ -77,6 +78,8 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     scene_feature_ = std::make_unique<SceneOpaqueFeature>(device_, shaders, desc.entity_id_output,
                                                           desc.environment_background);
     particle_feature_ = std::make_unique<ParticleFeature>(device_, shaders, desc.atmosphere);
+    cover_feature_ =
+        std::make_unique<CoverFeature>(device_, shaders, desc.atmosphere, desc.color_format);
     post_feature_ = std::make_unique<PostFeature>(device_, shaders, desc.color_format);
 
     create_instance_buffers(desc.instance_capacity == 0 ? 1U : desc.instance_capacity);
@@ -241,6 +244,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     frame_->width = input.render_width;
     frame_->height = input.render_height;
     frame_->heatmap = input.debug_heatmap;
+    frame_->debug_cover = input.debug_cover;
     frame_->preview = !input.upload_lights && !input.upload_environment;
 
     frame_->lights = prepare_lights(input.lights);
@@ -346,6 +350,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     }
     frame_->plan = plan_draws(input.draws);
     frame_->culling = cull_draws(frame_->plan.draws, frame_->camera, frame_->cascades);
+    cover_feature_->prepare(*frame_, input);
     terrain_record_ = terrain_feature_->prepare(*frame_, input.terrain);
     vegetation_feature_->prepare(*frame_, input);
     grass_feature_->prepare(*frame_, input);
@@ -473,6 +478,10 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     frame_->scene_block = scene_block_;
 }
 
+CoverMap SceneRenderer::cover_map() const noexcept {
+    return cover_feature_->map();
+}
+
 const FrameStats& SceneRenderer::frame_stats() const noexcept {
     return frame_->stats;
 }
@@ -516,6 +525,11 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
                                         grass_feature_->draw_shadow(cmd, *frame_, cascade);
                                         terrain_feature_->draw_shadow(cmd, *frame_, cascade);
                                     });
+        cover_feature_->add_passes(graph, textures, *frame_, [this](rhi::CommandList& cmd) {
+            shadow_feature_->draw_meshes(cmd, *frame_, kAboveView);
+            vegetation_feature_->draw_shadow(cmd, *frame_, kAboveView);
+            terrain_feature_->draw_shadow(cmd, *frame_, kAboveView);
+        });
         light_culling_feature_->add_passes(graph, textures, *frame_);
         cloud_feature_->add_image_passes(graph, textures, *frame_);
         fog_feature_->add_passes(graph, textures, *frame_);
@@ -534,7 +548,9 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
         cloud_feature_->add_passes(graph, textures, *frame_);
         particle_feature_->add_passes(graph, textures, *frame_);
     }
-    post_feature_->add_passes(graph, textures, *frame_);
+    if (!frame_->debug_cover || !cover_feature_->add_view(graph, textures, *frame_)) {
+        post_feature_->add_passes(graph, textures, *frame_);
+    }
 }
 
 } // namespace aurore::scene_renderer

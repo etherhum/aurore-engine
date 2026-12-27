@@ -142,6 +142,7 @@ add_executable(aurore_cpu_tests
     test_scene_renderer_clouds.cpp
     test_scene_renderer_fog.cpp
     test_particles.cpp
+    test_cover.cpp
     test_scene_features.cpp
     test_terrain_drawing.cpp
     test_vegetation_drawing.cpp
@@ -349,6 +350,7 @@ add_executable(aurore_gpu_tests
     test_gpu_bench.cpp
     test_gpu_bind_group.cpp
     test_gpu_clouds.cpp
+    test_gpu_cover.cpp
     test_gpu_drawing.cpp
     test_gpu_frame_recovery.cpp
     test_gpu_lifetime.cpp

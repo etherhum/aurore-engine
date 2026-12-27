@@ -67,7 +67,8 @@ Scenario load_scenario(const std::filesystem::path& file, const std::filesystem:
     }
     Scenario scenario{out, {}};
     for (const auto& entry : entries) {
-        fields(entry, {"frame", "commands", "input", "capture", "capture_window", "heatmap"});
+        fields(entry,
+               {"frame", "commands", "input", "capture", "capture_window", "heatmap", "cover"});
         const auto& index = entry.at("frame");
         if (!index.is_number_unsigned() || index >= 36000 || index < scenario.frames.size()) {
             throw std::invalid_argument("frame numbers must increase within [0,35999]");
@@ -77,6 +78,7 @@ Scenario load_scenario(const std::filesystem::path& file, const std::filesystem:
         frame.capture = entry.value("capture", false);
         frame.capture_window = entry.value("capture_window", false);
         frame.heatmap = entry.value("heatmap", false);
+        frame.cover = entry.value("cover", false);
         if (entry.contains("commands")) {
             const auto& commands = entry.at("commands");
             if (!commands.is_array()) {

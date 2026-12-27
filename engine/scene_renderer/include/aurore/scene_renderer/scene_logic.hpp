@@ -483,16 +483,18 @@ struct TerrainChunkDraw {
 // What the renderer submits for the terrain: one instance per chunk (model = the translation, the
 // morph range of its level packed in `reserved`), the chunks the camera sees and those each shadow
 // cascade sees, in chunk order. `first_instance` is where the terrain instances start in the
-// frame's instance stream.
+// frame's instance stream. `above` is the view-projection of the map from above, when it is drawn.
 struct TerrainPlan {
     std::vector<InstanceData> instances;
     std::vector<TerrainChunkDraw> view;
+    std::vector<TerrainChunkDraw> above; // in the map from above, shadow casters or not
     std::array<std::vector<TerrainChunkDraw>, shadows::kCascadeCount> cascades;
     std::uint32_t culled = 0; // chunks outside the camera's view
 };
 [[nodiscard]] TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
                                        std::span<const shadows::ShadowCascadeData> cascades,
                                        std::uint32_t first_instance,
-                                       const TerrainQuality& quality = {});
+                                       const TerrainQuality& quality = {},
+                                       const core::Mat4* above = nullptr);
 
 } // namespace aurore::scene_renderer

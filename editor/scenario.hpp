@@ -18,6 +18,7 @@ struct ScenarioFrame {
     bool capture = false;
     bool capture_window = false;
     bool heatmap = false;
+    bool cover = false; // the map from above in place of the scene
 };
 
 struct Scenario {

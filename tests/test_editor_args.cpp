@@ -47,7 +47,7 @@ TEST_CASE("Scenario fills gaps with neutral actions and derives jump edges", "[e
     const auto scenario = load(R"([
         {"frame":0,"commands":[{"name":"play.play"}],"input":{"jump":true,"move":[0,1]}},
         {"frame":1,"input":{"jump":true,"look":[2,-1]}},
-        {"frame":3,"capture":true,"capture_window":true,"heatmap":true}
+        {"frame":3,"capture":true,"capture_window":true,"heatmap":true,"cover":true}
     ])");
     const auto& frames = scenario.frames;
     REQUIRE(frames.size() == 4);
@@ -64,6 +64,8 @@ TEST_CASE("Scenario fills gaps with neutral actions and derives jump edges", "[e
     CHECK_FALSE(frames[2].capture_window);
     CHECK(frames[3].heatmap);
     CHECK_FALSE(frames[2].heatmap);
+    CHECK(frames[3].cover);
+    CHECK_FALSE(frames[2].cover);
     for (const auto* invalid :
          {R"([])", R"([{"frame":-1}])", R"([{"frame":36000}])", R"([{"frame":1},{"frame":1}])",
           R"([{"frame":1,"input":{"move":[1,1]}}])",

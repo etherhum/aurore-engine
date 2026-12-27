@@ -47,7 +47,8 @@ TerrainParams TerrainFeature::prepare(FrameView& frame, const TerrainInput* terr
         shadowed.casts_shadow = terrain->casts_shadow && frame.shadows_active;
         std::vector<InstanceData>& instances = frame.plan.instances;
         plan_ = plan_terrain(shadowed, frame.camera, frame.cascades,
-                             static_cast<std::uint32_t>(instances.size()), frame.quality.terrain);
+                             static_cast<std::uint32_t>(instances.size()), frame.quality.terrain,
+                             frame.above.has_value() ? &frame.above->view_projection : nullptr);
         instances.insert(instances.end(), plan_.instances.begin(), plan_.instances.end());
     }
     frame.stats.terrain_chunks_drawn = static_cast<std::uint32_t>(plan_.view.size());
@@ -81,16 +82,16 @@ void TerrainFeature::draw(rhi::CommandList& cmd, const FrameView& frame) const {
 }
 
 void TerrainFeature::draw_shadow(rhi::CommandList& cmd, const FrameView& frame,
-                                 std::uint32_t cascade) const {
-    const std::vector<TerrainChunkDraw>& chunks = plan_.cascades[cascade];
+                                 std::uint32_t view) const {
+    const std::vector<TerrainChunkDraw>& chunks =
+        view == kAboveView ? plan_.above : plan_.cascades[view];
     if (chunks.empty()) {
         return;
     }
     const rhi::PipelineHandle pipeline = shadow_pipeline_.get();
     cmd.bind_pipeline(pipeline);
     gpu_layouts::TerrainShadowPushConstants push{};
-    std::memcpy(push.view_projection, frame.cascades[cascade].view_projection,
-                sizeof(push.view_projection));
+    std::memcpy(push.view_projection, depth_view_matrix(frame, view), sizeof(push.view_projection));
     push.camera_position[0] = frame.camera.position.x;
     push.camera_position[1] = frame.camera.position.y;
     push.camera_position[2] = frame.camera.position.z;

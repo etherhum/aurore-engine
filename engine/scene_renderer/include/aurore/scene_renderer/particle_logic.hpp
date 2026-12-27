@@ -25,6 +25,10 @@ static_assert(sizeof(Particle) == 32);
 struct ParticleInput {
     float dust = 0.0F;
     float pollen = 0.0F;
+    // Any of these has the map from above drawn (cover_logic.hpp); they are not drawn yet.
+    float leaves = 0.0F;
+    float rain = 0.0F;
+    float snow = 0.0F;
     core::Vec3 wind_velocity{0.0F}; // m/s
     float wind_gustiness = 0.0F;    // [0, 1]
 };

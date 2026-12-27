@@ -160,6 +160,9 @@ scene_renderer::ParticleInput particle_input_for(const SceneAir& air) noexcept {
     const std::array<float, 3>& wind = air.wind.velocity;
     return {.dust = air.particles.dust,
             .pollen = air.particles.pollen,
+            .leaves = air.particles.leaves,
+            .rain = air.particles.rain,
+            .snow = air.particles.snow,
             .wind_velocity = {wind[0], wind[1], wind[2]},
             .wind_gustiness = air.wind.gustiness};
 }

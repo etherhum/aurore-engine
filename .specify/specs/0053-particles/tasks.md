@@ -39,7 +39,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 2, grass 143 and grass_low 124 stay within KI-0029. All pass again with shader validation. Not run: Vulkan on Windows (T010). The size and number of the specks are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/88
 
-- [ ] T003 — See the scene from above.
+- [~] T003 — See the scene from above.
   Weight: heavy
   Host: mac
   Depends on: T002

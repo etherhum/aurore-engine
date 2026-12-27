@@ -4,6 +4,7 @@
 set(_layout_modules
     atmosphere
     clouds
+    cover
     demo
     environment
     fog

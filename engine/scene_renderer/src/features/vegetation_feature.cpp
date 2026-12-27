@@ -58,7 +58,12 @@ void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
         draws_.clear();
         return;
     }
-    if (revision_ != vegetation->revision) {
+    // The first map from above needs a buffer with room for its instances.
+    const bool new_revision = revision_ != vegetation->revision;
+    above_refused_ = above_refused_ && !new_revision;
+    const bool grow = !new_revision && buffer_.get().valid() && frame.above.has_value() &&
+                      !holds_above_ && !above_refused_;
+    if (new_revision || grow) {
         revision_ = vegetation->revision;
         buffer_ = {};
         draws_.clear();
@@ -68,7 +73,7 @@ void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
         if (!error.empty()) {
             AURORE_LOG_WARN("SceneRenderer", "Vegetation not drawn: {}", error);
         } else if (!vegetation->instances.empty() && !vegetation->draws.empty()) {
-            create_buffer(*vegetation);
+            create_buffer(*vegetation, frame.above.has_value());
             frame.stats.vegetation_uploaded = buffer_.get().valid();
         }
     }
@@ -88,14 +93,33 @@ void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
         frame.vegetation.draw_count = static_cast<std::uint32_t>(draws_.size());
         frame.vegetation.flags = kVegetationFlagActive;
         frame.stats.vegetation_instances = instance_count_;
+        if (frame.above.has_value() && holds_above_) {
+            add_view_from_above(frame.vegetation, frame.above->view_projection,
+                                frame.above->texel_size, frame.quality.vegetation);
+        }
     }
 }
 
-void VegetationFeature::create_buffer(const VegetationInput& input) {
-    layout_ = build_vegetation_buffer(input, slot_bases_);
+void VegetationFeature::create_buffer(const VegetationInput& input, bool above) {
+    layout_ = build_vegetation_buffer(input, slot_bases_, above);
+    holds_above_ = above;
+    if (above && layout_.total_size - layout_.output_offset > kMaxVegetationOutputBytes) {
+        AURORE_LOG_WARN("SceneRenderer",
+                        "The vegetation leaves no memory for the plants in the map from above");
+        layout_ = build_vegetation_buffer(input, slot_bases_);
+        holds_above_ = false;
+        above_refused_ = true;
+    }
     try {
         buffer_ = create_generated_instances(device_, layout_.total_size, layout_.initial_bytes);
     } catch (const std::exception& failure) {
+        if (holds_above_) {
+            AURORE_LOG_WARN("SceneRenderer", "The map from above has no plants: {}",
+                            failure.what());
+            create_buffer(input, false);
+            above_refused_ = true;
+            return;
+        }
         AURORE_LOG_ERROR("SceneRenderer", "Vegetation buffer not created: {}", failure.what());
         return;
     }
@@ -201,16 +225,18 @@ void VegetationFeature::draw(rhi::CommandList& cmd, const FrameView& frame) cons
 }
 
 void VegetationFeature::draw_shadow(rhi::CommandList& cmd, const FrameView& frame,
-                                    std::uint32_t cascade) const {
-    if (!culled_) {
+                                    std::uint32_t depth_view) const {
+    const bool above = depth_view == kAboveView;
+    if (!culled_ || (above && frame.vegetation.above_view == 0)) {
         return;
     }
-    const std::uint32_t view = cascade + 1; // the main view is 0
-    const auto& view_projection = frame.cascades[cascade].view_projection;
+    // The main view is 0.
+    const std::uint32_t view = above ? frame.vegetation.above_view : depth_view + 1;
+    const float* const view_projection = depth_view_matrix(frame, depth_view);
     rhi::PipelineHandle bound_pipeline{};
     for (std::uint32_t d = 0; d < draws_.size(); ++d) {
         const VegetationDrawInput& draw = draws_[d];
-        if (draw_casts_[d] == 0 || draw_has_plants_[d] == 0) {
+        if ((draw_casts_[d] == 0 && !above) || draw_has_plants_[d] == 0) {
             continue;
         }
         const rhi::PipelineHandle pipeline =

@@ -15,9 +15,21 @@
 #include <aurore/shadows/cascade_data.hpp>
 
 #include <cstdint>
+#include <glm/gtc/type_ptr.hpp>
+#include <optional>
 #include <span>
 
 namespace aurore::scene_renderer {
+
+// The view of the map from above in a frame that draws it (cover_feature.hpp).
+struct AboveView {
+    core::Mat4 view_projection{1.0F};
+    float texel_size = 0.0F; // m
+};
+
+// A view that only takes the depth of what is drawn into it: a sun cascade, by its index, or this
+// one, the map from above.
+inline constexpr std::uint32_t kAboveView = shadows::kCascadeCount;
 
 // One frame as the modules read it. SceneRenderer fills it and keeps it unchanged in place until
 // the frame's graph has been executed, so a pass may refer to it.
@@ -28,6 +40,7 @@ struct FrameView {
     std::uint32_t height = 0;
     bool preview = false; // an asset preview, which shares the viewport's command list
     bool heatmap = false;
+    bool debug_cover = false; // the map from above in place of the scene
     LightSet lights{};
     QualityProfile quality{}; // changes only between frames, with the resources it sizes
     float cluster_range = kMinClusterRange; // the clusters' far plane (scene_logic.hpp)
@@ -36,6 +49,7 @@ struct FrameView {
     float shadow_distance = kDefaultShadowDistance;
     bool shadows_active = false; // ShadowFeature draws them, with these cascades
     std::span<const shadows::ShadowCascadeData> cascades{}; // as many as the quality asks for
+    std::optional<AboveView> above{};                       // CoverFeature draws the map from above
     bool fog_volumes = false; // the fog passes run, if the view has prepasses
     bool near_clouds = false; // the fog volume of this frame also takes the clouds near the camera
     // The distance up to which the volume that the post pass reads holds the clouds: the march
@@ -99,7 +113,15 @@ struct FrameTextures {
     render_graph::GraphImageHandle cloud_color{};
     render_graph::GraphImageHandle cloud_distance{};
     render_graph::GraphImageHandle particles{};
+    render_graph::GraphImageHandle cover_map{}; // of this frame's surroundings
 };
+
+// The view-projection of a cascade or of kAboveView, by columns.
+[[nodiscard]] inline const float* depth_view_matrix(const FrameView& frame,
+                                                    std::uint32_t view) noexcept {
+    return view == kAboveView ? glm::value_ptr(frame.above->view_projection)
+                              : &frame.cascades[view].view_projection[0];
+}
 
 // What the passes recorded so far put into the frame's air (gpu_layouts::kPost*, without the
 // particles), for the passes that look through it.
