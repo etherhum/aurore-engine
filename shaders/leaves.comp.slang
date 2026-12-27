@@ -1,6 +1,6 @@
 // leaves.comp.slang - the life of the leaves around the camera (ADR-0056 Decisions 1, 2 and 5). A leaf
 // hangs in a crown, falls and turns in the wind, lies on what the ground map shows below it, rises
-// in a gust, and after a while begins again. A leaf keeps its slot and draws its chances from the
+// in a gust or beside a character that walks past, and after a while begins again. A leaf keeps its slot and draws its chances from the
 // slot and its count of lives, so the same clock gives the same leaves.
 //
 // None appears in view: a leaf grows in its crown, and one that the camera leaves behind grows where
@@ -31,6 +31,16 @@ static const float kGroundWindShare = 0.4;
 // A lying leaf rises where that wind is faster than its own limit between these (m/s).
 static const float kRiseWindMin = 2.4;
 static const float kRiseWindMax = 7.4;
+// The feet of a character lift what lies this far from its side (m), if it goes faster than the
+// leaf's own limit between these (m/s).
+static const float kFeetReach = 0.35;
+static const float kFeetSpeedMin = 0.4;
+static const float kFeetSpeedMax = 3.0;
+static const float kFeetPushMax = 6.0; // m/s, however fast it goes
+// The ground map has the character too. This much wider than its radius, up to this height over its
+// feet, a leaf takes the ground to be at its feet.
+static const float kBodyMargin = 0.2;
+static const float kBodyHeight = 2.5;
 static const float kRestLift = 0.005; // m, of a lying leaf over the ground
 static const float kSteepNormal = 0.6; // no leaf lies on anything steeper
 static const float kLyingSecondsMin = 20.0;
@@ -112,6 +122,22 @@ Ground ground_at(float2 place) {
     const float slope_z = (far - near) / texel;
     ground.height = lerp(near, far, f.y);
     ground.normal = normalize(float3(-slope_x, 1.0, -slope_z));
+    return ground;
+}
+
+bool in_character(LeafParams params, float3 position) {
+    return params.feet_radius > 0.0 &&
+           distance(position.xz, params.feet.xz) < params.feet_radius + kBodyMargin &&
+           abs(position.y - params.feet.y) < kBodyHeight;
+}
+
+// The ground for a leaf that moves to `position`.
+Ground ground_below(LeafParams params, float3 position) {
+    Ground ground = ground_at(position.xz);
+    if (in_character(params, position) && ground.height > params.feet.y + 0.3) {
+        ground.height = params.feet.y;
+        ground.normal = float3(0.0, 1.0, 0.0);
+    }
     return ground;
 }
 
@@ -242,12 +268,12 @@ void fly(inout Leaf leaf, LeafParams params, uint slot) {
 
     float3 to = leaf.position + leaf.velocity * step;
     const float rise = max(2.0 * length(to - leaf.position), 0.1); // of a slope that it may meet
-    Ground ground = ground_at(to.xz);
+    Ground ground = ground_below(params, to);
     if (ground.height - to.y > rise) {
         // A wall, or the edge of a roof: it falls along it.
         to.xz = leaf.position.xz;
         leaf.velocity.xz = float2(0.0, 0.0);
-        ground = ground_at(to.xz);
+        ground = ground_below(params, to);
         if (ground.height - to.y > rise) {
             wait(leaf, kWaitingSeconds * chance.next()); // something came down over it
             return;
@@ -268,6 +294,30 @@ void fly(inout Leaf leaf, LeafParams params, uint slot) {
     lie(leaf, lerp(kLyingSecondsMin, kLyingSecondsMax, landed.next()));
 }
 
+// A character that walks past pushes a leaf up, forward and aside.
+bool lifted_by_feet(inout Leaf leaf, LeafParams params, uint slot) {
+    const float speed = length(params.feet_velocity);
+    const float2 apart = leaf.position.xz - params.feet.xz;
+    Chance chance = chances(slot, leaf.lives ^ 0x7F4A7C15u);
+    const float limit = lerp(kFeetSpeedMin, kFeetSpeedMax, chance.next());
+    if (params.feet_radius <= 0.0 || speed <= limit ||
+        length(apart) > params.feet_radius + kFeetReach ||
+        abs(leaf.position.y - params.feet.y) > 0.4) {
+        return false;
+    }
+    const float2 ahead = params.feet_velocity / speed;
+    const float2 across = float2(-ahead.y, ahead.x);
+    const float2 aside = dot(apart, across) < 0.0 ? -across : across;
+    const float push = min(speed, kFeetPushMax) * lerp(0.6, 1.2, chance.next());
+    const float2 along = push * (0.4 * aside + 0.25 * ahead);
+    ++leaf.lives;
+    leaf.state = kLeafFlying;
+    leaf.age = 0.0;
+    leaf.lift = lerp(0.3, 0.7, chance.next());
+    leaf.velocity = float3(along.x, 0.6 + 0.3 * push, along.y);
+    return true;
+}
+
 void rest(inout Leaf leaf, LeafParams params, uint slot) {
     leaf.age += params.time_step;
     leaf.left -= params.time_step;
@@ -275,6 +325,10 @@ void rest(inout Leaf leaf, LeafParams params, uint slot) {
     if (leaf.left <= 0.0) {
         ++leaf.lives;
         wait(leaf, kWaitingSeconds * first_chance(slot, leaf.lives));
+        return;
+    }
+    const bool whole = leaf.left > kFadeSeconds && leaf.lift == 0.0; // it neither shrinks nor grows
+    if (whole && lifted_by_feet(leaf, params, slot)) {
         return;
     }
     const Ground ground = ground_at(leaf.position.xz);
@@ -298,7 +352,6 @@ void rest(inout Leaf leaf, LeafParams params, uint slot) {
     Chance chance = chances(slot, leaf.lives ^ 0x9E3779B9u);
     const float eager = chance.next();
     const float limit = lerp(kRiseWindMin, kRiseWindMax, eager * eager);
-    const bool whole = leaf.left > kFadeSeconds && leaf.lift == 0.0; // it neither shrinks nor grows
     if (whole && leaf.age > 0.5 + 2.5 * chance.next() &&
         length(ground_wind(params, leaf.position)) > limit) {
         ++leaf.lives;

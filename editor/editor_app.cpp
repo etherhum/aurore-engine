@@ -1981,7 +1981,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         const std::optional<aurore::lighting::FogSettings> fog = editor::fog_settings_for(air);
         const std::optional<aurore::lighting::CloudSettings> clouds =
             editor::cloud_settings_for(air);
-        const scene_renderer::ParticleInput particles = editor::particle_input_for(air);
+        scene_renderer::ParticleInput particles = editor::particle_input_for(air);
         if (editor_scene_->clouds() != last_clouds_ || editor_scene_->fog() != last_fog_ ||
             editor_scene_->weather() != last_weather_) {
             last_clouds_ = editor_scene_->clouds();
@@ -1994,7 +1994,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         const double scene_seconds = play_session_.playing()
                                          ? scene_clock_.seconds(play_session_.simulation_seconds())
                                          : scene_clock_.seconds();
-        // The grass parts around the character in Play (ADR-0037 section 6, 0038:T003b).
+        // The grass parts around the character in Play (ADR-0037 section 6, 0038:T003b), and leaves
+        // rise beside it (ADR-0056 Decision 5).
         const ecs::Entity character = play_session_.character_entity();
         if (play_session_.playing() && editor_scene_->registry().valid(character) &&
             editor_scene_->registry().has<world::Transform>(character) &&
@@ -2005,11 +2006,13 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                 feet.x, feet.z,
                 editor_scene_->registry().get<world::CharacterController>(character).radius,
                 scene_seconds);
+            particles.feet_height = feet.y;
         } else {
             grass_trail_.reset();
         }
         const std::vector<scene_renderer::GrassPusher> grass_pushers =
             grass_trail_.pushers(scene_seconds);
+        particles.pushers = grass_pushers;
         // The stored plants, culled and drawn on the GPU (0038:T003), and the grass.
         const scene_renderer::VegetationInput* vegetation = vegetation_feed_.update(
             editor_scene_->registry(), scene_assets_, view_mode, draw_material_,
