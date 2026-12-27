@@ -23,7 +23,7 @@ Status: APPROVED
   Evidence: M2 Pro, 2026-12-28, 34a67185, macos-debug: CTest `assets|residency|editor|animation` 928/929; the one failure expected the old wording, and passed in the rerun of the 104 affected cases after its fix. Fixtures cover the three samplers, a scaled and a mirrored armature, odd weights, a second set of joints, 256 and 257 joints, and 29 broken or unsupported files.
   U: a short editor session on a copy: `file.import_mesh` gives one entity with two parts, 1.83 m high. In the sky scene it shows its colours and casts its shadow, and the browser shows its thumbnail. As for every model, import and thumbnail are grey until the project materials are assigned. Validation on, no message. Placing by a drag from the browser was not done by hand; it uses the same snapshot.
   `golden compare`, fifteen cases: the same as before (foliage 2, grass 143, grass_low 125 and particles_rain 3 pixels, KI-0029), the others identical, only the known import warnings. Not run: Windows, Release and clang-tidy (CI). The import takes some 1.8 s in Debug.
-  PR: #100
+  PR: https://github.com/etherhum/aurore-engine/pull/100
 
 - [ ] T002 — Move it: preview a clip.
   Weight: heavy
