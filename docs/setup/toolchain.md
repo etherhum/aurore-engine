@@ -503,6 +503,11 @@ files; on a pull request they skip a unit that already passed with the same inpu
 (`-ResultCacheDirectory`, `-Shard` in `scripts/verify_quality.ps1`). The inputs include the headers that Ninja recorded, so
 these jobs set `SCCACHE_DIRECT=false`: in its default direct mode sccache loses them on Windows
 ([KI-0028](../known-issues.md#ki-0028--sccache-loses-the-headers-of-a-cached-windows-compile)). Set it too for a local build with sccache.
+A change without C++, build or analysis files skips the toolchain and the build of these jobs (`-Preflight`).
+The repository has 10 GB of caches, and GitHub removes the least recently used ones above that. `scripts/deliver.ps1`
+therefore deletes those of a merged PR and of its branch, and keeps one set for an open PR
+([ADR-0050](../decisions/ADR-0050-hosted-ci-runners.md)). A slow run whose log says `Cache not found` has met this limit;
+`gh cache list --sort size_in_bytes` shows what takes the space.
 Timeouts are 10 minutes for state, 15 for formatting, 60 for the Mac and 180 for the Windows build/analysis;
 new scope/gate jobs have their bounded workflow timeouts. Actual deployment/
 overlap and protected publication evidence belong to 0017, not this policy.
