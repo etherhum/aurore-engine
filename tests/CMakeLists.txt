@@ -158,6 +158,7 @@ add_executable(aurore_cpu_tests
     test_character_course.cpp
     test_starter_scene.cpp
     test_cloud_scene.cpp
+    test_particle_scene.cpp
     test_terrain_scene.cpp
     test_vegetation_scene.cpp
     test_display_poses.cpp
