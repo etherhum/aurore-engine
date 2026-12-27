@@ -1066,6 +1066,7 @@ TEST_CASE("the full-screen passes, the fog injection and the cloud march read th
          {std::tuple{"post_process.frag.slang", ShaderStage::Fragment, "post_frame"},
           std::tuple{"fog_inject.comp.slang", ShaderStage::Compute, "fog_inject_frame"},
           std::tuple{"cloud_march.comp.slang", ShaderStage::Compute, "cloud_march_frame"},
+          std::tuple{"particles.comp.slang", ShaderStage::Compute, "particles_frame"},
           std::tuple{"atmosphere_check.frag.slang", ShaderStage::Fragment, "check_frame"}}) {
         CAPTURE(file);
         const auto compiled = compile_with(file, stage, scratch, {});
@@ -1076,7 +1077,8 @@ TEST_CASE("the full-screen passes, the fog injection and the cloud march read th
                         {{"scene_color", BindingKind::SampledTexture},
                          {"scene_depth", BindingKind::SampledTexture},
                          {"cloud_color", BindingKind::SampledTexture},
-                         {"cloud_distance", BindingKind::SampledTexture}});
+                         {"cloud_distance", BindingKind::SampledTexture},
+                         {"particles", BindingKind::SampledTexture}});
         }
     }
 }

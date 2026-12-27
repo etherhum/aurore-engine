@@ -10,6 +10,7 @@ set(_layout_modules
     frame
     lighting
     material
+    particles
     shadows
     terrain
     ui

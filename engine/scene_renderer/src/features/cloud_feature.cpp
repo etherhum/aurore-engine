@@ -29,12 +29,6 @@ void put_vec3(float (&destination)[3], const glm::vec3& value) noexcept {
     destination[2] = value.z;
 }
 
-// core::perspective_reverse_z's: view depth = x / (the depth buffer's value + y).
-glm::vec2 depth_terms(const core::Camera& camera) {
-    const float range = camera.far_plane - camera.near_plane;
-    return {camera.far_plane * camera.near_plane / range, camera.near_plane / range};
-}
-
 } // namespace
 
 bool SkyClouds::same_but_for_movement(const SkyClouds& other) const noexcept {
@@ -561,7 +555,7 @@ void CloudFeature::record_march(rhi::CommandList& cmd, const FrameView& frame,
     push.height = group_count(frame.height, 2 * quad);
     push.scene_width = frame.width;
     push.scene_height = frame.height;
-    const glm::vec2 depth = depth_terms(frame.camera);
+    const glm::vec2 depth = reverse_z_depth_terms(frame.camera);
     push.depth_scale = depth.x;
     push.depth_offset = depth.y;
     // Each pixel goes on from its own last start, whichever frame that was.
@@ -611,7 +605,7 @@ void CloudFeature::record_history(rhi::CommandList& cmd, FrameView& frame, const
     push.height = history_size_.y;
     push.scene_width = frame.width;
     push.scene_height = frame.height;
-    const glm::vec2 depth = depth_terms(frame.camera);
+    const glm::vec2 depth = reverse_z_depth_terms(frame.camera);
     push.depth_scale = depth.x;
     push.depth_offset = depth.y;
     push.flags = (use_history ? gpu_layouts::kCloudHistoryUsable : 0U) |

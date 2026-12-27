@@ -22,6 +22,7 @@
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
+#include <aurore/scene_renderer/particle_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
 
@@ -62,7 +63,8 @@ struct SceneRendererDesc {
     // Creates the atmosphere pipelines: the lookups, the sky view and the aerial perspective
     // (ADR-0033 sections 1 and 3, 0035:T001a, T002 and T002a), the fog injection and integration
     // pipelines (ADR-0034 section 1, 0036:T002) and the clouds' (ADR-0055). False (a preview
-    // renderer, ADR-0022 section 2) creates none: the preview has no sky, no fog and no clouds.
+    // renderer, ADR-0022 section 2) creates none: the preview has no sky, no fog, no clouds and no
+    // particles (ADR-0056).
     bool atmosphere = true;
 };
 
@@ -123,6 +125,12 @@ struct FrameInput {
     // The scene's volumetric clouds (ADR-0055): null = none, not retained past begin_frame. They
     // need a sky (`atmosphere`). Invalid settings (lighting::cloud_settings_error) count as none.
     const lighting::CloudSettings* clouds = nullptr;
+    // What floats in the air around the camera (ADR-0056): null = nothing, not retained past
+    // begin_frame. The particles move by what `time_seconds` advances, at most kMaxParticleStep in
+    // a frame, and are kept from frame to frame: only a new count of slots (set_quality) starts
+    // them again. A frame with `upload_environment` false, a debug heatmap or a view without
+    // prepasses has none.
+    const ParticleInput* particles = nullptr;
     // Drop the temporal history of the fog (ADR-0034 section 5, 0036:T002a) and of the clouds
     // (ADR-0055) this frame: the caller sets it when the scene changed under the camera (a scene
     // load, Play start and Stop) and when the fog, the clouds or the weather were edited, never
@@ -214,6 +222,8 @@ struct FrameStats {
     bool clouds_recorded = false;
     // This frame completed them with the last one's (ADR-0055).
     bool cloud_history_used = false;
+    // The particles this frame moves and, where the camera sees them, draws (ADR-0056).
+    std::uint32_t particles = 0;
     std::uint32_t instance_capacity = 0;
     // The terrain's chunks (0037:T002): drawn by the camera's view (each at one level), left out of
     // it by frustum culling, and drawn into the shadow cascades (summed over the cascades).
@@ -257,6 +267,7 @@ class CloudFeature;
 class TerrainFeature;
 class VegetationFeature;
 class GrassFeature;
+class ParticleFeature;
 class SceneOpaqueFeature;
 class PostFeature;
 
@@ -294,9 +305,10 @@ public:
     // Adds the frame's passes to `graph`, in this order: the sky environment's build steps,
     // vegetation culling, grass generation, the atmosphere's lookups, sky view and aerial
     // perspective, the shadow cascades, light culling, the fog, the scene into transient HDR and
-    // depth targets, the clouds, and the post pass that resolves the clouds, the fog, the aerial
-    // perspective and ACES into `view.color`. Only what the frame needs is added; a zero render
-    // size adds no scene and no post pass. The graph places every barrier.
+    // depth targets, the clouds, the particles, and the post pass that resolves the clouds, the
+    // fog, the aerial perspective, the particles and ACES into `view.color`. Only what the frame
+    // needs is added; a zero render size adds no scene and no post pass. The graph places every
+    // barrier.
     //
     // Call inside the render_frame callback, after begin_frame and at most once per frame; compile
     // and execute the graph in the same callback. Throws std::invalid_argument, adding nothing,
@@ -342,6 +354,7 @@ private:
     std::unique_ptr<VegetationFeature> vegetation_feature_;
     std::unique_ptr<GrassFeature> grass_feature_;
     std::unique_ptr<SceneOpaqueFeature> scene_feature_;
+    std::unique_ptr<ParticleFeature> particle_feature_;
     std::unique_ptr<PostFeature> post_feature_;
 
     bool sky_last_frame_ = false; // the previous scene frame had a sky
@@ -363,6 +376,7 @@ private:
         std::size_t cloud_shadow = 0;
         std::size_t terrain = 0;
         std::size_t vegetation = 0;
+        std::size_t particles = 0;
         std::size_t lights = 0;
         std::size_t materials = 0;
         std::size_t stride = 0; // bytes of one slice
@@ -383,6 +397,7 @@ private:
     lighting::CloudParams cloud_record_{};
     lighting::CloudShadowParams cloud_shadow_record_{};
     TerrainParams terrain_record_{};
+    ParticleParams particle_record_{};
     std::vector<gpu_layouts::MaterialParams> materials_;
 
     bool frame_uploaded_ = true;

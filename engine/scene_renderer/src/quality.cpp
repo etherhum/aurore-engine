@@ -45,6 +45,7 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
                 .terrain = {.lod_distance_scale = 1.0F, .finest_lod = 1},
                 .vegetation = {.distance_scale = 0.6F, .version_error_pixels = 2.0F},
                 .grass = {.distance_scale = 0.6F, .density_scale = 0.5F},
+                .particles = {.dust_slots = 4096, .pollen_slots = 512},
                 .residency = {.memory_bytes = 512 * kMebibyte,
                               .texture_slots = 2048,
                               .upload_bytes_per_frame = 4 * kMebibyte}};
@@ -60,6 +61,7 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
                 .terrain = {},
                 .vegetation = {.distance_scale = 0.8F, .version_error_pixels = 1.5F},
                 .grass = {.distance_scale = 0.8F, .density_scale = 0.75F},
+                .particles = {.dust_slots = 8192, .pollen_slots = 1024},
                 .residency = {.memory_bytes = 1536 * kMebibyte,
                               .texture_slots = 4096,
                               .upload_bytes_per_frame = 8 * kMebibyte}};
@@ -79,6 +81,7 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
                                .version_error_pixels = 0.5F,
                                .shadow_version_error_texels = 1.0F},
                 .grass = {.distance_scale = 1.25F, .density_scale = 1.0F},
+                .particles = {.dust_slots = 32768, .pollen_slots = 4096},
                 .residency = {.memory_bytes = 6144 * kMebibyte,
                               .texture_slots = 16384,
                               .upload_bytes_per_frame = 8 * kMebibyte}};

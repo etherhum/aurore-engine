@@ -24,6 +24,7 @@
 #include "features/grass_feature.hpp"
 #include "features/light_culling_feature.hpp"
 #include "features/mesh_pipelines.hpp"
+#include "features/particle_feature.hpp"
 #include "features/post_feature.hpp"
 #include "features/scene_opaque_feature.hpp"
 #include "features/shadow_feature.hpp"
@@ -75,6 +76,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         std::make_unique<GrassFeature>(device_, shaders, desc.light_culling, desc.entity_id_output);
     scene_feature_ = std::make_unique<SceneOpaqueFeature>(device_, shaders, desc.entity_id_output,
                                                           desc.environment_background);
+    particle_feature_ = std::make_unique<ParticleFeature>(device_, shaders, desc.atmosphere);
     post_feature_ = std::make_unique<PostFeature>(device_, shaders, desc.color_format);
 
     create_instance_buffers(desc.instance_capacity == 0 ? 1U : desc.instance_capacity);
@@ -99,6 +101,7 @@ void SceneRenderer::create_frame_resources() {
     record_offsets_.cloud_shadow = place(sizeof(lighting::CloudShadowParams));
     record_offsets_.terrain = place(sizeof(TerrainParams));
     record_offsets_.vegetation = place(sizeof(VegetationParams));
+    record_offsets_.particles = place(sizeof(ParticleParams));
     record_offsets_.lights = place(lighting::kMaxLights * sizeof(lighting::LightData));
     record_offsets_.materials =
         place(gpu_layouts::kMaxMaterials * sizeof(gpu_layouts::MaterialParams));
@@ -346,6 +349,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     terrain_record_ = terrain_feature_->prepare(*frame_, input.terrain);
     vegetation_feature_->prepare(*frame_, input);
     grass_feature_->prepare(*frame_, input);
+    particle_record_ = particle_feature_->prepare(*frame_, input);
 
     frame_->stats.draws_submitted = frame_->culling.drawn;
     frame_->stats.draws_culled = frame_->culling.culled;
@@ -397,6 +401,7 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     put(record_offsets_.cloud_shadow, &cloud_shadow_record_, sizeof(cloud_shadow_record_));
     put(record_offsets_.terrain, &terrain_record_, sizeof(terrain_record_));
     put(record_offsets_.vegetation, &frame_->vegetation, sizeof(frame_->vegetation));
+    put(record_offsets_.particles, &particle_record_, sizeof(particle_record_));
     const std::size_t light_bytes = std::span(frame_->lights.lights).size_bytes();
     put(record_offsets_.lights, frame_->lights.lights.data(), light_bytes);
     device_.upload_buffer_data(frame_records_, base, frame_record_bytes_.data(),
@@ -425,6 +430,7 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     frame_->cloud_shadow_record =
         record(record_offsets_.cloud_shadow, sizeof(lighting::CloudShadowParams));
     frame_->vegetation_record = record(record_offsets_.vegetation, sizeof(VegetationParams));
+    frame_->particle_record = record(record_offsets_.particles, sizeof(ParticleParams));
     frame_block_ = {
         {"lights", frame_->light_records},
         {"cluster_ranges", rhi::BufferRange{.buffer = light_culling_feature_->cluster_ranges()}},
@@ -526,6 +532,7 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
     // Without the prepasses there is no sky to light them.
     if (view.prepasses && !frame_->heatmap) {
         cloud_feature_->add_passes(graph, textures, *frame_);
+        particle_feature_->add_passes(graph, textures, *frame_);
     }
     post_feature_->add_passes(graph, textures, *frame_);
 }

@@ -38,11 +38,14 @@ void PostFeature::add_passes(rg::RenderGraph& graph, const FrameTextures& textur
                                {.color = graph.image(textures.scene_color),
                                 .depth = graph.image(textures.scene_depth),
                                 .cloud_color = image_or_black(textures.cloud_color),
-                                .cloud_distance = image_or_black(textures.cloud_distance)});
+                                .cloud_distance = image_or_black(textures.cloud_distance),
+                                .particles = textures.particles.valid()
+                                                 ? graph.image(textures.particles)
+                                                 : rhi::ImageHandle{}});
                       }};
     for (const rg::GraphImageHandle image :
          {textures.aerial_perspective, textures.fog_volume, textures.cloud_color,
-          textures.cloud_distance, textures.cloud_shadow}) {
+          textures.cloud_distance, textures.cloud_shadow, textures.particles}) {
         if (image.valid()) {
             pass.images.push_back({.image = image});
         }
@@ -62,15 +65,9 @@ void PostFeature::draw(rhi::CommandList& cmd, const FrameView& frame, const Imag
     push.camera_position[2] = frame.camera.position.z;
     push.screen_size[0] = static_cast<float>(frame.width);
     push.screen_size[1] = static_cast<float>(frame.height);
-    // The volume is sampled only when the frame block names it and this frame rewrote it.
-    push.fog_flags = frame.stats.fog_volume_bound && frame.stats.fog_volume_recorded
-                         ? gpu_layouts::kPostFogVolume
-                         : 0U;
-    if (frame.stats.clouds_recorded) {
-        push.fog_flags |= gpu_layouts::kPostClouds;
-    }
-    if (frame.near_clouds_end > 0.0F && frame.stats.fog_volume_recorded) {
-        push.fog_flags |= gpu_layouts::kPostNearClouds;
+    push.fog_flags = post_flags(frame);
+    if (images.particles.valid()) {
+        push.fog_flags |= gpu_layouts::kPostParticles;
     }
     push.far_plane = frame.background_fog_distance; // the background's (ADR-0036)
     const rhi::PipelineHandle pipeline = pipeline_.get();
@@ -80,7 +77,10 @@ void PostFeature::draw(rhi::CommandList& cmd, const FrameView& frame, const Imag
                    {{"scene_color", rhi::SampledTextureView{.image = images.color}},
                     {"scene_depth", rhi::SampledTextureView{.image = images.depth}},
                     {"cloud_color", rhi::SampledTextureView{.image = images.cloud_color}},
-                    {"cloud_distance", rhi::SampledTextureView{.image = images.cloud_distance}}});
+                    {"cloud_distance", rhi::SampledTextureView{.image = images.cloud_distance}},
+                    {"particles", rhi::SampledTextureView{.image = images.particles.valid()
+                                                                       ? images.particles
+                                                                       : frame.black_image}}});
     cmd.push_constants(pipeline, &push, sizeof(push));
     cmd.draw(3);
 }

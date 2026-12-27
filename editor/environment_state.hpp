@@ -8,6 +8,7 @@
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
+#include <aurore/scene_renderer/particle_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 
 #include <filesystem>
@@ -86,12 +87,14 @@ private:
 [[nodiscard]] std::optional<lighting::AtmosphereSettings>
 atmosphere_settings_for(const scene_io::Scene& scene) noexcept;
 
-// What the scene has of clouds, fog and wind at a moment: its own, or those of its weather, which
-// replace them (ADR-0055 Decision 7). A coverage of 0 is no clouds and a density of 0 no fog.
+// What the scene has of clouds, fog, wind and particles at a moment: its own, or those of its
+// weather, which replace them (ADR-0055 Decision 7, ADR-0056 Decision 7). A coverage of 0 is no
+// clouds and a density of 0 no fog.
 struct SceneAir {
     std::optional<world::CloudSettings> clouds;
     std::optional<world::FogSettings> fog;
     world::WindSettings wind;
+    world::ParticleSettings particles;
 };
 // `play_seconds` is the time since Play started, which the weather's sequence follows; none
 // outside Play, where the weather is its current state.
@@ -107,5 +110,9 @@ struct SceneAir {
 // pointer to the value as FrameInput::clouds.
 [[nodiscard]] std::optional<lighting::CloudSettings>
 cloud_settings_for(const SceneAir& air) noexcept;
+
+// What floats in the air, which its wind moves (ADR-0056). Pass a pointer to the value as
+// FrameInput::particles.
+[[nodiscard]] scene_renderer::ParticleInput particle_input_for(const SceneAir& air) noexcept;
 
 } // namespace aurore::editor

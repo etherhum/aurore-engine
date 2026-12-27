@@ -345,6 +345,18 @@ float wind_phase(core::Vec3 origin) noexcept {
     return static_cast<float>(hash >> 8U) * (1.0F / 16777216.0F);
 }
 
+float wind_gust(core::Vec3 place, const WindState& wind) noexcept {
+    const glm::vec2 horizontal{wind.velocity.x, wind.velocity.z};
+    const float speed = glm::length(horizontal);
+    if (!(speed > 1.0e-4F)) {
+        return 1.0F;
+    }
+    const float along = glm::dot(glm::vec2{place.x, place.z}, horizontal / speed);
+    const float wave = 0.5F + (0.5F * std::sin(kTwoPi * fraction((kWindGustFrequency * wind.time) -
+                                                                 (along / kWindGustWavelength))));
+    return 1.0F + (std::clamp(wind.gustiness, 0.0F, 1.0F) * wave);
+}
+
 core::Vec3 wind_bend(core::Vec3 world_position, core::Vec3 origin, float flexibility,
                      const WindState& wind) noexcept {
     const glm::vec2 horizontal{wind.velocity.x, wind.velocity.z};
@@ -363,12 +375,7 @@ core::Vec3 wind_bend(core::Vec3 world_position, core::Vec3 origin, float flexibi
     // The strength: a steady lean, swaying with the plant's phase and raised by the gust waves
     // that travel along the wind.
     const float sway = std::sin(kTwoPi * fraction((kWindSwayFrequency * t) + phase));
-    const float gust_wave =
-        0.5F +
-        (0.5F * std::sin(kTwoPi * fraction((kWindGustFrequency * t) -
-                                           (glm::dot(glm::vec2{origin.x, origin.z}, direction) /
-                                            kWindGustWavelength))));
-    const float gust = 1.0F + (std::clamp(wind.gustiness, 0.0F, 1.0F) * gust_wave);
+    const float gust = wind_gust(origin, wind);
     const float strength =
         clamped_speed * kWindBendResponse * gust * (1.0F + (kWindSwayAmount * sway));
 

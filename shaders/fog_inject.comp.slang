@@ -21,10 +21,7 @@
 import layouts.lighting;
 import layouts.shadows;
 #include "cloud_light.slang"
-
-// lit_common.slang's constants.
-static const float kShadowBiasMin = 0.0015;
-static const float kShadowFadeFraction = 0.1; // lit_common.slang's (ADR-0036 section 3)
+#include "sun_shadow.slang"
 
 // The lit shader's ambient term without an environment (lit_common.slang's kAmbientColor).
 static const float3 kAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
@@ -58,37 +55,13 @@ float3 fog_column_direction(uint2 column, uint width, uint height) {
     return normalize(pc.ray_centre.xyz + ndc.x * pc.ray_right.xyz + ndc.y * pc.ray_up.xyz);
 }
 
-// One comparison sample of the cascaded shadow map (1 lit, 0 shadowed), cascades selected like
-// lit_common.slang's compute_shadow_factor, without its normal offset and slope bias.
+// One comparison sample of the cascaded shadow map (1 lit, 0 shadowed).
 float sun_visibility(float3 position) {
     if ((pc.flags & kFogInjectShadows) == 0u) {
         return 1.0;
     }
-    const float view_z = dot(position - pc.camera_position.xyz, normalize(pc.ray_centre.xyz));
-    // Beyond the shadow distance (the last cascade's end, ADR-0036 section 3) the sun is unshadowed,
-    // faded out like lit_common.slang's compute_shadow_factor.
-    const float shadow_end = frame.shadow_cascades[kCascadeCount - 1].far_split_depth;
-    if (view_z >= shadow_end) {
-        return 1.0;
-    }
-    const float fade =
-        saturate((view_z - shadow_end * (1.0 - kShadowFadeFraction)) /
-                 max(shadow_end * kShadowFadeFraction, 1e-4));
-    uint cascade_index = kCascadeCount - 1;
-    for (uint i = 0; i < kCascadeCount; ++i) {
-        if (view_z <= frame.shadow_cascades[i].far_split_depth) {
-            cascade_index = i;
-            break;
-        }
-    }
-    const float4 light_clip =
-        mul(float4(position, 1.0), frame.shadow_cascades[cascade_index].view_projection);
-    const float3 light_ndc = light_clip.xyz / light_clip.w;
-    const float2 shadow_uv = light_ndc.xy * 0.5 + 0.5;
-    return lerp(frame.shadow_map.SampleCmpLevelZero(frame.shadow_sampler,
-                                                    float3(shadow_uv, float(cascade_index)),
-                                                    light_ndc.z - kShadowBiasMin),
-                1.0, fade);
+    return sun_shadow_visibility(
+        position, dot(position - pc.camera_position.xyz, normalize(pc.ray_centre.xyz)));
 }
 
 [shader("compute")][numthreads(4, 4, 4)] void main(uint3 id : SV_DispatchThreadID) {

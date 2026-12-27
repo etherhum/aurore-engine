@@ -72,6 +72,13 @@ struct GrassQuality {
     friend bool operator==(const GrassQuality&, const GrassQuality&) = default;
 };
 
+// The slots around the camera that an amount of 1 fills (ADR-0056).
+struct ParticleQuality {
+    std::uint32_t dust_slots = 16384;
+    std::uint32_t pollen_slots = 2048;
+    friend bool operator==(const ParticleQuality&, const ParticleQuality&) = default;
+};
+
 // What loaded assets may take (ADR-0045 Decision 4). The renderer does not read it: the host gives
 // it to the residency manager.
 struct ResidencyQuality {
@@ -89,6 +96,7 @@ struct QualityProfile {
     TerrainQuality terrain{};
     VegetationQuality vegetation{};
     GrassQuality grass{};
+    ParticleQuality particles{};
     ResidencyQuality residency{};
     friend bool operator==(const QualityProfile&, const QualityProfile&) = default;
 };

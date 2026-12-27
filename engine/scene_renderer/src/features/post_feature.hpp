@@ -9,8 +9,8 @@
 namespace aurore::scene_renderer {
 
 // The post pass (ADR-0034 section 2): a full-screen triangle that reads the scene pass's targets,
-// resolves the clouds, the fog, the aerial perspective and ACES for scene radiance and passes
-// display-referred pixels through, into the view's output.
+// resolves the clouds, the fog, the aerial perspective, the particles and ACES for scene radiance
+// and passes display-referred pixels through behind the particles, into the view's output.
 class PostFeature {
 public:
     PostFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders,
@@ -25,6 +25,7 @@ private:
         rhi::ImageHandle depth;
         rhi::ImageHandle cloud_color; // black without clouds, as the next
         rhi::ImageHandle cloud_distance;
+        rhi::ImageHandle particles; // invalid without particles
     };
     void draw(rhi::CommandList& cmd, const FrameView& frame, const Images& images) const;
 

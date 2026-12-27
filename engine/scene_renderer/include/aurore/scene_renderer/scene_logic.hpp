@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <glm/vec2.hpp>
 #include <span>
 #include <vector>
 
@@ -230,6 +231,9 @@ fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction,
 // terrain's culling, the cascade fit and the fog's view rays keep camera.view_projection(), which
 // has the same x, y and w.
 [[nodiscard]] core::Mat4 reverse_z_view_projection(const core::Camera& camera) noexcept;
+
+// How to read its depth buffer: view depth = x / (the value + y).
+[[nodiscard]] glm::vec2 reverse_z_depth_terms(const core::Camera& camera) noexcept;
 
 // The depth the scene renderer clears its depth target to: the far plane under reverse-Z.
 inline constexpr float kSceneDepthClear = 0.0F;

@@ -25,7 +25,7 @@ Status: APPROVED
   Found: KI-0031, a crash of M36 when a scene without a sky replaces the cloud scene. Fixed apart, in PR 85.
   PR: https://github.com/etherhum/aurore-engine/pull/84
 
-- [ ] T002 — Draw dust and pollen.
+- [x] T002 — Draw dust and pollen.
   Weight: heavy
   Host: mac
   Depends on: T001
@@ -34,8 +34,10 @@ Status: APPROVED
   Read: engine/scene_renderer/src/features/grass_feature.cpp, engine/scene_renderer/src/features/post_feature.cpp, shaders/post_process.frag.slang, shaders/frame_block.slang, shaders/wind.slang, shaders/fog_common.slang.
   Acceptance: Specks drift with the wind, shine against the sun, dim in the shade of a tree and fade into fog and surfaces. Two runs of a scenario give the same image. The twelve present cases change no pixel. Clean API validation.
   Validation: M with -L scene_renderer and -L gpu_layouts, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `44f4277d`, M2 Pro, macos-debug: the 258 tests of scene_renderer and gpu_layouts pass, as do the particle tests of the editor, and the GPU moves the particles like the C++ twin under Metal validation. clang-format is clean. clang-tidy is left to CI.
+  Scenarios and a live editor session on a Sandbox copy: the specks drift with the wind, shine towards the sun, and undo removes them. In the shadow of a tree 705 of 3225 speck pixels are darker than without shadows. Two runs of the fog scene are identical; in the vegetation scene 3 pixels differ, with or without particles (KI-0029). No validation message.
+  Golden: nine of the twelve cases change no pixel; foliage 2, grass 143 and grass_low 124 stay within KI-0029. All pass again with shader validation. Not run: Vulkan on Windows (T010). The size and number of the specks are working values for T009.
+  PR: https://github.com/etherhum/aurore-engine/pull/88
 
 - [ ] T003 — See the scene from above.
   Weight: heavy

@@ -252,6 +252,9 @@ struct WindState {
     float time = 0.0F;         // the wind clock (wind_time_seconds)
 };
 
+// The factor in [1, 2] by which the gust wave at `place` raises the wind.
+[[nodiscard]] float wind_gust(core::Vec3 place, const WindState& wind) noexcept;
+
 // The bent world position of a plant vertex (the CPU mirror of shaders/wind.slang's wind_bend,
 // ADR-0037 section 5 after Sousa 2007): `origin` is the plant part's origin (its model's
 // translation) and `flexibility` in [0, 1] its type's. The main bending moves the vertex along the

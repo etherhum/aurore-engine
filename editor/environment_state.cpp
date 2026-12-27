@@ -117,13 +117,16 @@ atmosphere_settings_for(const scene_io::Scene& scene) noexcept {
 
 SceneAir scene_air(const scene_io::Scene& scene, std::optional<double> play_seconds) {
     if (!scene.weather().has_value()) {
-        return {.clouds = scene.clouds(), .fog = scene.fog(), .wind = scene.wind()};
+        return {.clouds = scene.clouds(),
+                .fog = scene.fog(),
+                .wind = scene.wind(),
+                .particles = scene.particles()};
     }
     const world::Weather& weather = *scene.weather();
     const world::WeatherConditions now = play_seconds.has_value()
                                              ? world::weather_at(weather, *play_seconds)
                                              : weather.states[weather.current].conditions;
-    SceneAir air{.clouds = {}, .fog = {}, .wind = now.wind};
+    SceneAir air{.clouds = {}, .fog = {}, .wind = now.wind, .particles = now.particles};
     if (std::max({now.clouds.low_coverage, now.clouds.high_coverage, now.clouds.thin_coverage}) >
         0.0F) {
         air.clouds = now.clouds;
@@ -151,6 +154,14 @@ std::optional<lighting::CloudSettings> cloud_settings_for(const SceneAir& air) n
                                    .thin_coverage = clouds->thin_coverage,
                                    .density = clouds->density,
                                    .wind = {wind[0], wind[1], wind[2]}};
+}
+
+scene_renderer::ParticleInput particle_input_for(const SceneAir& air) noexcept {
+    const std::array<float, 3>& wind = air.wind.velocity;
+    return {.dust = air.particles.dust,
+            .pollen = air.particles.pollen,
+            .wind_velocity = {wind[0], wind[1], wind[2]},
+            .wind_gustiness = air.wind.gustiness};
 }
 
 std::optional<lighting::FogSettings> fog_settings_for(const SceneAir& air) noexcept {
