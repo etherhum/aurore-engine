@@ -588,7 +588,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0031 — Loading a scene without a sky over the cloud scene ends the editor
 
-- **Status:** open, high. Found by [0053:T001](../.specify/specs/0053-particles/tasks.md) on 2026-12-27, present since M36 (reproduced on `c751cef7`).
-- **Symptom:** with `cloud_scene.json` open and drawn, loading `starter_scene.json` stops the editor with "render graph: a handle does not belong to this graph". Work that was not saved is lost.
-- **Cause:** not found. The first graph after the load has a pass that names an image which nothing imported in that frame (`RenderGraph::collect_accesses`, handle 0).
-- **Until then:** open the other scene in a new editor.
+- **Status:** resolved on 2026-12-27. Found by [0053:T001](../.specify/specs/0053-particles/tasks.md) on the same day, present since M36 (reproduced on `c751cef7`).
+- **Was:** with `cloud_scene.json` open and drawn, loading `starter_scene.json` stopped the editor with "render graph: a handle does not belong to this graph". Work that was not saved was lost.
+- **Cause:** under clouds the sky's light goes evenly from one environment to the next ("Sky light fade"). A frame without a sky imports no environment, but a fade under way still added its pass, with empty handles.
+- **Now:** only a frame that the sky lights has the pass; the fade goes on when the sky is back. `tests/test_scene_renderer_clouds.cpp` covers it.

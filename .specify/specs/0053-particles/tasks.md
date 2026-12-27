@@ -22,7 +22,7 @@ Status: APPROVED
   Validation: M with -L scene_io, -L world and -L editor, P.
   Evidence: 2026-12-27, `b672866e`, M2 Pro, macos-debug: the 1067 tests of scene_io, world and editor pass (migration from 7, round trip, malformed entries, blending, undo, Play copy). clang-format is clean. clang-tidy is left to CI.
   Live editor with Metal validation: the section, `particles.set`, undo, redo, Play, Stop, save and load keep the values; the command is refused while a sequence plays. The three cloud golden cases change no pixel; the others were not run, since nothing is drawn. No Windows run (CI only).
-  Found: KI-0031, a crash of M36 when a scene without a sky replaces the cloud scene. Not fixed here.
+  Found: KI-0031, a crash of M36 when a scene without a sky replaces the cloud scene. Fixed apart, in PR 85.
   PR: https://github.com/etherhum/aurore-engine/pull/84
 
 - [ ] T002 — Draw dust and pollen.

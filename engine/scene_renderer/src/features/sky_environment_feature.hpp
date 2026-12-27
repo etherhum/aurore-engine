@@ -43,7 +43,7 @@ public:
     // Not `enabled`: no frame is lit by a sky.
     SkyEnvironmentFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders, bool enabled);
 
-    // A frame without a sky, which keeps the environment for a later one.
+    // A frame without a sky, which keeps the environment, and a fade under way, for a later one.
     void skip() noexcept {
         steps_ = {};
         lights_frame_ = false;
