@@ -40,6 +40,9 @@ public:
     void add_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
                     const FrameView& frame, const DrawCasters& other_casters);
 
+    // The meshes of a cascade, or of kAboveView, inside its rendering.
+    void draw_meshes(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t view) const;
+
     // Those of the last shadowed frame, filled up as fit_shadow_cascades does.
     [[nodiscard]] const Cascades& cascades() const noexcept {
         return cascades_;
@@ -50,9 +53,8 @@ public:
     }
 
 private:
-    void draw_meshes(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t cascade) const;
     void draw_masked_meshes(rhi::CommandList& cmd, const FrameView& frame,
-                            std::uint32_t cascade) const;
+                            std::uint32_t view) const;
 
     rhi::Device& device_;
     bool enabled_;

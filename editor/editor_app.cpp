@@ -2040,6 +2040,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
 
             .sky_background = editor::background_for_view(view_mode, true),
             .debug_heatmap = step && step->heatmap,
+            .debug_cover = step && step->cover,
         });
         // A mesh without an attribute stream is not drawn (ADR-0020 section 3); say so once
         // per change rather than every frame.

@@ -148,7 +148,7 @@ std::string vegetation_input_error(const VegetationInput& input) {
         }
     }
     if (input.instances.size() > kMaxVegetationInstances ||
-        input.draws.size() * kVegetationViewCount > kMaxVegetationInstances) {
+        input.draws.size() * kVegetationMaxViewCount > kMaxVegetationInstances) {
         return "the vegetation has more plants or draws than one culling dispatch covers";
     }
     std::vector<std::uint64_t> counts(input.types.size(), 0);
@@ -176,7 +176,7 @@ std::string vegetation_input_error(const VegetationInput& input) {
 }
 
 VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
-                                               std::vector<std::uint32_t>& slot_bases) {
+                                               std::vector<std::uint32_t>& slot_bases, bool above) {
     const auto type_count = static_cast<std::uint32_t>(input.types.size());
     const auto draw_count = static_cast<std::uint32_t>(input.draws.size());
 
@@ -193,7 +193,7 @@ VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
     VegetationBufferLayout layout;
     layout.args_offset = 0;
     layout.types_offset = static_cast<std::uint32_t>(
-        align_up(std::uint64_t{kVegetationViewCount} * draw_count * kVegetationVersionCount *
+        align_up(std::uint64_t{kVegetationMaxViewCount} * draw_count * kVegetationVersionCount *
                  rhi::kDrawIndexedIndirectCommandSize));
     layout.draws_offset = static_cast<std::uint32_t>(
         align_up(layout.types_offset + (std::uint64_t{type_count} * sizeof(VegetationTypeRecord))));
@@ -215,8 +215,9 @@ VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
         }
     }
     layout.slots_per_view = slots;
-    layout.total_size = layout.output_offset +
-                        (std::uint64_t{kVegetationOutputSlots} * slots * sizeof(InstanceData));
+    layout.total_size =
+        layout.output_offset +
+        (std::uint64_t{kVegetationOutputSlots + (above ? 1U : 0U)} * slots * sizeof(InstanceData));
 
     std::vector<std::byte>& bytes = layout.initial_bytes;
     bytes.assign(layout.output_offset, std::byte{0});
@@ -306,6 +307,14 @@ VegetationParams make_vegetation_params(const VegetationInput& input,
     params.wind[3] =
         std::isfinite(input.wind_gustiness) ? std::clamp(input.wind_gustiness, 0.0F, 1.0F) : 0.0F;
     return params;
+}
+
+void add_view_from_above(VegetationParams& params, const core::Mat4& view_projection,
+                         float texel_size, const VegetationQuality& quality) noexcept {
+    params.above_view = params.view_count++;
+    std::memcpy(params.view_projection[params.above_view].columns, glm::value_ptr(view_projection),
+                sizeof(params.view_projection[0].columns));
+    params.version_above_limit = quality.shadow_version_error_texels * texel_size;
 }
 
 float wind_time_seconds(double time_seconds) noexcept {
@@ -449,13 +458,15 @@ bool sphere_outside_view(const core::Mat4& view_projection, core::Vec3 center, f
 
 bool vegetation_visible(const VegetationParams& params, const VegetationTypeRecord& type,
                         const VegetationInstance& instance, std::uint32_t view) noexcept {
-    if (view >= params.view_count || (view > 0 && type.cast_shadows == 0)) {
+    const bool above = view > 0 && view == params.above_view;
+    if (view >= params.view_count || (view > 0 && !above && type.cast_shadows == 0)) {
         return false;
     }
     const core::Vec3 position{instance.position[0], instance.position[1], instance.position[2]};
     const core::Vec3 camera{params.camera_position[0], params.camera_position[1],
                             params.camera_position[2]};
-    if (!(glm::length(position - camera) < type.draw_distance * params.plant_distance_scale)) {
+    if (!above &&
+        !(glm::length(position - camera) < type.draw_distance * params.plant_distance_scale)) {
         return false;
     }
     const core::Mat4 view_projection = glm::make_mat4(&params.view_projection[view].columns[0][0]);
@@ -464,6 +475,9 @@ bool vegetation_visible(const VegetationParams& params, const VegetationTypeReco
 
 float plant_version_limit(const VegetationParams& params, const VegetationDrawRecord& draw,
                           const VegetationInstance& instance, std::uint32_t view) noexcept {
+    if (view > 0 && view == params.above_view) {
+        return params.version_above_limit / instance.scale;
+    }
     if (view > 0) {
         return params.version_shadow_limits[view - 1] / instance.scale;
     }

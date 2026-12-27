@@ -2,10 +2,12 @@
 # cascade shadow orchestration extracted from samples/lighting_demo. No dependency on ecs,
 # scene, assets or the editor: its input is a flat camera + light list + draw list.
 add_library(aurore_scene_renderer STATIC
+    src/cover_logic.cpp
     src/environment_builder.cpp
     src/environment_passes.cpp
     src/features/atmosphere_feature.cpp
     src/features/cloud_feature.cpp
+    src/features/cover_feature.cpp
     src/features/fog_feature.cpp
     src/features/grass_feature.cpp
     src/features/light_culling_feature.cpp
@@ -90,6 +92,7 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/grass_generate.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/grass.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/grass_shadow.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/cover_view.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/particles.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/particles.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/particles.frag.slang"

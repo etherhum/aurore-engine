@@ -20,6 +20,7 @@
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/device.hpp>
+#include <aurore/scene_renderer/cover_logic.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/particle_logic.hpp>
@@ -146,6 +147,9 @@ struct FrameInput {
     // SceneRendererDesc::environment_background; the sky still lights the frame when false.
     bool sky_background = true;
     bool debug_heatmap = false; // per-cluster light-count heatmap instead of lit colour
+    // The map from above (ADR-0056 Decision 3) instead of the scene, as
+    // shaders/cover_view.frag.slang draws it. Not in a view without prepasses.
+    bool debug_cover = false;
 };
 
 struct FrameStats {
@@ -224,12 +228,21 @@ struct FrameStats {
     bool cloud_history_used = false;
     // The particles this frame moves and, where the camera sees them, draws (ADR-0056).
     std::uint32_t particles = 0;
+    // This frame has the map from above (ADR-0056 Decision 3), and draws it again.
+    bool cover_active = false;
+    bool cover_drawn = false;
     std::uint32_t instance_capacity = 0;
     // The terrain's chunks (0037:T002): drawn by the camera's view (each at one level), left out of
     // it by frustum culling, and drawn into the shadow cascades (summed over the cascades).
     std::uint32_t terrain_chunks_drawn = 0;
     std::uint32_t terrain_chunks_culled = 0;
     std::uint32_t terrain_shadow_chunks = 0;
+};
+
+// The map from above (cover_logic.hpp), a D32_SFLOAT image in ShaderReadOnly.
+struct CoverMap {
+    rhi::ImageHandle image;
+    CoverParams params{};
 };
 
 // The near-black behind a scene without a sky, in the editor and the samples.
@@ -268,6 +281,7 @@ class TerrainFeature;
 class VegetationFeature;
 class GrassFeature;
 class ParticleFeature;
+class CoverFeature;
 class SceneOpaqueFeature;
 class PostFeature;
 
@@ -324,6 +338,10 @@ public:
     // The same for its `scene` parameter block (shaders/scene_block.slang).
     [[nodiscard]] std::span<const rhi::BindGroupResource> scene_block();
 
+    // This frame's map from above, for a pass that reads it with shaders/cover.slang after the
+    // frame's own; no image and a zeroed record when the frame has none.
+    [[nodiscard]] CoverMap cover_map() const noexcept;
+
     [[nodiscard]] const FrameStats& frame_stats() const noexcept;
 
 private:
@@ -355,6 +373,7 @@ private:
     std::unique_ptr<GrassFeature> grass_feature_;
     std::unique_ptr<SceneOpaqueFeature> scene_feature_;
     std::unique_ptr<ParticleFeature> particle_feature_;
+    std::unique_ptr<CoverFeature> cover_feature_;
     std::unique_ptr<PostFeature> post_feature_;
 
     bool sky_last_frame_ = false; // the previous scene frame had a sky

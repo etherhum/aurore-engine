@@ -401,7 +401,8 @@ DrawCulling cull_draws(std::span<const Draw> draws, const core::Camera& camera,
 
 TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
                          std::span<const shadows::ShadowCascadeData> cascades,
-                         std::uint32_t first_instance, const TerrainQuality& quality) {
+                         std::uint32_t first_instance, const TerrainQuality& quality,
+                         const core::Mat4* above) {
     TerrainPlan plan;
     if (!is_drawable(terrain)) {
         return plan;
@@ -441,6 +442,9 @@ TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera
             ++plan.culled;
         } else {
             plan.view.push_back(chunk_draw);
+        }
+        if (above != nullptr && !box_outside_view(*above, world_min, world_max, false)) {
+            plan.above.push_back(chunk_draw);
         }
         if (!terrain.casts_shadow) {
             continue;

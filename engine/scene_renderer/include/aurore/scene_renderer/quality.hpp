@@ -72,10 +72,11 @@ struct GrassQuality {
     friend bool operator==(const GrassQuality&, const GrassQuality&) = default;
 };
 
-// The slots around the camera that an amount of 1 fills (ADR-0056).
+// The slots around the camera that an amount of 1 fills, and the map from above (ADR-0056).
 struct ParticleQuality {
     std::uint32_t dust_slots = 16384;
     std::uint32_t pollen_slots = 2048;
+    std::uint32_t cover_size = 1024; // texels per side of the map
     friend bool operator==(const ParticleQuality&, const ParticleQuality&) = default;
 };
 

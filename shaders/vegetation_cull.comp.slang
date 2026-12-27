@@ -17,7 +17,7 @@
 //
 // A plant is visible in a view within its type's draw distance from the camera, as a shadow caster
 // only in a cascade, with its bounding sphere inside the view's x/y planes and, for the main view,
-// its depth planes.
+// its depth planes. The map from above takes every plant inside its x/y planes, at rest.
 
 import layouts.vegetation;
 
@@ -176,7 +176,8 @@ void make_ranges(VegetationParams params, uint view, uint draw) {
     const float flexibility = asfloat(pass.vegetation.Load(type_address + 28));
 
     const float distance = length(position - params.camera_position.xyz);
-    if (!(distance < draw_distance)) {
+    const bool near = distance < draw_distance;
+    if (!near && params.above_view == 0) {
         return;
     }
     const float fade = fade_of(distance, draw_distance, params.camera_position.w);
@@ -189,8 +190,12 @@ void make_ranges(VegetationParams params, uint view, uint draw) {
     const float4 plant2 = float4(s * scale, 0.0, c * scale, 0.0);
     const float4 plant3 = float4(position, 1.0);
 
-    const uint view_count = cast_shadows != 0 ? params.view_count : min(params.view_count, 1);
-    for (uint view = 0; view < view_count; ++view) {
+    for (uint view = 0; view < params.view_count; ++view) {
+        // The map from above (scene_renderer::add_view_from_above).
+        const bool above = view != 0 && view == params.above_view;
+        if (!above && (!near || (view != 0 && cast_shadows == 0))) {
+            continue;
+        }
         if (sphere_outside(params.view_projection[view], position, radius * scale, view == 0)) {
             continue;
         }
@@ -205,6 +210,8 @@ void make_ranges(VegetationParams params, uint view, uint draw) {
                 const float nearest =
                     max(length(center - params.camera_position.xyz) - sphere.w * scale, 0.0);
                 limit = params.version_limit * nearest / scale;
+            } else if (above) {
+                limit = params.version_above_limit / scale;
             } else {
                 limit = params.version_shadow_limits[view - 1] / scale;
             }
@@ -237,7 +244,7 @@ void make_ranges(VegetationParams params, uint view, uint draw) {
                     output + 80,
                     uint4(params.entity_index, params.entity_generation,
                           kInstanceFlagFoliage | params.instance_flags,
-                          foliage_word(fade, flexibility, choice.weight, i == 1)));
+                          foliage_word(fade, above ? 0.0 : flexibility, choice.weight, i == 1)));
             }
         }
     }

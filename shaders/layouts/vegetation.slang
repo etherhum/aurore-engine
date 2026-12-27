@@ -3,6 +3,7 @@
 import shadows;
 
 static const uint kVegetationViewCount = 1 + kCascadeCount; // the main view, then the cascades
+static const uint kVegetationMaxViewCount = kVegetationViewCount + 1; // the map from above, last
 static const uint kVegetationVersionCount = 4; // of a plant part: the original, then the simplified
 static const uint kMaxGrassPushers = 8;
 static const uint kGrassBladeIndexCount = 15; // the blade strip's five triangles
@@ -29,8 +30,9 @@ struct VegetationView {
 
 struct VegetationParams {
     // 0: the main view's standard-depth view-projection (culled with its depth planes); then the
-    // cascades' (x and y planes only, so casters in front of the near plane count).
-    VegetationView view_projection[kVegetationViewCount];
+    // cascades' and the map from above's (x and y planes only, so casters in front of the near plane
+    // count).
+    VegetationView view_projection[kVegetationMaxViewCount];
     float4 camera_position; // w: the fade fraction
     uint view_count;
     uint instance_count;
@@ -70,8 +72,12 @@ struct VegetationParams {
     // metres per metre of distance and for each cascade in metres.
     float version_limit;
     float version_fade; // the main view's cross-fade, as a share of the version's error
-    float _pad0;
+    float version_above_limit; // the map from above's, in metres
     float4 version_shadow_limits;
+    uint above_view; // the map from above's view, 0 when this frame does not draw it
+    uint _pad0;
+    uint _pad1;
+    uint _pad2;
 };
 
 // The passes of vegetation_cull.comp.slang, in order.
