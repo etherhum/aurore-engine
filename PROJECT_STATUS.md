@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0053-particles
 - Task: 0053:T001
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0053-t001-particle-data
 - Integration base: c751cef78661c13076f597f3e8dcbe430f5ed97f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0053:T001 (Save the particles in the scene and its weather) [Host: any] on branch `feature/0053-t001-particle-data`.
+- Resume: Run `/next`: deliver 0053:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0053-t001-particle-data`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0053:T001 (Save the particles in the scene and its weather) [Host: any] on branch `feature/0053-t001-particle-data`.
+**Only allowed action:** `/next` — deliver 0053:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0053-t001-particle-data`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
