@@ -150,7 +150,7 @@ Status: APPROVED
   Times at High with and without particles: calm 3.07 and 3.09 ms, storm 3.58 and 3.39, snow 3.32 and 3.32; every level is in research.md. Not run: the Mac with the changed lit shader (T011). One run of the hot-reload rename case failed under load with "Access is denied"; alone it passed 5 of 5.
   PR: https://github.com/etherhum/aurore-engine/pull/97
 
-- [ ] T011 — Converge M37.
+- [~] T011 — Converge M37.
   Weight: light
   Host: mac
   Depends on: T010
