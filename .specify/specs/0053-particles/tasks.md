@@ -95,7 +95,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 3, grass 142 and grass_low 125 stay within the cases' limits. Not run: Vulkan on Windows (T010). The size, number, speed and swirl of the flakes are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/92
 
-- [~] T007 — Let leaves fall.
+- [x] T007 — Let leaves fall.
   Weight: heavy
   Host: mac
   Depends on: T006
@@ -104,8 +104,10 @@ Status: APPROVED
   Read: engine/world/include/aurore/world/vegetation.hpp, engine/scene_renderer/src/features/vegetation_feature.cpp, engine/scene_renderer/src/features/mesh_pipelines.cpp, shaders/lit_common.slang.
   Acceptance: Leaves start in crowns, turn as they fall, lie flat on a slope and rise in a gust. None floats, sinks into the ground or appears in view. A scene without trees has none that fall. Two runs give the same image.
   Validation: M with -L scene_renderer and -L editor, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `c6ed786a`, M2 Pro, macos-debug: the 997 tests of scene_renderer and editor pass. On the GPU, under Metal shader validation, 1200 steps over a slope and beside a roof: no leaf is under the ground, floats while it lies, lies across the slope, or changes size at once; none rises in calm air, more than 200 do in a storm, and two runs are equal. clang-format, and clang-tidy on the changed units, have no errors.
+  Scenarios: two runs of a gusty scene without grass are equal; with it 11 and 12 pixels differ. In a session, undo gives the image of one that never had leaves, and Play and Stop run without a message. At High, 1920x1080, Debug build: 0.3 ms of GPU time. Picking ignores them by construction, since their pass has no ids; no click was tried.
+  Golden: nine of the twelve cases change no pixel; foliage 2, grass 144 and grass_low 125 stay within the cases' limits. Not run: Vulkan on Windows (T010). Sizes, numbers and speeds are working values for T009.
+  PR: https://github.com/etherhum/aurore-engine/pull/93
 
 - [ ] T008 — Let the character lift leaves.
   Weight: light
