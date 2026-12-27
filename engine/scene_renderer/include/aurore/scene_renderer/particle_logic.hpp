@@ -7,11 +7,13 @@
 #include <aurore/core/camera.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/gpu_layouts/particles.hpp>
+#include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/quality.hpp>
 
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace aurore::scene_renderer {
 
@@ -35,6 +37,10 @@ struct ParticleInput {
     // Each leaf has a linear albedo between these.
     core::Vec3 leaf_color_first{0.10F, 0.12F, 0.03F};
     core::Vec3 leaf_color_second{0.30F, 0.14F, 0.03F};
+    // The character's trail (GrassTrail) and the height of its feet now, which lift leaves as it
+    // walks. Empty outside Play.
+    std::span<const GrassPusher> pushers{};
+    float feet_height = 0.0F;
 };
 
 // The clock moves the particles by at most this much in a frame (s), so a pause makes no jump.

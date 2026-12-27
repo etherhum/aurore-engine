@@ -25,6 +25,8 @@ static_assert(sizeof(LeafCrown) == 32);
 inline constexpr float kLeafRange = 30.0F;
 // A crown has leaves for this many slots per square metre that it covers.
 inline constexpr float kLeavesPerSquareMetre = 25.0F;
+// A character faster than this (m/s) was put somewhere else.
+inline constexpr float kLeafMaxWalkSpeed = 15.0F;
 // A camera that goes further than this in one frame (m) has jumped, and the leaves start anew.
 inline constexpr float kLeafCameraJump = 5.0F;
 
@@ -44,6 +46,10 @@ inline constexpr std::size_t kLeafIndexCount = std::size_t{kLeafSections - 1} * 
                                                  const core::Vec3& camera);
 // The slots that `near` has leaves for.
 [[nodiscard]] float leaves_on(std::span<const LeafCrown> near) noexcept;
+
+// The horizontal velocity (x and z, m/s) of a character with this trail: none at rest, without a
+// trail or after a jump to another place.
+[[nodiscard]] glm::vec2 pusher_velocity(std::span<const GrassPusher> pushers) noexcept;
 
 // The frame's record. `amount` fills its part of the slots, but no more begin again than `near` has
 // leaves for. `time_step` is limited to [0, kMaxParticleStep].

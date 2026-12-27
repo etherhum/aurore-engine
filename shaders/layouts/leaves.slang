@@ -52,6 +52,10 @@ struct LeafParams {
     uint crown_count;
     uint flags; // kLeaves*
     uint _pad0;
+    float3 feet; // of the character
+    float feet_radius; // 0 without one
+    float2 feet_velocity; // x and z, m/s
+    float2 _pad1;
 };
 
 // LitPushConstants::material_index of leaves.frag.slang.

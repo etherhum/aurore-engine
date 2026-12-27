@@ -109,7 +109,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 2, grass 144 and grass_low 125 stay within the cases' limits. Not run: Vulkan on Windows (T010). Sizes, numbers and speeds are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/93
 
-- [ ] T008 — Let the character lift leaves.
+- [x] T008 — Let the character lift leaves.
   Weight: light
   Host: mac
   Depends on: T007
@@ -118,8 +118,9 @@ Status: APPROVED
   Read: engine/scene_renderer/include/aurore/scene_renderer/grass_logic.hpp (GrassPusher), editor/editor_app.cpp (grass_pushers).
   Acceptance: In Play, leaves rise beside a walking character and settle behind it. A character at rest moves none. It works without grass.
   Validation: M with -L scene_renderer, U in Play, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `8de76142`, M2 Pro, macos-debug: the 998 tests of scene_renderer and editor pass; after a last default initializer the 266 of scene_renderer were run again. On the GPU, under Metal shader validation: beside a standing character no leaf rises or vanishes, more than 20 rise beside a walking one, and two runs are equal. The case fails without the rule for the character's body in the ground map. clang-format and clang-tidy have no errors on the changed units.
+  Scenario: in Play, without grass, leaves rise beside a character that walks under a tree and settle behind it, without a message of Metal validation. Not run: the golden cases, which have no leaves and no Play; Vulkan on Windows (T010). Reach, speeds and heights are working values for T009.
+  PR: https://github.com/etherhum/aurore-engine/pull/94
 
 - [ ] T009 — Set the look, with a particle scene.
   Weight: heavy

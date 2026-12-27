@@ -139,6 +139,41 @@ TEST_CASE("no more leaves fall than the crowns have", "[scene_renderer][leaves]"
     CHECK(params(std::numeric_limits<float>::quiet_NaN(), small).in_use == 0.0F);
 }
 
+TEST_CASE("a character's velocity comes from its trail", "[scene_renderer][leaves]") {
+    GrassTrail trail;
+    CHECK(pusher_velocity(trail.pushers(0.0)) == glm::vec2{0.0F});
+    double time = 0.0;
+    float x = 0.0F;
+    const auto walk = [&](float speed, int frames) {
+        for (int i = 0; i < frames; ++i) {
+            time += 1.0 / 60.0;
+            x += speed / 60.0F;
+            trail.record(x, 2.0F * x, 0.3F, time);
+        }
+        return pusher_velocity(trail.pushers(time));
+    };
+    CHECK(walk(3.0F, 1) == glm::vec2{0.0F}); // no way behind it yet
+    const glm::vec2 walking = walk(3.0F, 60);
+    CHECK(walking.x == Approx(3.0F).epsilon(0.01));
+    CHECK(walking.y == Approx(6.0F).epsilon(0.01));
+    CHECK(walk(0.0F, 30) == glm::vec2{0.0F});
+    x += 50.0F; // put somewhere else
+    CHECK(walk(0.0F, 1) == glm::vec2{0.0F});
+
+    walk(3.0F, 60);
+    const std::vector<GrassPusher> pushers = trail.pushers(time);
+    const LeafParams params =
+        make_leaf_params({.leaves = 1.0F, .pushers = pushers, .feet_height = 7.0F}, 100, {},
+                         core::Vec3{0.0F}, 0.0, 0.0, false);
+    CHECK(params.feet[0] == x);
+    CHECK(params.feet[1] == 7.0F);
+    CHECK(params.feet[2] == 2.0F * x);
+    CHECK(params.feet_radius == 0.3F);
+    CHECK(params.feet_velocity[1] == Approx(6.0F).epsilon(0.01));
+    CHECK(make_leaf_params({.leaves = 1.0F}, 100, {}, core::Vec3{0.0F}, 0.0, 0.0, false)
+              .feet_radius == 0.0F);
+}
+
 TEST_CASE("a frame has the passes of the leaves only where some can fall",
           "[scene_renderer][leaves]") {
     test::CountingDevice device;

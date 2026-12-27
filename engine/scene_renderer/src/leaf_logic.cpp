@@ -135,6 +135,21 @@ float leaves_on(std::span<const LeafCrown> near) noexcept {
     return leaves;
 }
 
+glm::vec2 pusher_velocity(std::span<const GrassPusher> pushers) noexcept {
+    // The strength tells the age. The latest sample may be of this very moment.
+    for (std::size_t i = 1; i < pushers.size(); ++i) {
+        const double age = kGrassRecoverySeconds * (1.0 - pushers[i].strength);
+        if (age >= 0.5 * kGrassTrailInterval) {
+            const glm::vec2 velocity =
+                glm::vec2{pushers[0].x - pushers[i].x, pushers[0].z - pushers[i].z} /
+                static_cast<float>(age);
+            // False for a velocity that is no number.
+            return glm::length(velocity) <= kLeafMaxWalkSpeed ? velocity : glm::vec2{0.0F};
+        }
+    }
+    return glm::vec2{0.0F};
+}
+
 LeafParams make_leaf_params(const ParticleInput& input, std::uint32_t slots,
                             std::span<const LeafCrown> near, const core::Vec3& camera,
                             double time_seconds, double time_step, bool spread) noexcept {
@@ -156,6 +171,14 @@ LeafParams make_leaf_params(const ParticleInput& input, std::uint32_t slots,
         static_cast<std::uint32_t>(std::ceil(std::min(params.in_use, part * leaves_on(near))));
     params.crown_count = static_cast<std::uint32_t>(near.size());
     params.flags = spread ? gpu_layouts::kLeavesSpread : 0U;
+    if (!input.pushers.empty()) {
+        const GrassPusher& now = input.pushers.front();
+        const glm::vec2 velocity = pusher_velocity(input.pushers);
+        put(params.feet, {now.x, input.feet_height, now.z});
+        params.feet_radius = now.radius;
+        params.feet_velocity[0] = velocity.x;
+        params.feet_velocity[1] = velocity.y;
+    }
     return params;
 }
 
