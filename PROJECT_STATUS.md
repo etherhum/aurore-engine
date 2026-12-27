@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0053-particles
 - Task: 0053:T011
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0053-t011-converge-m37
 - Integration base: 9529efa2fad6627ab72f11115816c640c897d44a
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0053:T011 (Converge M37) [Host: mac] on branch `feature/0053-t011-converge-m37`.
+- Resume: Run `/next`: deliver 0053:T011's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t011-converge-m37`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
 
 ## Program and pending decisions
 
@@ -27,7 +27,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
   - [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md) holds the order: M39 workflow v2, M40-M41 tooling, M42-M45 architecture, M46 cross-platform, M47-M48 Metal, M49 UI (M50 before the renumbering of 2026-12-24);
   - [ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) holds the protocol;
   - the [audit](docs/audit/2026-12-codebase-audit.md) is the evidence base.
-- **Current objective:** M37 particles ([0053](.specify/specs/0053-particles/spec.md)), resumed by the human on 2026-12-27.
+- **Current objective:** none. M37 particles ([0053](.specify/specs/0053-particles/spec.md)) is complete since 2026-12-27; the human chooses the next one.
 - **Deferred engine stages:** M25 reference scene, M23 spotlights, Phase 14 animation. They resume when the human chooses.
 - **Pending human decisions:** none. [ADR-0043 Decision 6](docs/decisions/ADR-0043-backend-neutral-rhi.md) records the dedicated Vulkan transfer queue deferral until world partition profiling.
   Settled on 2026-12-18 for 0044:T006: the bindless table holds
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0053:T011 (Converge M37) [Host: mac] on branch `feature/0053-t011-converge-m37`.
+**Only allowed action:** `/next` — deliver 0053:T011's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t011-converge-m37`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.

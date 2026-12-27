@@ -849,7 +849,7 @@ Bundle (APPROVED 2026-12-24, [ADR-0053](docs/decisions/ADR-0053-plant-levels-of-
 
 Bundle (APPROVED 2026-12-26, [ADR-0055](docs/decisions/ADR-0055-volumetric-clouds.md)): [0052-volumetric-clouds](.specify/specs/0052-volumetric-clouds/spec.md) with R1-R10 and tasks T001-T012.
 
-- [ ] F5301 — M37 particles: dust, pollen and leaves in the wind, rain and snow from
+- [x] F5301 — M37 particles: dust, pollen and leaves in the wind, rain and snow from
       the weather, a map from above for cover, and wet surfaces.
 
 Bundle (APPROVED 2026-12-27, [ADR-0056](docs/decisions/ADR-0056-particles.md)): [0053-particles](.specify/specs/0053-particles/spec.md) with R1-R10 and tasks T001-T011.
