@@ -98,6 +98,19 @@ try {
     Assert-Run 'changed-header-selects-its-readers' (Invoke-Tidy @('-ChangedPathsFile', (Join-Path $root 'changed.txt'))) 'a.cpp,b.cpp,d.cpp,e.cpp'
     Write-Fixture 'changed.txt' "engine/c.cpp`n"
     Assert-Run 'changed-source-selects-itself' (Invoke-Tidy @('-ChangedPathsFile', (Join-Path $root 'changed.txt'))) 'c.cpp'
+    # Before the build: no database or tool is necessary, and only paths that select nothing answer 3.
+    $database = Join-Path $root 'build/compile_commands.json'
+    Move-Item $database "$database.away"
+    foreach ($case in @(
+            @{ Paths = 'docs/a.md', 'tests/golden/a.png', 'shaders/a.slang', 'scripts/deliver.ps1'; Code = 3 },
+            @{ Paths = 'docs/a.md', 'engine/c.cpp'; Code = 0 }, @{ Paths = , 'engine/shared.hpp'; Code = 0 },
+            @{ Paths = , 'engine/platform/mac/src/f.mm'; Code = 0 }, @{ Paths = , 'engine/CMakeLists.txt'; Code = 0 },
+            @{ Paths = , 'tests/.clang-tidy'; Code = 0 }, @{ Paths = , '.github/workflows/ci.yml'; Code = 0 })) {
+        Write-Fixture 'changed.txt' ($case.Paths -join "`n")
+        Assert-Run "preflight-$($case.Code)-$($case.Paths[-1])" (Invoke-Tidy @('-Preflight', '-ChangedPathsFile', (Join-Path $root 'changed.txt'))) '' $case.Code
+    }
+    Assert-Run 'preflight-needs-the-changed-paths' (Invoke-Tidy @('-Preflight')) '' 1
+    Move-Item "$database.away" $database
     # A finding that a header causes fails again on the next run, whatever the compiler cache answers.
     Write-Fixture 'engine/e.cpp' 'BAD'
     Write-Fixture 'changed.txt' "engine/shared.hpp`n"

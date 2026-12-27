@@ -159,10 +159,27 @@ jobs:
           persist-credentials: false
           # The PR merge commit and its base parent: the changed-file Tidy delta.
           fetch-depth: 2
+      # Before the toolchain and the build: a change without C++ or build files has nothing to analyze.
+      - name: Look for changed translation units
+        id: select
+        if: ${{ github.event_name == 'pull_request' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path build/evidence -Force | Out-Null
+          $changedPaths = @(git diff --name-only --no-renames HEAD^1 HEAD)
+          if ($LASTEXITCODE -ne 0) { throw "Could not list the PR delta: $LASTEXITCODE" }
+          $changedPaths | Out-File -FilePath build/evidence/tidy-changed-paths.txt -Encoding utf8
+          Write-Host "Changed paths against the base: $($changedPaths.Count)"
+          pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -Preflight -ChangedPathsFile build/evidence/tidy-changed-paths.txt
+          # Any other code, an error included, keeps the analysis.
+          if ($LASTEXITCODE -eq 3) { 'skip=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8 }
+          exit 0
       - name: Set up the Windows toolchain
+        if: ${{ steps.select.outputs.skip != 'true' }}
         uses: ./.github/actions/setup-windows
       - name: Restore dependency and compiler caches
         id: caches
+        if: ${{ steps.select.outputs.skip != 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
@@ -172,12 +189,15 @@ jobs:
           restore-keys: build-clang-analysis-
       - name: Restore earlier analysis results
         id: results
+        if: ${{ steps.select.outputs.skip != 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: ${{ runner.temp }}/aurore-tidy-results
           key: tidy-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: tidy-${{ matrix.part }}-
       - name: Configure, build and analyze project translation units
+        id: analysis
+        if: ${{ steps.select.outputs.skip != 'true' }}
         env:
           TIDY_PART: ${{ matrix.part }}/4
         shell: pwsh
@@ -191,12 +211,7 @@ jobs:
             # manual runs analyze everything (ADR-0014 2026-12-03 amendment).
             $tidyScope = " -Shard $env:TIDY_PART -ResultCacheDirectory `"$env:RUNNER_TEMP\aurore-tidy-results`""
             if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-              $changedList = 'build/evidence/tidy-changed-paths.txt'
-              $changedPaths = @(git diff --name-only --no-renames HEAD^1 HEAD)
-              if ($LASTEXITCODE -ne 0) { throw "Could not list the PR delta: $LASTEXITCODE" }
-              $changedPaths | Out-File -FilePath $changedList -Encoding utf8
-              Write-Host "Changed paths against the base: $($changedPaths.Count)"
-              $tidyScope += " -ChangedPathsFile $changedList"
+              $tidyScope += ' -ChangedPathsFile build/evidence/tidy-changed-paths.txt'
             } else {
               $tidyScope += ' -IgnoreCachedResults'
             }
@@ -208,21 +223,24 @@ jobs:
             if ($LASTEXITCODE -ne 0 -or -not $vsPath) { throw 'The MSVC x64 workload was not found.' }
             $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
             $llvmBin = Split-Path (Get-Command clang-cl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source -Parent
-            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 -AllowNoVulkanDevice && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset clang-analysis && sccache --show-stats && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
+            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 -AllowNoVulkanDevice && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset clang-analysis && echo built=true>>`"!GITHUB_OUTPUT!`" && sccache --show-stats && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
             if ($LASTEXITCODE -ne 0) { throw "Static analysis failed: $LASTEXITCODE" }
           } finally { Stop-Transcript }
-      # Saved even after a failure, so a retry does not compile everything again. The four parts
-      # compile the same files: one copy is enough.
+      # Saved even after a failure, so a retry does not compile everything again. But a build that
+      # started without a cache and stopped halfway is not saved: the next run of the pull request
+      # would restore that part instead of the complete cache of main. The four parts compile the
+      # same files: one copy is enough.
       - name: Save dependency and compiler caches
-        if: ${{ !cancelled() && matrix.part == 1 && steps.caches.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part == 1 && steps.caches.outcome == 'success' && (steps.analysis.outputs.built == 'true' || steps.caches.outputs.cache-matched-key != '') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
             ${{ runner.temp }}/aurore-vcpkg-binary
             ${{ runner.temp }}/aurore-sccache
           key: build-clang-analysis-${{ github.run_id }}-${{ github.run_attempt }}
+      # Without a build nothing was analyzed: a copy of the old results would hide newer ones of main.
       - name: Save analysis results
-        if: ${{ !cancelled() && steps.results.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.results.outcome == 'success' && steps.analysis.outputs.built == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: ${{ runner.temp }}/aurore-tidy-results
@@ -317,6 +335,7 @@ jobs:
           } finally { Stop-Transcript }
 
       - name: Build
+        id: build
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -352,9 +371,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "CTest failed: $LASTEXITCODE" }
           } finally { Stop-Transcript }
 
-      # Saved even after a failure, so a retry does not compile everything again.
+      # Saved even after a failure, except a partial build that started without a cache (as in the analysis job).
       - name: Save dependency and compiler caches
-        if: ${{ !cancelled() && steps.caches.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.caches.outcome == 'success' && (steps.build.outcome == 'success' || steps.caches.outputs.cache-matched-key != '') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
@@ -428,6 +447,7 @@ jobs:
       - name: Configure
         run: scripts/dev.sh configure --preset "$PRESET" 2>&1 | tee "build/evidence/$PRESET-configure.log"
       - name: Build
+        id: build
         run: |
           # Every second, the total memory of the build's processes, in MB (as bootstrap_mac.sh probe).
           while :; do ps -axo rss=,comm= | awk '/clang|\/ld|ninja|cmake|sccache/ { total += $1 } END { print int(total / 1024) }'; sleep 1; done >build/evidence/memory.txt &
@@ -444,9 +464,9 @@ jobs:
           pwsh -NoProfile -Command "& scripts/test_inventory.ps1 -Build build/$PRESET | Export-Csv build/evidence/$PRESET-cases.csv"
           echo "Discovered cases: $(($(wc -l <"build/evidence/$PRESET-cases.csv") - 1))"
           scripts/dev.sh test --preset "$PRESET" 2>&1 | tee "build/evidence/$PRESET-test.log"
-      # Saved even after a failure, so a retry does not compile everything again.
+      # Saved even after a failure, except a partial build that started without a cache (as in the analysis job).
       - name: Save dependency and compiler caches
-        if: ${{ !cancelled() && steps.caches.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.caches.outcome == 'success' && (steps.build.outcome == 'success' || steps.caches.outputs.cache-matched-key != '') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
@@ -485,13 +505,23 @@ jobs:
         uses: ./.github/actions/setup-macos
         with:
           tools: analysis
+      # As in the Windows analysis.
+      - name: Look for changed translation units
+        id: select
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          mkdir -p build/evidence
+          git diff --name-only --no-renames HEAD^1 HEAD >build/evidence/tidy-changed-paths.txt
+          code=0
+          pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -Preflight -ChangedPathsFile build/evidence/tidy-changed-paths.txt || code=$?
+          if [ "$code" = 3 ]; then echo skip=true >>"$GITHUB_OUTPUT"; fi
       - name: Check all maintained project C++ formatting
         run: |
           mkdir -p build/evidence
           scripts/dev.sh format 2>&1 | tee build/evidence/clang-format.log
       # The steps below also run after a formatting error, to report both.
       - name: Restore dependency and compiler caches
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.select.outputs.skip != 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
@@ -501,7 +531,7 @@ jobs:
           restore-keys: build-macos-debug-
       - name: Restore earlier analysis results
         id: results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.select.outputs.skip != 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: ${{ runner.temp }}/aurore-tidy-results
@@ -509,7 +539,7 @@ jobs:
           restore-keys: tidy-macos-
       - name: Configure and build
         id: build
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.select.outputs.skip != 'true' }}
         run: |
           mkdir -p build/evidence
           { scripts/dev.sh configure && scripts/dev.sh build && sccache --show-stats; } 2>&1 | tee build/evidence/build.log
@@ -522,7 +552,6 @@ jobs:
           # As on Windows: the changed units on a pull request, everything again in other runs. When the
           # Windows jobs run too, they analyze the shared units, and this one those they do not cover.
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            git diff --name-only --no-renames HEAD^1 HEAD >build/evidence/tidy-changed-paths.txt
             arguments+=(-ChangedPathsFile build/evidence/tidy-changed-paths.txt)
             if [ "$PLATFORMS" = both ]; then arguments+=(-SkipWindowsUnits); fi
           else
@@ -531,7 +560,7 @@ jobs:
           llvm=$(scripts/bootstrap_mac.sh llvm)
           PATH="$llvm:$PATH" pwsh -NoProfile -File scripts/verify_quality.ps1 "${arguments[@]}" 2>&1 | tee build/evidence/clang-tidy.log
       - name: Save analysis results
-        if: ${{ !cancelled() && steps.results.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.results.outcome == 'success' && steps.build.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: ${{ runner.temp }}/aurore-tidy-results
