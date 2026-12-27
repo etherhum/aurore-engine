@@ -66,19 +66,12 @@ void SceneOpaqueFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textu
         pass.auxiliary = {{.image = frame.view.entity_id, .clear = frame.view.entity_id_clear}};
     }
     // The sky background reads the sky view and the transmittance toward the sun.
-    for (const rg::GraphImageHandle image :
-         {textures.shadow_map, textures.cloud_shadow, textures.sky_view, textures.transmittance,
-          textures.environment_specular, textures.environment_brdf, textures.cover_map}) {
+    for (const rg::GraphImageHandle image : {textures.sky_view, textures.transmittance}) {
         if (image.valid()) {
             pass.images.push_back({.image = image});
         }
     }
-    for (const rg::GraphBufferHandle buffer :
-         {textures.cluster_ranges, textures.light_indices, textures.environment_diffuse}) {
-        if (buffer.valid()) {
-            pass.buffers.push_back({.buffer = buffer});
-        }
-    }
+    read_scene_light(pass, textures);
     read_generated_instances(pass, textures);
     graph.add_pass(std::move(pass));
 }

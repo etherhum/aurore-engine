@@ -12,7 +12,8 @@ Status: APPROVED (2026-12-27) — [decision batch](spec.md#decisions), [ADR-0056
 - **Map from above.** A depth image straight down around the camera, snapped to its texels, with terrain, objects and plants. It is drawn again only when the camera has moved by a step or the scene changed. The culling of the plants gets one more view.
 - **Drawing of dust, rain and snow.** After the clouds, into an image of their own at full size, with the scene's depth for a soft edge. The compute pass that moves them also computes their light and the fog in front of them, once per particle. The post pass puts the image over the scene before ACES.
   No sorting: they are small and nearly the same colour.
-- **Drawing of leaves.** Opaque curved cards in the scene pass with the light of the other surfaces. Their outline and veins are computed, so no asset is needed. The CPU gives the shader the crowns near the camera.
+- **Drawing of leaves.** Opaque curved cards with the light of the other surfaces, in a pass right after the scene pass that keeps its colour and depth. It has no entity ids, so picking sees what is behind a leaf. Their outline and veins are computed, so no asset is needed. The CPU gives the shader the crowns near the camera.
+- **Landing of leaves.** The map from above holds the crowns that leaves fall from. A scene with leaves therefore has a second image of the same view without the plants, drawn with the first.
 - **Wet surfaces.** One value for the scene that follows the rain slowly and dries more slowly, times the openness from the map above. The lit shaders darken the diffuse colour and lower the roughness by it. Without rain a flag skips the read.
 - **Editor.** A section "Particles" from a field table, the same fields in a weather state, and commands to set them.
 - **Quality.** Slots per kind and the size of the map, from Low to Ultra.

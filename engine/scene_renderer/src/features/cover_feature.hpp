@@ -22,6 +22,9 @@ namespace aurore::scene_renderer {
 // that needs it has it, and it is drawn again only when it moves or what it holds changes. Its
 // record also carries the wetness of the scene's open surfaces, which it follows over time
 // (Decision 6).
+//
+// A frame with leaves also has the ground map: the same without the plants, for the leaves that
+// fall from the crowns. Both are drawn together and share the record.
 class CoverFeature {
 public:
     // Not `enabled`: no frame has it.
@@ -32,10 +35,11 @@ public:
     // `frame.above` when this frame draws the map, and marks the meshes that are in it.
     void prepare(FrameView& frame, const FrameInput& input);
 
-    // Draws the casters of kAboveView with `draw_casters`, once the plants are culled.
+    // Draws the casters of kAboveView, once the plants are culled: the solid ones into both maps.
     void add_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
                     const FrameView& frame,
-                    const std::function<void(rhi::CommandList&)>& draw_casters);
+                    const std::function<void(rhi::CommandList&)>& draw_solid,
+                    const std::function<void(rhi::CommandList&)>& draw_plants);
     // The debug view, in place of the post pass; false when this frame has no map.
     [[nodiscard]] bool add_view(render_graph::RenderGraph& graph, const FrameTextures& textures,
                                 const FrameView& frame);
@@ -65,13 +69,16 @@ private:
         std::vector<rhi::BufferHandle> chunks;
         core::Vec3 terrain_translation{0.0F};
         std::optional<std::uint64_t> plants_revision;
+        bool ground = false; // with the ground map
         friend bool operator==(const Content&, const Content&) = default;
     };
 
     [[nodiscard]] Content content_of(FrameView& frame, const FrameInput& input) const;
     // The wetness of this frame.
     void follow_rain(const FrameInput& input);
+    [[nodiscard]] PersistentImage create_map(std::uint32_t size);
     [[nodiscard]] bool ensure_map(std::uint32_t size);
+    [[nodiscard]] bool ensure_ground(std::uint32_t size, bool wanted);
     void release() noexcept;
 
     rhi::Device& device_;
@@ -79,8 +86,10 @@ private:
 
     PersistentImage map_;
     std::uint32_t size_ = 0; // of the map, also of one that the device refused
-    CoverParams params_{};   // this frame's
-    Content content_;        // this frame's
+    PersistentImage ground_;
+    std::uint32_t ground_size_ = 0; // likewise
+    CoverParams params_{};          // this frame's
+    Content content_;               // this frame's
     std::optional<Content> drawn_;
 
     float wetness_ = 0.0F;

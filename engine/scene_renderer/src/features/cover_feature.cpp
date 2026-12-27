@@ -48,7 +48,45 @@ CoverFeature::CoverFeature(rhi::Device& device, shader_system::ShaderLibrary& sh
 void CoverFeature::release() noexcept {
     map_ = {};
     size_ = 0;
+    ground_ = {};
+    ground_size_ = 0;
     drawn_.reset();
+}
+
+PersistentImage CoverFeature::create_map(std::uint32_t size) {
+    PersistentImage map;
+    try {
+        map.image = {device_,
+                     device_.create_image({.width = size,
+                                           .height = size,
+                                           .format = rhi::Format::D32_SFLOAT,
+                                           .usage = rhi::ImageUsage::DepthStencilAttachment |
+                                                    rhi::ImageUsage::Sampled,
+                                           .memory = rhi::MemoryUsage::GpuOnly})};
+    } catch (const std::exception& error) {
+        AURORE_LOG_WARN("SceneRenderer", "{}", error.what());
+    }
+    return map;
+}
+
+bool CoverFeature::ensure_ground(std::uint32_t size, bool wanted) {
+    if (!wanted) {
+        ground_ = {};
+        ground_size_ = 0;
+        return false;
+    }
+    if (ground_size_ != size) {
+        ground_ = {};
+        ground_ = create_map(size);
+        ground_size_ = size;
+        if (!ground_.handle().valid()) {
+            AURORE_LOG_WARN("SceneRenderer",
+                            "The ground map ({0} x {0}) could not be created; no leaves fall until "
+                            "the quality changes",
+                            size);
+        }
+    }
+    return ground_.handle().valid();
 }
 
 bool CoverFeature::ensure_map(std::uint32_t size) {
@@ -57,17 +95,7 @@ bool CoverFeature::ensure_map(std::uint32_t size) {
     }
     release();
     size_ = size;
-    try {
-        map_.image = {device_,
-                      device_.create_image({.width = size,
-                                            .height = size,
-                                            .format = rhi::Format::D32_SFLOAT,
-                                            .usage = rhi::ImageUsage::DepthStencilAttachment |
-                                                     rhi::ImageUsage::Sampled,
-                                            .memory = rhi::MemoryUsage::GpuOnly})};
-    } catch (const std::exception& error) {
-        AURORE_LOG_WARN("SceneRenderer", "{}", error.what());
-    }
+    map_ = create_map(size);
     if (!map_.handle().valid()) {
         AURORE_LOG_WARN("SceneRenderer",
                         "The map from above ({0} x {0}) could not be created; nothing stops what "
@@ -89,6 +117,7 @@ void CoverFeature::follow_rain(const FrameInput& input) {
 
 void CoverFeature::prepare(FrameView& frame, const FrameInput& input) {
     frame.above.reset();
+    frame.ground_active = false;
     frame.stats.cover_active = false;
     frame.stats.cover_drawn = false;
     params_ = {};
@@ -109,6 +138,10 @@ void CoverFeature::prepare(FrameView& frame, const FrameInput& input) {
         return;
     }
     content_ = content_of(frame, input);
+    frame.ground_active =
+        ensure_ground(size, input.particles != nullptr && input.particles->leaves > 0.0F &&
+                                input.vegetation != nullptr);
+    content_.ground = frame.ground_active;
     params_ = make_cover_params(content_.center, size);
     params_.wetness = wetness_;
     frame.stats.cover_active = true;
@@ -167,23 +200,36 @@ CoverFeature::Content CoverFeature::content_of(FrameView& frame, const FrameInpu
 
 void CoverFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
                               const FrameView& frame,
-                              const std::function<void(rhi::CommandList&)>& draw_casters) {
+                              const std::function<void(rhi::CommandList&)>& draw_solid,
+                              const std::function<void(rhi::CommandList&)>& draw_plants) {
     if (!frame.stats.cover_active) {
         return;
     }
     textures.cover_map = map_.import_into(graph, "map from above");
+    if (frame.ground_active) {
+        textures.ground_map = ground_.import_into(graph, "ground map");
+    }
     if (!frame.above.has_value()) {
         return;
     }
     rg::PassDesc pass{.name = "Map from above",
                       .depth = {{.image = textures.cover_map}},
-                      .execute = [this, draw_casters](rhi::CommandList& cmd) {
-                          draw_casters(cmd);
+                      .execute = [this, draw_solid, draw_plants](rhi::CommandList& cmd) {
+                          draw_solid(cmd);
+                          draw_plants(cmd);
                           map_.written = true;
                           drawn_ = content_;
                       }};
     read_generated_instances(pass, textures);
     graph.add_pass(std::move(pass));
+    if (frame.ground_active) {
+        graph.add_pass({.name = "Ground map",
+                        .depth = {{.image = textures.ground_map}},
+                        .execute = [this, draw_solid](rhi::CommandList& cmd) {
+                            draw_solid(cmd);
+                            ground_.written = true;
+                        }});
+    }
 }
 
 bool CoverFeature::add_view(rg::RenderGraph& graph, const FrameTextures& textures,
