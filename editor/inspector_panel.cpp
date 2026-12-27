@@ -220,6 +220,7 @@ void draw_inspector_panel(scene_io::Scene& current_scene, std::span<const ecs::E
             draw_weather_section(current_scene, history);
             draw_fog_section(current_scene, history);
             draw_clouds_section(current_scene, history);
+            draw_particles_section(current_scene, history);
             draw_wind_section(current_scene, history);
         }
         return;

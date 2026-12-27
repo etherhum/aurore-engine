@@ -6,6 +6,7 @@
 #include <aurore/scene_io/component_serialization.hpp>
 #include <aurore/scene_io/environment_settings.hpp>
 #include <aurore/scene_io/fog_settings.hpp>
+#include <aurore/scene_io/particle_settings.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_io/scene_migration.hpp>
 #include <aurore/scene_io/sidecars.hpp>
@@ -210,8 +211,8 @@ std::expected<nlohmann::json, core::Error> entity_to_json(const ecs::Registry& r
     return entity_json;
 }
 
-// The scene-level entries (ADR-0023, ADR-0033, ADR-0034, ADR-0037, ADR-0055): the exposure and the
-// wind are always written, the others only when the scene has them.
+// The scene-level entries (ADR-0023, ADR-0033, ADR-0034, ADR-0037, ADR-0055, ADR-0056): the
+// exposure and the wind are always written, the others only when the scene has them.
 void settings_to_json(const Scene& scene, nlohmann::json& root) {
     if (scene.environment().has_value()) {
         root["environment"] = environment_settings_to_json(*scene.environment());
@@ -226,6 +227,9 @@ void settings_to_json(const Scene& scene, nlohmann::json& root) {
     root["wind"] = wind_settings_to_json(scene.wind());
     if (scene.clouds().has_value()) {
         root["clouds"] = cloud_settings_to_json(*scene.clouds());
+    }
+    if (scene.particles() != world::ParticleSettings{}) {
+        root["particles"] = particle_settings_to_json(scene.particles());
     }
     if (scene.weather().has_value()) {
         root["weather"] = weather_to_json(*scene.weather());
@@ -513,8 +517,8 @@ validate_entities(const nlohmann::json& entities, const ecs::Registry& registry,
     return guids;
 }
 
-// The scene-level entries of a document; an absent key is the default (the default exposure and
-// wind, none of the others), a malformed value one warning and the default.
+// The scene-level entries of a document; an absent key is the default (the default exposure, wind
+// and particles, none of the others), a malformed value one warning and the default.
 struct SceneSettings {
     std::optional<world::EnvironmentSettings> environment;
     world::ExposureSettings exposure;
@@ -522,6 +526,7 @@ struct SceneSettings {
     std::optional<world::FogSettings> fog;
     world::WindSettings wind;
     std::optional<world::CloudSettings> clouds;
+    world::ParticleSettings particles;
     std::optional<world::Weather> weather;
 };
 
@@ -569,6 +574,9 @@ SceneSettings read_settings(const nlohmann::json& root, const std::filesystem::p
     });
     read_setting(root, "clouds", path, [&](const nlohmann::json& j) {
         return take(cloud_settings_from_json(j), settings.clouds);
+    });
+    read_setting(root, "particles", path, [&](const nlohmann::json& j) {
+        return take(particle_settings_from_json(j), settings.particles);
     });
     read_setting(root, "weather", path, [&](const nlohmann::json& j) {
         return take(weather_from_json(j), settings.weather);
@@ -729,6 +737,7 @@ std::expected<void, core::Error> Scene::load(const std::filesystem::path& path) 
     fog_ = settings.fog;
     wind_ = settings.wind;
     clouds_ = settings.clouds;
+    particles_ = settings.particles;
     weather_ = std::move(settings.weather);
     return {};
 }

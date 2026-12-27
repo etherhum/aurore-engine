@@ -7,6 +7,7 @@
 #include <aurore/world/environment_settings.hpp>
 #include <aurore/world/fog_settings.hpp>
 #include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/particle_settings.hpp>
 #include <aurore/world/sky_settings.hpp>
 #include <aurore/world/weather.hpp>
 #include <aurore/world/wind_settings.hpp>
@@ -102,7 +103,18 @@ public:
         clouds_ = clouds;
     }
 
-    // The scene's weather (ADR-0055 Decision 7), which replaces the clouds, fog and wind above.
+    // The scene's particles (ADR-0056 Decision 7): amounts of 0 are none. Saved as the root key
+    // `particles` when they are not the default; load replaces them (absent key or a malformed
+    // value, with one warning: the default).
+    [[nodiscard]] const world::ParticleSettings& particles() const noexcept {
+        return particles_;
+    }
+    void set_particles(const world::ParticleSettings& particles) noexcept {
+        particles_ = particles;
+    }
+
+    // The scene's weather (ADR-0055 Decision 7), which replaces the clouds, fog, wind and particles
+    // above.
     // Saved as the optional root key `weather` and loaded as the clouds. It must be valid
     // (world::weather_is_valid).
     [[nodiscard]] const std::optional<world::Weather>& weather() const noexcept {
@@ -112,14 +124,14 @@ public:
         weather_ = std::move(weather);
     }
 
-    // Saves the scene as JSON format version 7 with persistent GUIDs (ADR-0040) and its terrain and
+    // Saves the scene as JSON format version 8 with persistent GUIDs (ADR-0040) and its terrain and
     // vegetation data in content-addressed sidecars beside it (ADR-0042 Decision 5): the sidecars
     // whose bytes changed are written first, each atomically, then the scene file is replaced
     // atomically, then the sidecars only the previous scene file referenced are removed. A failure
     // at any step returns the error and leaves the previous scene and its sidecars loadable.
     [[nodiscard]] std::expected<void, core::Error> save(const std::filesystem::path& path);
 
-    // Loads a scene file into this scene, migrating versions 1 to 6 in memory (ADR-0009). A file
+    // Loads a scene file into this scene, migrating versions 1 to 7 in memory (ADR-0009). A file
     // that cannot be read (Io), is not scene JSON or has a malformed entity list, id, GUID or
     // parent reference (Parse, Invalid), or has an unknown version (Unsupported) returns the error
     // and leaves this scene unchanged; GUIDs that clash with live entities are Invalid. An unusable
@@ -135,6 +147,7 @@ private:
     std::optional<world::FogSettings> fog_;
     world::WindSettings wind_;
     std::optional<world::CloudSettings> clouds_;
+    world::ParticleSettings particles_;
     std::optional<world::Weather> weather_;
 };
 

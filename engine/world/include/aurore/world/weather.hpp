@@ -1,7 +1,7 @@
 #pragma once
 
 // The scene's weather (ADR-0055 Decision 7, 0052:T002): saved as the optional root entry `weather`
-// of scene format version 7. A scene without it uses its own clouds, fog and wind.
+// of the scene format. A scene without it uses its own clouds, fog, wind and particles.
 
 #include <cstdint>
 #include <string>
@@ -9,6 +9,7 @@
 
 #include "aurore/world/cloud_settings.hpp"
 #include "aurore/world/fog_settings.hpp"
+#include "aurore/world/particle_settings.hpp"
 #include "aurore/world/wind_settings.hpp"
 
 namespace aurore::world {
@@ -21,6 +22,7 @@ struct WeatherConditions {
     CloudSettings clouds;
     FogSettings fog;
     WindSettings wind;
+    ParticleSettings particles;
 
     [[nodiscard]] friend bool operator==(const WeatherConditions&,
                                          const WeatherConditions&) = default;
@@ -52,8 +54,9 @@ struct Weather {
     [[nodiscard]] friend bool operator==(const Weather&, const Weather&) = default;
 };
 
-// The weather of a scene that gets one: clear, few clouds, scattered, overcast and stormy, with few
-// clouds first and no sequence. Their winds blow the same way, and their fogs have the same volume.
+// The weather of a scene that gets one: clear, few clouds, scattered, overcast, stormy with rain,
+// and snow, with few clouds first and no sequence. Their winds blow the same way, and their fogs
+// have the same volume.
 [[nodiscard]] Weather ready_weather();
 
 // Whether there is a state, and `current` and every step name one.

@@ -1,5 +1,6 @@
 #include <aurore/scene_io/cloud_settings.hpp>
 #include <aurore/scene_io/fog_settings.hpp>
+#include <aurore/scene_io/particle_settings.hpp>
 #include <aurore/scene_io/weather.hpp>
 #include <aurore/scene_io/wind_settings.hpp>
 
@@ -46,6 +47,9 @@ std::expected<world::WeatherState, std::string> read_state(const nlohmann::json&
         .and_then([&] { return read_part(value, "fog", fog_settings_from_json, conditions.fog); })
         .and_then(
             [&] { return read_part(value, "wind", wind_settings_from_json, conditions.wind); })
+        .and_then([&] {
+            return read_part(value, "particles", particle_settings_from_json, conditions.particles);
+        })
         .transform([&] { return std::move(state); });
 }
 
@@ -92,7 +96,8 @@ nlohmann::json weather_to_json(const world::Weather& weather) {
         states.push_back({{"name", state.name},
                           {"clouds", cloud_settings_to_json(state.conditions.clouds)},
                           {"fog", fog_settings_to_json(state.conditions.fog)},
-                          {"wind", wind_settings_to_json(state.conditions.wind)}});
+                          {"wind", wind_settings_to_json(state.conditions.wind)},
+                          {"particles", particle_settings_to_json(state.conditions.particles)}});
     }
     nlohmann::json sequence = nlohmann::json::array();
     for (const world::WeatherStep& step : weather.sequence) {

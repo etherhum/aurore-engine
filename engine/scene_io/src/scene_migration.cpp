@@ -203,6 +203,26 @@ nlohmann::json migrate_scene_v6_to_v7(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v7_to_v8(nlohmann::json document) {
+    if (document_version(document) != 7) {
+        throw std::invalid_argument("scene migration: version 7 to 8 needs a version 7 document");
+    }
+    document.erase("particles");
+    if (const auto weather = document.find("weather");
+        weather != document.end() && weather->is_object()) {
+        if (const auto states = weather->find("states");
+            states != weather->end() && states->is_array()) {
+            for (auto& state : *states) {
+                if (state.is_object()) {
+                    state.erase("particles");
+                }
+            }
+        }
+    }
+    document["version"] = 8;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -227,6 +247,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     }
     if (document_version(document) == 6) {
         document = migrate_scene_v6_to_v7(std::move(document));
+    }
+    if (document_version(document) == 7) {
+        document = migrate_scene_v7_to_v8(std::move(document));
     }
     return document;
 }

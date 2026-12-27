@@ -2,17 +2,17 @@
 
 // Scene format versions and their migrations (ADR-0009 as amended by ADR-0033 section 6,
 // 0035:T001b, ADR-0034 section 7, 0036:T001a, ADR-0035 section 5, 0037:T001, ADR-0037 section 7,
-// 0038:T002, ADR-0040 Decision 4, 0042:T001, and ADR-0055 Decision 8, 0052:T002). Scene::load
-// migrates an older document in memory with these pure functions before reading it; Scene::save
-// always writes kSceneFileVersion. A later version adds one more version N to N + 1 function and
-// chains it here; an existing function is never edited.
+// 0038:T002, ADR-0040 Decision 4, 0042:T001, ADR-0055 Decision 8, 0052:T002, and ADR-0056 Decision
+// 7, 0053:T001). Scene::load migrates an older document in memory with these pure functions before
+// reading it; Scene::save always writes kSceneFileVersion. A later version adds one more version N
+// to N + 1 function and chains it here; an existing function is never edited.
 
 #include <nlohmann/json.hpp>
 
 namespace aurore::scene_io {
 
 // The version Scene::save writes and the newest Scene::load reads.
-inline constexpr int kSceneFileVersion = 7;
+inline constexpr int kSceneFileVersion = 8;
 // The oldest version Scene::load still reads (through the migrations).
 inline constexpr int kOldestSceneFileVersion = 1;
 
@@ -58,6 +58,12 @@ inline constexpr int kOldestSceneFileVersion = 1;
 // version changes. Root keys of these names, which a version 6 reader ignored, are dropped.
 // `document` must be a version 6 scene object; anything else throws std::invalid_argument.
 [[nodiscard]] nlohmann::json migrate_scene_v6_to_v7(nlohmann::json document);
+
+// Version 7 to 8 (the optional entry `particles` in the scene and in each weather state, ADR-0056
+// Decision 7): only the version changes, so every amount is 0. Keys of this name in these places,
+// which a version 7 reader ignored, are dropped. `document` must be a version 7 scene object;
+// anything else throws std::invalid_argument.
+[[nodiscard]] nlohmann::json migrate_scene_v7_to_v8(nlohmann::json document);
 
 // Brings a document of any readable version (kOldestSceneFileVersion to kSceneFileVersion) to
 // kSceneFileVersion through the chained migrations; a current document is returned unchanged. A

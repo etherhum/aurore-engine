@@ -21,6 +21,7 @@
 #include "aurore/world/components.hpp"
 #include "aurore/world/environment_settings.hpp"
 #include "aurore/world/fog_settings.hpp"
+#include "aurore/world/particle_settings.hpp"
 #include "aurore/world/sky_settings.hpp"
 #include "aurore/world/weather.hpp"
 #include "aurore/world/wind_settings.hpp"
@@ -99,6 +100,7 @@ template <> std::span<const Field<SkySettings>> fields_of<SkySettings>();
 template <> std::span<const Field<FogSettings>> fields_of<FogSettings>();
 template <> std::span<const Field<WindSettings>> fields_of<WindSettings>();
 template <> std::span<const Field<CloudSettings>> fields_of<CloudSettings>();
+template <> std::span<const Field<ParticleSettings>> fields_of<ParticleSettings>();
 // Its state is not described: choosing one needs the weather.
 template <> std::span<const Field<WeatherStep>> fields_of<WeatherStep>();
 
