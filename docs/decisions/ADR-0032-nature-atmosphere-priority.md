@@ -54,3 +54,7 @@ The human asked for M36 by `/objective` after M50. Its design is [ADR-0055](ADR-
 ## Amendment (2026-12-27): M37 resumes
 
 The human asked for M37 by `/objective` after M36. Its design is [ADR-0056](ADR-0056-particles.md), which adds rain and snow to the weather. M25 stays deferred.
+
+## Amendment (2026-12-28): Phase 14 comes before M25 and M23
+
+The human asked for skeletal animation by `/objective` after M37: "This puts Phase 14 before M25 and M23, so amend the order of ADR-0032." Decision 4 no longer holds for its first milestone, M51, whose design is [ADR-0057](ADR-0057-skeletal-animation.md). M25 and M23 stay deferred and follow it when the human resumes them.

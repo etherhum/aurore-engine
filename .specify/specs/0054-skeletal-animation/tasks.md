@@ -2,7 +2,7 @@
 
 Milestone: M51
 Feature-ID: F5401
-Status: DRAFT
+Status: APPROVED
 
 ## Shared task contract
 

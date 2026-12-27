@@ -1,6 +1,6 @@
 # Spec: 0054 - Skeletal animation (M51 / Phase 14a-animation)
 
-Status: DRAFT (2026-12-28), waits for the decision batch
+Status: APPROVED (2026-12-28)
 
 ## Objective and decision batch
 
@@ -22,17 +22,19 @@ Status: DRAFT (2026-12-28), waits for the decision batch
 
 | ID | Question | Options | Recommendation | Answer (verbatim, date) |
 |---|---|---|---|---|
-| D1 | Which character is committed? | (a) the mannequin of Quaternius's Universal Animation Library; (b) a textured human of his Universal Base Characters with the clips of the library; (c) a small KayKit adventurer | (a): CC0, one file of 4 MB, 1.83 m high, every clip we need | pending |
-| D2 | How does the player walk and run? | (a) walk, and run while Shift is held; (b) run, and walk while Shift is held; (c) one speed on the keyboard, both with a stick | (a) | pending |
-| D3 | How does the character reach its speed? | (a) with an acceleration, a new value of the controller; (b) at once, as now, and only the picture blends | (a): with (b) the feet slide at each start and stop | pending |
-| D4 | Which code samples and blends? | (a) our own small module `engine/animation`; (b) the library ozz-animation | (a): the need is small and ozz has no vcpkg port | pending |
-| D5 | What does an imported character become in the scene? | (a) one entity with an `Animator`, its bones inside the asset; (b) one entity for each bone | (a) | pending |
-| D6 | Where are the vertices moved? | (a) once per frame in a compute pass, into buffers that every pass draws; (b) in the vertex stage of every pass | (a) | pending |
-| D7 | How are the new values saved? | (a) scene version 9 with a migration; (b) optional keys in version 8 | (a) | pending |
+| D1 | Which character is committed? | (a) the mannequin of Quaternius's Universal Animation Library; (b) a textured human of the Universal Base Characters of the same author with the clips of the library; (c) a small KayKit adventurer | (a): CC0, one file of 4 MB, 1.83 m high, every clip we need | "Quaternius mannequin (Recommended)" (2026-12-28) |
+| D2 | How does the player walk and run? | (a) walk, and run while Shift is held; (b) run, and walk while Shift is held; (c) one speed on the keyboard, both with a stick | (a) | "Hold Shift to run (Recommended)" (2026-12-28) |
+| D3 | How does the character reach its speed? | (a) with an acceleration, a new value of the controller; (b) at once, as now, and only the picture blends | (a): with (b) the feet slide at each start and stop | "Accelerate (Recommended)" (2026-12-28) |
+| D4 | Which code samples and blends? | (a) our own small module `engine/animation`; (b) the library ozz-animation | (a): the need is small and ozz has no vcpkg port | "Our own small module (Recommended)" (2026-12-28) |
+| D5 | What does an imported character become in the scene? | (a) one entity with an `Animator`, its bones inside the asset; (b) one entity for each bone | (a) | "One entity, bones inside (Recommended)" (2026-12-28) |
+| D6 | Where are the vertices moved? | (a) once per frame in a compute pass, into buffers that every pass draws; (b) in the vertex stage of every pass | (a) | "One compute pass (Recommended)" (2026-12-28) |
+| D7 | How are the new values saved? | (a) scene version 9 with a migration; (b) optional keys in version 8 | (a) | "Scene version 9 (Recommended)" (2026-12-28) |
 
-### Bundle (proposed)
+- **With D1 the human approved** the download of the free set of the library from [its page](https://quaternius.itch.io/universal-animation-library), a zip of 15 MB. No other download is approved.
 
-- **ADR:** [0057](../../../docs/decisions/ADR-0057-skeletal-animation.md) (PROPOSED).
+### Bundle
+
+- **ADR:** [0057](../../../docs/decisions/ADR-0057-skeletal-animation.md) (ACCEPTED 2026-12-28).
 - **Milestone:** M51, one feature 0054-skeletal-animation (F5401). [Plan and demo](plan.md#human-demo), [tasks](tasks.md).
 - **First task for `/next`:** 0054:T001.
 - **Still needs the human:** the look, the references and the frame times in T008, the Windows PC in T009.

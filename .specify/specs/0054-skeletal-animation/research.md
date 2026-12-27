@@ -38,9 +38,11 @@ Each joint keeps the box of the vertices it moves, in its own space. A moved ver
 
 ## Characters
 
+The human chose the first row on 2026-12-28 (D1).
+
 | Candidate | Licence | Facts | Use |
 | --- | --- | --- | --- |
-| [Universal Animation Library](https://quaternius.itch.io/universal-animation-library), Quaternius | CC0 1.0 | Mannequin 1.83 m high, 13,743 triangles, 53 joints, two plain materials, no texture. 46 clips, among them `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, `Jump_Start`, `Jump_Loop`, `Jump_Land`. The free set is a zip of 15 MB; the glTF in it was 4 MB in 2025. | **Proposed** |
+| [Universal Animation Library](https://quaternius.itch.io/universal-animation-library), Quaternius | CC0 1.0 | Mannequin 1.83 m high, 13,743 triangles, 53 joints, two plain materials, no texture. 46 clips, among them `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, `Jump_Start`, `Jump_Loop`, `Jump_Land`. The free set is a zip of 15 MB; the glTF in it was 4 MB in 2025. | **Chosen** |
 | [Universal Base Characters](https://quaternius.itch.io/universal-base-characters), Quaternius | CC0 1.0 | Textured humans, some 13,000 triangles, no clips. Made for the library above; the free set is a zip of 122 MB. Not checked: whether the clips fit without retargeting. | Later, or D1 (b) |
 | [KayKit Adventurers](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0) 1.0 | CC0 1.0 | One file of 3.6 MB per character with all clips, 41 joints. Cartoon figure with a large head, 2.25 m high beside our capsule of 1.8 m. | D1 (c) |
 | [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) | CC0 1.0 | Has morph targets and parts that hang on bones without weights. | No |

@@ -1,9 +1,9 @@
 # ADR-0057: Skeletal animation
 
-Status: PROPOSED (2026-12-28)
+Status: ACCEPTED (2026-12-28)
 
 - **Research:** [0054 research](../../.specify/specs/0054-skeletal-animation/research.md).
-- **Decision batch:** [0054 spec](../../.specify/specs/0054-skeletal-animation/spec.md#decisions), D1 to D7.
+- **Decision batch:** [0054 spec](../../.specify/specs/0054-skeletal-animation/spec.md#decisions), D1 to D7, answered by the human on 2026-12-28 and recorded there verbatim.
 - **Amends:** [ADR-0032](ADR-0032-nature-atmosphere-priority.md) (Phase 14 before M25 and M23), [ADR-0019](ADR-0019-project-assets-static-import.md) section 3 (skins and animations are read, bones are not entities), [ADR-0028](ADR-0028-character-controller.md) sections 4 and 5 (two speeds and an acceleration), [ADR-0027](ADR-0027-input-actions.md) (the action `run`), [ADR-0031](ADR-0031-character-body-facing.md) section 1 (the body in two scenes), [ADR-0009](ADR-0009-scene-serialization-hierarchy.md) (scene version).
 
 ## Context

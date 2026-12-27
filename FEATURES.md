@@ -853,3 +853,8 @@ Bundle (APPROVED 2026-12-26, [ADR-0055](docs/decisions/ADR-0055-volumetric-cloud
       the weather, a map from above for cover, and wet surfaces.
 
 Bundle (APPROVED 2026-12-27, [ADR-0056](docs/decisions/ADR-0056-particles.md)): [0053-particles](.specify/specs/0053-particles/spec.md) with R1-R10 and tasks T001-T011.
+
+- [ ] F5401 — M51 skeletal animation: a skinned character that idles, walks, runs,
+      jumps and falls as its controller moves, with its clips chosen in the editor.
+
+Bundle (APPROVED 2026-12-28, [ADR-0057](docs/decisions/ADR-0057-skeletal-animation.md)): [0054-skeletal-animation](.specify/specs/0054-skeletal-animation/spec.md) with R1-R10 and tasks T001-T010.

@@ -1,6 +1,6 @@
 # Plan: 0054 - Skeletal animation
 
-Status: DRAFT (2026-12-28), as recommended in the [decision batch](spec.md#decisions), [ADR-0057](../../../docs/decisions/ADR-0057-skeletal-animation.md)
+Status: APPROVED (2026-12-28) — [decision batch](spec.md#decisions), [ADR-0057](../../../docs/decisions/ADR-0057-skeletal-animation.md)
 
 ## Design
 
