@@ -585,3 +585,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Was:** the close button, Cmd+Q, Quit and Escape closed the editor at once, and New and Load replaced the scene. An unsaved scene left no trace.
 - **Now:** the title and the status line mark unsaved work with `*`. Close, Quit, New and Load ask: Save, Don't Save, Cancel. Escape never quits. Automation gets a refusal unless it passes `discard`.
 - **Left:** signing out of Windows ends the editor without the question (`WM_QUERYENDSESSION` is not handled). A crash loses what was not saved.
+
+## KI-0031 — Loading a scene without a sky over the cloud scene ends the editor
+
+- **Status:** resolved on 2026-12-27. Found by [0053:T001](../.specify/specs/0053-particles/tasks.md) on the same day, present since M36 (reproduced on `c751cef7`).
+- **Was:** with `cloud_scene.json` open and drawn, loading `starter_scene.json` stopped the editor with "render graph: a handle does not belong to this graph". Work that was not saved was lost.
+- **Cause:** under clouds the sky's light goes evenly from one environment to the next ("Sky light fade"). A frame without a sky imports no environment, but a fade under way still added its pass, with empty handles.
+- **Now:** only a frame that the sky lights has the pass; the fade goes on when the sky is back. `tests/test_scene_renderer_clouds.cpp` covers it.
