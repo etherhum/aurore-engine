@@ -241,7 +241,9 @@ TEST_CASE("the map from above takes the plants whatever their distance and shado
     f.run(renderer);
     const VegetationParams params = test::SceneBlock(f.device, renderer).vegetation();
     REQUIRE(params.above_view == params.view_count - 1);
-    const VegetationTypeRecord type{.draw_distance = 10.0F, .cast_shadows = 0, .radius = 1.0F};
+    VegetationTypeRecord type{};
+    type.draw_distance = 10.0F;
+    type.radius = 1.0F;
     CHECK(vegetation_visible(params, type, f.plants[0], params.above_view));
     CHECK_FALSE(vegetation_visible(params, type, f.plants[0], 0));
     CHECK_FALSE(
