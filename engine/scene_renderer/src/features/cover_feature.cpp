@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "generated_instances.hpp"
+#include "skinning_feature.hpp"
 
 namespace aurore::scene_renderer {
 
@@ -221,14 +222,17 @@ void CoverFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
                           drawn_ = content_;
                       }};
     read_generated_instances(pass, textures);
+    read_moved_vertices(pass, textures);
     graph.add_pass(std::move(pass));
     if (frame.ground_active) {
-        graph.add_pass({.name = "Ground map",
-                        .depth = {{.image = textures.ground_map}},
-                        .execute = [this, draw_solid](rhi::CommandList& cmd) {
-                            draw_solid(cmd);
-                            ground_.written = true;
-                        }});
+        rg::PassDesc ground{.name = "Ground map",
+                            .depth = {{.image = textures.ground_map}},
+                            .execute = [this, draw_solid](rhi::CommandList& cmd) {
+                                draw_solid(cmd);
+                                ground_.written = true;
+                            }};
+        read_moved_vertices(ground, textures);
+        graph.add_pass(std::move(ground));
     }
 }
 

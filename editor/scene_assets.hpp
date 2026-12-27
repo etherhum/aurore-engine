@@ -127,6 +127,14 @@ public:
     // loaded or has no source file (procedural/built-in meshes).
     [[nodiscard]] const std::vector<assets::ModelNode>* find_nodes(core::AssetId id) const noexcept;
 
+    // The skeleton and the clips of a skinned model (ADR-0057): small CPU data beside its mesh.
+    // Both null for an id that is not loaded or not skinned.
+    struct Animation {
+        const animation::Skeleton* skeleton = nullptr;
+        const std::vector<animation::Clip>* clips = nullptr;
+    };
+    [[nodiscard]] Animation find_animation(core::AssetId id) const noexcept;
+
     // Makes the texture asset `id` resident in `role` (ADR-0021 sections 2 and 8): decodes the
     // PNG/JPEG and uploads it through Device::create_texture with a full mip chain, as sRGB for
     // assets::TextureRole::Color and as linear data for assets::TextureRole::Data. One GPU texture

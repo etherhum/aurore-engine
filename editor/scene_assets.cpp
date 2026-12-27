@@ -153,6 +153,15 @@ const std::vector<ModelNode>* SceneAssets::find_nodes(core::AssetId id) const no
     return mesh != nullptr && mesh->has_nodes ? &mesh->nodes : nullptr;
 }
 
+SceneAssets::Animation SceneAssets::find_animation(core::AssetId id) const noexcept {
+    const auto it = meshes_.find(id);
+    const residency::MeshResource* mesh = it != meshes_.end() ? it->second.handle.get() : nullptr;
+    if (mesh == nullptr || mesh->skeleton.joints.empty()) {
+        return {};
+    }
+    return {.skeleton = &mesh->skeleton, .clips = &mesh->clips};
+}
+
 ResolveResult SceneAssets::resolve_environment(core::AssetId id) {
     if (environment_ && environment_->id == id) {
         return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};

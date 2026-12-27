@@ -2,6 +2,7 @@
 
 #include <aurore/ecs/view.hpp>
 #include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 #include <aurore/world/world_transform.hpp>
 
 #include "demo_color.hpp"
@@ -87,6 +88,39 @@ void collect_scene_draws(ecs::Registry& registry, const editor::SceneAssets& ass
             }
         }
         out.push_back(draw);
+    }
+}
+
+void pose_scene_draws(const ecs::Registry& registry, const editor::SceneAssets& assets,
+                      std::span<const PosedModel> models, std::vector<scene_renderer::Draw>& draws,
+                      std::vector<scene_renderer::SkinnedMesh>& skinned) {
+    skinned.clear();
+    for (const PosedModel& model : models) {
+        const assets::MeshAsset* mesh = assets.find(model.mesh);
+        if (mesh == nullptr || !mesh->skin_buffer.valid()) {
+            continue;
+        }
+        const auto index = static_cast<std::uint32_t>(skinned.size());
+        skinned.push_back({.key = (std::uint64_t{model.entity.generation} << 32U) |
+                                  std::uint64_t{model.entity.index},
+                           .position_buffer = mesh->vertex_buffer,
+                           .attribute_buffer = mesh->attribute_buffer,
+                           .weight_buffer = mesh->skin_buffer,
+                           .vertex_count = mesh->vertex_count,
+                           .joints = model.joints});
+        for (scene_renderer::Draw& draw : draws) {
+            const ecs::Entity entity{.index = draw.entity_index,
+                                     .generation = draw.entity_generation};
+            if (!(draw.position_buffer == mesh->vertex_buffer) || !registry.valid(entity)) {
+                continue;
+            }
+            const bool part = registry.has<world::Parent>(entity) &&
+                              registry.get<world::Parent>(entity).parent == model.entity;
+            if (entity == model.entity || part) {
+                draw.skinned = index;
+                draw.bounds = {};
+            }
+        }
     }
 }
 

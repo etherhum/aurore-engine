@@ -29,6 +29,7 @@
 #include "features/post_feature.hpp"
 #include "features/scene_opaque_feature.hpp"
 #include "features/shadow_feature.hpp"
+#include "features/skinning_feature.hpp"
 #include "features/sky_environment_feature.hpp"
 #include "features/terrain_feature.hpp"
 #include "features/vegetation_feature.hpp"
@@ -61,6 +62,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
 
     entity_id_output_ = desc.entity_id_output;
 
+    skinning_feature_ = std::make_unique<SkinningFeature>(device_, shaders);
     shadow_feature_ = std::make_unique<ShadowFeature>(device_, shaders, desc.shadows);
     light_culling_feature_ =
         std::make_unique<LightCullingFeature>(device_, shaders, desc.light_culling);
@@ -351,7 +353,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     if (materials_.size() > gpu_layouts::kMaxMaterials) {
         throw std::invalid_argument("scene_renderer: more than kMaxMaterials materials");
     }
-    frame_->plan = plan_draws(input.draws);
+    frame_->plan = plan_draws(skinning_feature_->prepare(frame_->stats, input));
     frame_->culling = cull_draws(frame_->plan.draws, frame_->camera, frame_->cascades);
     cover_feature_->prepare(*frame_, input);
     terrain_record_ = terrain_feature_->prepare(*frame_, input.terrain);
@@ -537,6 +539,8 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
     frame_->sky_view_written = false;
 
     FrameTextures textures;
+    // First of all, and in every view: whatever draws the meshes reads what it writes.
+    skinning_feature_->add_passes(graph, textures);
     // Also without the other prepasses: the frame block already names what they write.
     sky_environment_feature_->add_passes(graph, textures, *frame_, *atmosphere_feature_,
                                          *cloud_feature_);

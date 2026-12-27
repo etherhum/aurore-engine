@@ -252,6 +252,8 @@ void draw_inspector_panel(scene_io::Scene& current_scene, std::span<const ecs::E
         }
     }
 
+    draw_animation_section(current_scene.registry(), group, materials);
+
     kit::separator();
     draw_add_component_menu(current_scene.registry(), group, history, materials);
 }

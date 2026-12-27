@@ -229,9 +229,9 @@ TEST_CASE("a renderer created without light culling never dispatches",
     // pipelines, the fog injection and integration pipelines (0036:T002), the vegetation
     // culling (0038:T003), the grass generation (0038:T003b), the sky environment's five
     // (0045:T008), the clouds' seven (ADR-0055) and the simulations of the particles and of the
-    // leaves (ADR-0056).
-    CHECK(compute_with_culling == 25);
-    CHECK(device.compute_pipelines_created() == compute_with_culling);
+    // leaves (ADR-0056). Every renderer, also a preview's, can move skinned meshes (ADR-0057).
+    CHECK(compute_with_culling == 26);
+    CHECK(device.compute_pipelines_created() == compute_with_culling + 1);
 
     FrameInput input = frame_with({});
     input.upload_lights = false;

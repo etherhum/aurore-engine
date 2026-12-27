@@ -14,6 +14,7 @@ set(_layout_modules
     material
     particles
     shadows
+    skinning
     terrain
     ui
     vegetation

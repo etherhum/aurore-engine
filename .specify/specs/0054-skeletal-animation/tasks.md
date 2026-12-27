@@ -25,7 +25,7 @@ Status: APPROVED
   `golden compare`, fifteen cases: the same as before (foliage 2, grass 143, grass_low 125 and particles_rain 3 pixels, KI-0029), the others identical, only the known import warnings. Not run: Windows, Release and clang-tidy (CI). The import takes some 1.8 s in Debug.
   PR: https://github.com/etherhum/aurore-engine/pull/100
 
-- [ ] T002 — Move it: preview a clip.
+- [~] T002 — Move it: preview a clip.
   Weight: heavy
   Host: mac
   Depends on: T001

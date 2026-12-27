@@ -78,6 +78,8 @@ struct DrawBounds {
     bool valid = false;
 };
 
+inline constexpr std::uint32_t kNotSkinned = 0xFFFFFFFFU;
+
 // One mesh range to draw. Buffer handles are non-owning; the renderer copies what it needs in
 // SceneRenderer::begin_frame() and never retains the caller's list.
 struct Draw {
@@ -105,6 +107,8 @@ struct Draw {
     // double-sided one by pipelines without back-face culling. Both false is the opaque default.
     bool alpha_masked = false;
     bool double_sided = false;
+    // Index into FrameInput::skinned of the mesh that moves its vertices.
+    std::uint32_t skinned = kNotSkinned;
 };
 
 // Winding variant a draw needs. A mirrored model (negative determinant of its 3x3 part)

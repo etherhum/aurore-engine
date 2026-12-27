@@ -109,6 +109,8 @@ add_executable(aurore_cpu_tests
     test_mesh_bounds.cpp
     test_gltf_import.cpp
     test_gltf_skin.cpp
+    test_animation_sampling.cpp
+    test_skinning.cpp
     test_shader_reflection.cpp
     test_shader_permutation.cpp
     test_shader_cache.cpp
@@ -217,6 +219,7 @@ add_executable(aurore_cpu_tests
     test_editor_sky.cpp
     test_editor_clouds.cpp
     test_editor_weather.cpp
+    test_editor_animation_preview.cpp
     test_editor_particles.cpp
     test_editor_fog.cpp
     test_editor_terrain_authoring.cpp
@@ -361,6 +364,7 @@ add_executable(aurore_gpu_tests
     test_gpu_particles.cpp
     test_gpu_render_graph.cpp
     test_gpu_shaders.cpp
+    test_gpu_skinning.cpp
     test_gpu_textures.cpp
     test_gpu_ui_draws.cpp
     test_gpu_uploads.cpp
@@ -395,7 +399,7 @@ target_link_libraries(aurore_automation_tests PRIVATE aurore_cli_app aurore_edit
 # lifetimes on the fake device, the Inspector under a pointer, and the hidden [gpu] readback on the
 # device of the host. Also the input bridge of the host (on a Mac, on SDL's dummy video driver).
 add_executable(aurore_ui_tests test_editor_inspector.cpp ../editor/inspector_panel.cpp
-    ../editor/inspector_components.cpp ../editor/inspector_fields.cpp ../editor/inspector_material.cpp
+    ../editor/inspector_animator.cpp ../editor/inspector_components.cpp ../editor/inspector_fields.cpp ../editor/inspector_material.cpp
     ../editor/inspector_terrain.cpp ../editor/inspector_vegetation.cpp
     ../editor/environment_panel.cpp ../editor/sky_panel.cpp ../editor/view_toolbar.cpp
     ../editor/gizmo.cpp ../editor/keys.cpp ../editor/hierarchy_panel.cpp test_editor_keys.cpp test_editor_hierarchy.cpp test_editor_gizmo.cpp ../editor/unsaved_prompt.cpp test_editor_unsaved_prompt.cpp ../editor/command_palette.cpp test_editor_command_palette.cpp ../editor/viewport_panel.cpp test_editor_kit.cpp test_editor_view.cpp test_editor_ui_renderer.cpp test_gpu_editor_ui.cpp)
