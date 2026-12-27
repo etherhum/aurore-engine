@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0053-particles
 - Task: 0053:T008
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0053-t008-character-leaves
-- Integration base: b488d2e3458bb63fefca9fcee61437ad4c7a1d60
+- Integration base: ede60970e10a78d84ce34e41a8fdd3c121d5f4a0
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0053:T008 (Let the character lift leaves) [Host: mac] on branch `feature/0053-t008-character-leaves`.
+- Resume: Run `/next`: deliver 0053:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t008-character-leaves`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0053:T008 (Let the character lift leaves) [Host: mac] on branch `feature/0053-t008-character-leaves`.
+**Only allowed action:** `/next` — deliver 0053:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t008-character-leaves`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
