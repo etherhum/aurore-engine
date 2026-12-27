@@ -306,6 +306,42 @@ TEST_CASE("rain has the map from above, dust does without", "[scene_renderer][pa
     CHECK(f.device.buffers_created() == buffers);
 }
 
+TEST_CASE("snow swirls down with the wind and has the map from above",
+          "[scene_renderer][particles]") {
+    const ParticleInput input{.snow = 1.0F, .wind_velocity = {5.0F, 0.0F, 0.0F}};
+    const ParticleParams params = params_of(input, {}, 5.0, 0.01);
+    const ParticleKind& snow = params.kinds[gpu_layouts::kParticleSnow];
+    const ParticleKind& rain = params.kinds[gpu_layouts::kParticleRain];
+    CHECK(glm::make_vec3(snow.streak) == core::Vec3{0.0F});
+    CHECK(snow.splash_radius == 0.0F);
+    CHECK(snow.falls == rain.falls);
+    CHECK(params.kinds[gpu_layouts::kParticleDust].falls == 0);
+    core::Vec3 mean{0.0F};
+    float rising = 0.0F;
+    constexpr std::uint32_t kFlakes = 4096;
+    for (std::uint32_t slot = 0; slot < kFlakes; ++slot) {
+        const core::Vec3 start = particle_start(snow, slot);
+        const core::Vec3 velocity = (particle_step(params, snow, start) - start) / 0.01F;
+        mean += velocity / static_cast<float>(kFlakes);
+        rising += velocity.y > 0.0F ? 1.0F / static_cast<float>(kFlakes) : 0.0F;
+    }
+    // On the whole they go with the wind and down, far slower than rain; a few are carried up.
+    CHECK(mean.x == Approx(params.drift[0]).margin(0.05F));
+    CHECK(mean.y == Approx(-snow.fall_speed).margin(0.05F));
+    CHECK(snow.fall_speed < 0.25F * rain.fall_speed);
+    CHECK(rising > 0.0F);
+    CHECK(rising < 0.25F);
+
+    Fixture f;
+    f.particles = {.snow = 0.5F};
+    SceneRenderer renderer(f.device, Fixture::desc());
+    CHECK(drawn_particles(f.run(renderer)) == std::vector<std::uint32_t>{32768});
+    CHECK(renderer.frame_stats().cover_active);
+    // Weather on its way from rain to snow has both.
+    f.particles = {.rain = 0.25F, .snow = 0.25F};
+    CHECK(drawn_particles(f.run(renderer)) == std::vector<std::uint32_t>{8192, 16384});
+}
+
 TEST_CASE("a frame without particles records and creates nothing for them",
           "[scene_renderer][particles]") {
     Fixture f;

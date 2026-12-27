@@ -123,6 +123,7 @@ TEST_CASE("the quality levels have names and grow from low to ultra", "[scene_re
             CHECK(profile.particles.dust_slots > lower.particles.dust_slots);
             CHECK(profile.particles.pollen_slots > lower.particles.pollen_slots);
             CHECK(profile.particles.rain_slots > lower.particles.rain_slots);
+            CHECK(profile.particles.snow_slots > lower.particles.snow_slots);
             CHECK(profile.particles.cover_size >= lower.particles.cover_size);
             CHECK(profile.residency.memory_bytes > lower.residency.memory_bytes);
             CHECK(profile.residency.texture_slots > lower.residency.texture_slots);

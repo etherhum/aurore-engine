@@ -29,7 +29,7 @@ struct ParticleInput {
     // Any of these has the map from above drawn (cover_logic.hpp).
     float leaves = 0.0F; // not drawn yet
     float rain = 0.0F;
-    float snow = 0.0F;              // not drawn yet
+    float snow = 0.0F;
     core::Vec3 wind_velocity{0.0F}; // m/s
     float wind_gustiness = 0.0F;    // [0, 1]
 };

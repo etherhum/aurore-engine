@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M37
 - Feature: 0053-particles
-- Task: 0053:T005
+- Task: 0053:T006
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0053-t005-wet-surfaces
-- Integration base: 0ffc88bf1ab8b6998194906668e2c0d7866de4c6
+- Branch: feature/0053-t006-snow
+- Integration base: d8ba0868b5fede8f8c5a72b4e2ca08b648039e41
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0053:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t005-wet-surfaces`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0053:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t006-snow`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0053:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t005-wet-surfaces`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0053:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t006-snow`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

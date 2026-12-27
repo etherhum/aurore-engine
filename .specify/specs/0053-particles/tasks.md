@@ -81,7 +81,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 2 and grass 142 to 145 are KI-0029's noise. grass_low has 125 instead of 124: one pixel, by 1/255, from the shader's new compilation. All pass with shader validation. Not run: Vulkan on Windows (T010). Covered ground fades to wet from 22 to 30 m, where the map ends. The strengths and times are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/91
 
-- [ ] T006 — Let it snow.
+- [x] T006 — Let it snow.
   Weight: light
   Host: mac
   Depends on: T005
@@ -90,8 +90,10 @@ Status: APPROVED
   Read: plan.md "Design", engine/world/src/weather.cpp.
   Acceptance: Flakes swirl with the wind, do not fall under a roof, and show in sun and shade. A change from rain to snow is smooth.
   Validation: M with -L scene_renderer and -L world, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `c6df465d`, M2 Pro, macos-debug: the 886 tests of scene_renderer, world and gpu_layouts pass. On the GPU, under Metal shader validation, snow in a strong wind changes no pixel under a roof, and more than 500 without the roof. clang-format, and clang-tidy on the changed units of the renderer and its particle tests, are clean.
+  Scenarios: flakes show in sun, shade and fog, white against the ground and grey against a bright sky. In a sequence from storm to snow the drops thin out while the flakes come in. In a session with shader validation undo brings back the image without snow, and Play and Stop run without a message. Release, 1920x1080, High, courtyard: 0.56 ms of GPU time for all flakes, 0.31 ms for all drops of rain.
+  Golden: nine of the twelve cases change no pixel; foliage 3, grass 142 and grass_low 125 stay within the cases' limits. Not run: Vulkan on Windows (T010). The size, number, speed and swirl of the flakes are working values for T009.
+  PR: https://github.com/etherhum/aurore-engine/pull/92
 
 - [ ] T007 — Let leaves fall.
   Weight: heavy

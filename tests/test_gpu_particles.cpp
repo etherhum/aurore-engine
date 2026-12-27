@@ -1,5 +1,6 @@
-// The movement of the particles on a real GPU against its C++ twin (0053:T002), and the rain that a
-// roof stops (0053:T004). Hidden (gpu_bench.hpp); run it with `aurore_gpu_tests "[gpu]"`.
+// The movement of the particles on a real GPU against its C++ twin (0053:T002), and the rain and
+// snow that a roof stops (0053:T004, T006). Hidden (gpu_bench.hpp); run it with `aurore_gpu_tests
+// "[gpu]"`.
 
 #include <aurore/core/camera.hpp>
 #include <aurore/render_graph/graph.hpp>
@@ -88,7 +89,7 @@ ParameterBlock<PassResources> pass;
     log.check_clean();
 }
 
-TEST_CASE("no rain falls under a roof, also after a fast turn",
+TEST_CASE("no rain or snow falls under a roof, also after a fast turn",
           "[.][gpu][scene_renderer][particles]") {
     const test::GpuLog log;
     {
@@ -124,24 +125,23 @@ TEST_CASE("no rain falls under a roof, also after a fast turn",
         const rhi::ImageHandle color = bench.target(kSize);
         {
             // Frames of a storm, the last one after a turn to the other side, and the pixels that
-            // the rain changes in it.
-            const auto rain_pixels = [&](std::span<const Draw> draws) {
+            // what falls changes in it.
+            const auto changed_pixels = [&](ParticleInput storm, std::span<const Draw> draws) {
+                storm.wind_velocity = {14.0F, 0.0F, 3.0F};
+                storm.wind_gustiness = 0.8F;
                 std::array<std::vector<std::uint8_t>, 2> images;
-                for (const bool raining : {false, true}) {
+                for (const bool falling : {false, true}) {
                     SceneRendererDesc desc;
                     desc.color_format = rhi::Format::R8G8B8A8_SRGB;
                     SceneRenderer renderer(device, desc);
                     render_graph::TransientPool pool(device);
-                    const ParticleInput storm{.rain = raining ? 1.0F : 0.0F,
-                                              .wind_velocity = {14.0F, 0.0F, 3.0F},
-                                              .wind_gustiness = 0.8F};
                     FrameInput input;
                     input.camera.position = {0.0F, 1.7F, 0.0F};
                     input.camera.aspect = 1.0F;
                     input.render_width = input.render_height = kSize;
                     input.draws = draws;
                     input.materials = materials;
-                    input.particles = &storm;
+                    input.particles = falling ? &storm : nullptr;
                     for (int i = 0; i < 40; ++i) {
                         input.camera.target = {i < 39 ? -5.0F : 5.0F, 1.7F, 0.0F};
                         input.time_seconds = i / 60.0;
@@ -159,7 +159,7 @@ TEST_CASE("no rain falls under a roof, also after a fast turn",
                             graph.execute(cmd);
                         }));
                     }
-                    images.at(raining ? 1 : 0) =
+                    images.at(falling ? 1 : 0) =
                         device.read_image_rgba8_sync(color, 0, 0, kSize, kSize).value_or({});
                 }
                 std::size_t changed = 0;
@@ -168,8 +168,12 @@ TEST_CASE("no rain falls under a roof, also after a fast turn",
                 }
                 return changed;
             };
-            CHECK(rain_pixels(under_roof) == 0);
-            CHECK(rain_pixels(std::span(under_roof).first(1)) > 500);
+            for (const ParticleInput& weather :
+                 {ParticleInput{.rain = 1.0F}, ParticleInput{.snow = 1.0F}}) {
+                CAPTURE(weather.rain, weather.snow);
+                CHECK(changed_pixels(weather, under_roof) == 0);
+                CHECK(changed_pixels(weather, std::span(under_roof).first(1)) > 500);
+            }
         }
         device.destroy_image(color);
         device.destroy_texture(texture);
