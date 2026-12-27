@@ -150,7 +150,7 @@ Status: APPROVED
   Times at High with and without particles: calm 3.07 and 3.09 ms, storm 3.58 and 3.39, snow 3.32 and 3.32; every level is in research.md. Not run: the Mac with the changed lit shader (T011). One run of the hot-reload rename case failed under load with "Access is denied"; alone it passed 5 of 5.
   PR: https://github.com/etherhum/aurore-engine/pull/97
 
-- [ ] T011 — Converge M37.
+- [x] T011 — Converge M37.
   Weight: light
   Host: mac
   Depends on: T010
@@ -159,5 +159,7 @@ Status: APPROVED
   Read: plan.md, ADR-0056, constitution section 6.
   Acceptance: No missing requirement or unapproved difference. The full matrix passes on the converging head. The human demo is stated.
   Validation: P, MG (T010 changed the lit shader, which the Mac has not drawn) and a dispatched full CI run.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `7196a832`, M2 Pro: R1 to R10 have evidence in T001 to T011; the review, the differences and the limits are in plan.md "Convergence (T011)". One gap was found and fixed: leaves did not start spread after Play and Stop, as the plan asks. A new test covers it. In a replay of Stop after snow, 199 pixels have a leaf's colour 2 s later, as many as before Play; without the fix 81.
+  macos-debug: CTest 1679/1679 and the hidden [gpu] cases (44, 16 and 2). `golden compare`, fifteen cases: foliage 2, grass 144, grass_low 125 and particles_rain 3 pixels, the others identical; worst FLIP tile 0.064; also with shader validation. Every log has validation on and only the known import warnings. Two comparisons at once disturb `particles_calm` (KI-0029).
+  Demo, by scenario in Debug and Release: Play through calm, storm and snow, Stop. The human accepted the look in T009 and T010. The full matrix runs on the final head and is linked in the PR. Not run: the fix on a Windows GPU; it changes no shader and no frame of a freshly loaded scene.
+  PR: https://github.com/etherhum/aurore-engine/pull/98

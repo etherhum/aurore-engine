@@ -803,6 +803,7 @@ CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
         scene_loading_ = true;
         environment_state_.scene_replaced();
         reset_fog_history_ = true;
+        restart_particles_ = true;
         scene_path_ = path;
         scene_has_file_ = true;
         AURORE_LOG_INFO("Editor", "Scene reloaded from {}", text);
@@ -825,6 +826,7 @@ CommandResult EditorApp::new_scene_action() {
     scene_assets_.end_scene();
     environment_state_.scene_replaced();
     reset_fog_history_ = true;
+    restart_particles_ = true;
     scene_path_ = editor::default_scene_folder(project_) / "untitled.json";
     scene_has_file_ = false;
     const std::string text = core::to_utf8(scene_path_);
@@ -1102,6 +1104,7 @@ CommandResult EditorApp::play_action() {
         editor::reference_yaw_from_view(camera_.target - camera_.position));
     if (started.status == editor::PlayStartStatus::Started) {
         reset_fog_history_ = true;
+        restart_particles_ = true;
         scene_clock_.begin_play();
         invalidate_all_picking();
         input_panel_model_.clear();
@@ -1121,6 +1124,7 @@ CommandResult EditorApp::stop_action() {
         return CommandResult::refused("not playing");
     }
     reset_fog_history_ = true;
+    restart_particles_ = true;
     invalidate_all_picking();
     return CommandResult::success("Stopped: the scene is back as it was before Play");
 }
@@ -2018,6 +2022,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             editor_scene_->registry(), scene_assets_, view_mode, draw_material_,
             error_draw_material_, air.wind,
             editor::GrassFrame{.material = grass_draw_material_, .pushers = grass_pushers});
+        particles.restart = std::exchange(restart_particles_, false);
         renderer_->begin_frame(scene_renderer::FrameInput{
             .camera = render_camera,
             .render_width = static_cast<std::uint32_t>(view_panel_->width()),

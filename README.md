@@ -21,6 +21,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Physical sky with aerial perspective, driven by the sun's position and real light units
 - Volumetric fog with light shafts, computed in a camera-aligned volume
 - Volumetric clouds in two layers and thin high ones, which the camera can enter: they shade the ground, light the scene and follow a weather that changes over time
+- Particles moved by the GPU: dust, pollen and falling leaves in the wind, rain with splashes and wet ground, and snow. Roofs and trees keep them off
 - Terrain with level of detail, painted material layers, and sculpting in the editor
 - Vegetation culled and drawn by the GPU, with procedural grass, wind and automatic simplified versions of plants
 - A render graph that places every barrier, shares transient memory and uses async compute
@@ -46,7 +47,7 @@ Animation, audio and spotlights are not implemented yet. The [roadmap](ROADMAP.m
 | Platform | State |
 |---|---|
 | Windows 11 x64, Vulkan | Main platform: engine, editor, tests |
-| macOS on Apple Silicon | Second platform: the engine modules, the editor, the shader tools and the `aurore` tool build and pass their tests. The Metal backend passes the same GPU tests as Vulkan, and the editor opens and plays the sample scenes. The nine reference scenes are compared with Windows |
+| macOS on Apple Silicon | Second platform: the engine modules, the editor, the shader tools and the `aurore` tool build and pass their tests. The Metal backend passes the same GPU tests as Vulkan, and the editor opens and plays the sample scenes. The reference scenes are compared with Windows |
 
 ## Build and run on Windows
 
@@ -67,7 +68,7 @@ Open the editor on a temporary copy of the sample project:
 ./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json
 ```
 
-Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json`, `terrain_scene.json` and `cloud_scene.json`, whose weather changes in Play.
+Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json`, `terrain_scene.json`, and `cloud_scene.json` and `particle_scene.json`, whose weather changes in Play.
 On an Apple Silicon Mac, follow the [macOS guide](docs/setup/macos.md). `scripts/dev.sh editor` opens the editor there.
 
 ## Repository layout

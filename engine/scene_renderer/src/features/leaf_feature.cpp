@@ -53,6 +53,7 @@ void LeafFeature::prepare(FrameView& frame, const FrameInput& input) {
     simulated_ = false;
     graph_slots_ = {};
     frame.stats.leaves = 0;
+    frame.stats.leaves_spread = false;
     const double now = std::isfinite(input.time_seconds) ? input.time_seconds : 0.0;
     const double before = std::exchange(last_time_, now).value_or(now);
     const VegetationInput* const vegetation = input.vegetation;
@@ -65,8 +66,7 @@ void LeafFeature::prepare(FrameView& frame, const FrameInput& input) {
         last_camera_.reset();
         return;
     }
-    const bool other_plants = crown_revision_ != vegetation->revision;
-    if (other_plants) {
+    if (crown_revision_ != vegetation->revision) {
         crown_revision_ = vegetation->revision;
         crowns_ = vegetation_input_error(*vegetation).empty() ? tree_crowns(*vegetation)
                                                               : std::vector<LeafCrown>{};
@@ -78,12 +78,13 @@ void LeafFeature::prepare(FrameView& frame, const FrameInput& input) {
     const core::Vec3& camera = frame.camera.position;
     const std::optional<core::Vec3> last = std::exchange(last_camera_, camera);
     const bool spread = !last.has_value() || glm::distance(*last, camera) > kLeafCameraJump ||
-                        (other_plants && input.reset_fog_history);
+                        input.particles->restart;
     near_ = crowns_near(crowns_, camera);
     params_ = make_leaf_params(*input.particles, count, near_, camera, now, now - before, spread);
     unlit_ = (vegetation->instance_flags & kInstanceFlagUnlit) != 0;
     drawn_ = static_cast<std::uint32_t>(std::ceil(params_.in_use));
     frame.stats.leaves = drawn_;
+    frame.stats.leaves_spread = spread;
 }
 
 const LeafParams* LeafFeature::record() const noexcept {
