@@ -47,3 +47,29 @@ scripts/dev.sh build --preset macos-release
 ```bash
 scripts/dev.sh editor --preset macos-release --scene Assets/Scenes/particle_scene.json
 ```
+
+## Convergence (T011)
+
+The code of M37 was read against R1 to R10, this plan and ADR-0056. No code changed in T011.
+
+| Requirement | Evidence |
+| --- | --- |
+| R1 | T002, T009: specks drift with the wind, shine towards the sun and dim in the shade of a tree; the look accepted by the human |
+| R2 | T007 to T009: leaves fall from crowns, turn, lie on slopes, and rise in gusts and beside a walking character, with the light of the other surfaces |
+| R3 | T004, T005: streaks that lean, splashes on what they hit, open ground that darkens, shines and dries to the image before the rain |
+| R4 | T006: flakes in sun, shade and fog, and a smooth change from rain |
+| R5 | T003 to T006: a storm and snow under a roof change no pixel there, also after a half turn |
+| R6 | T002, T004: soft edges at surfaces; fog, haze and exposure for each particle at its place |
+| R7 | T001, T009: undo, save and load, migration, Play and Stop, a sequence that blends the amounts |
+| R8 | T002, T004, T007 to T011: two runs are equal, but for the noise of KI-0029 in scenes with plants |
+| R9 | T009, T010: each level timed on both hosts and shown to the human, no goal (human, 2026-12-26) |
+| R10 | T010, T011: the twelve earlier cases keep their image on both hosts (on the Mac within KI-0029), validation clean |
+
+Differences and limits:
+
+- **Three classes, one module:** `LeafFeature` and `CoverFeature` stand beside `ParticleFeature` in `scene_renderer`.
+- **Smaller boxes:** leaves live up to 20 m from the camera, not in a box of 60 m. The boxes of dust, pollen, rain and snow are 12, 16, 22 and 17 m wide.
+- **The map from above** knows only the highest surface. Nothing falls between a roof and the ground, also where the wind would blow it in. Covered ground fades to wet from 22 to 30 m, where the map ends.
+- **Leaves** cast no shadow. No click on a leaf was tried: their pass has no entity ids.
+- **Time:** `particle_scene.json` misses 120 frames per second on the M2 Pro, also without particles, because of its leafy trees. In the storm at High all particles and the wet ground add 1.9 ms there and 0.2 ms on the RX 7900 XTX.
+- **Not recorded:** an edit of the "Particles" fields with the pointer in the live window. Tests and commands made the edits.
