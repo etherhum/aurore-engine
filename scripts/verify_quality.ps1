@@ -25,6 +25,9 @@ param(
     # configuration still analyzes everything.
     # Omit it for a full analysis.
     [string]$ChangedPathsFile,
+    # Tidy only, with -ChangedPathsFile: say whether these paths can select a unit, before any build.
+    # Exits with 3 when none can, and with 0 when the analysis is necessary. Needs no compiler.
+    [switch]$Preflight,
     # Tidy only: a directory of results to keep between runs. A unit is skipped
     # when it already passed with the same clang-tidy, configuration, compile
     # command, source and headers (system headers included). Failures are never kept.
@@ -44,6 +47,23 @@ $PSNativeCommandUseErrorActionPreference = $false
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $sourceRoots = @('engine', 'editor', 'tools', 'runtime', 'game', 'tests', 'samples', 'benchmarks')
 $failures = 0
+if ($Preflight -and ($Check -ne 'Tidy' -or -not $ChangedPathsFile)) { throw '-Preflight needs -Check Tidy and -ChangedPathsFile.' }
+if ($ChangedPathsFile) {
+    $changed = @(Get-Content -LiteralPath $ChangedPathsFile | ForEach-Object { $_.Trim() -replace '\\', '/' } | Where-Object { $_ })
+    $fullTrigger = '(?:^|/)\.clang-tidy$|(?:^|/)CMakeLists\.txt$|\.cmake$|^CMakePresets\.json$|^vcpkg(?:-configuration)?\.json$|^vcpkg-overlays/|^scripts/verify_quality\.ps1$|^\.github/(?:workflows|actions)/'
+    $triggers = @($changed | Where-Object { $_ -match $fullTrigger })
+    $headers = @($changed | Where-Object { $_ -match '\.(?:h|hh|hpp|hxx|inl|ipp)$' })
+}
+if ($Preflight) {
+    # Without the compilation database, any C, C++ or Objective-C++ source counts as a unit.
+    $sources = @($changed | Where-Object { $_ -match '\.(?:c|cc|cpp|cxx|m|mm)$' })
+    if ($triggers.Count + $headers.Count + $sources.Count -gt 0) {
+        Write-Host "Tidy: analysis necessary, $($triggers.Count) configuration file(s), $($headers.Count) header(s) and $($sources.Count) source(s) changed."
+        exit 0
+    }
+    Write-Host "Tidy: none of the $($changed.Count) changed path(s) can select a translation unit; no build, nothing to analyze."
+    exit 3
+}
 
 if ($Check -eq 'Format') {
     # Paths meet text only through the UTF-8 helpers (ADR-0042 Decision 7).
@@ -161,9 +181,6 @@ if ($Check -eq 'Format') {
     }
 
     if ($ChangedPathsFile) {
-        $changed = @(Get-Content -LiteralPath $ChangedPathsFile | ForEach-Object { $_.Trim() -replace '\\', '/' } | Where-Object { $_ })
-        $fullTrigger = '(?:^|/)\.clang-tidy$|(?:^|/)CMakeLists\.txt$|\.cmake$|^CMakePresets\.json$|^vcpkg(?:-configuration)?\.json$|^vcpkg-overlays/|^scripts/verify_quality\.ps1$|^\.github/(?:workflows|actions)/'
-        $triggers = @($changed | Where-Object { $_ -match $fullTrigger })
         if ($triggers.Count -gt 0) {
             Write-Host "clang-tidy: full analysis, configuration changed: $($triggers -join ', ')"
         } else {
@@ -171,7 +188,6 @@ if ($Check -eq 'Format') {
             foreach ($path in $changed) { $changedFull[(Get-PathKey (Join-Path $repoRoot $path))] = $true }
             $selected = @{}
             foreach ($file in $files) { if ($changedFull.ContainsKey((Get-PathKey $file))) { $selected[$file] = 'changed' } }
-            $headers = @($changed | Where-Object { $_ -match '\.(?:h|hh|hpp|hxx|inl|ipp)$' })
             if ($headers.Count -gt 0) {
                 $dependenciesBySource = Read-BuildDependency
                 foreach ($source in $files) {

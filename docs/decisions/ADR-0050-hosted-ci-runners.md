@@ -83,3 +83,16 @@ took up to 33 minutes when the other jobs of a pull request took 9 to 17, becaus
 
 The daily, manual and convergence runs still analyze every unit on both hosts. A finding that only the Mac headers cause
 in a shared file is therefore reported within a day, not on its pull request. Revisit if that happens often.
+
+## Amendment (2026-12-27): caches under the quota
+
+Approved by the human on 2026-12-27. One pull request run writes about 3.4 GB of caches and a full run more, so GitHub
+removed the caches of `main`: on 2026-12-26, the analysis cache written at 08:46 was gone at 10:11. The analysis jobs then compiled
+everything, and took up to 24 minutes instead of 4 (runs 52085696225 and 52088767844, same branch).
+
+- `scripts/deliver.ps1` deletes the caches of a pull request and of its branch after the merge. Before a new run, it
+  keeps the newest cache of each job of the pull request. It never touches those of `main`.
+- A build that started without a cache and failed is not saved: it hid the complete cache of `main` from the next run.
+- The analysis jobs stop before the build when no changed file can select a unit.
+
+The daily run remains the only one that refreshes `main`, so its caches age during the day. Measure that before adding a run after each merge.
