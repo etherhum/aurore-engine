@@ -374,7 +374,8 @@ TEST_CASE("rain darkens open ground and leaves the ground under a roof as it was
             const int darkest = red(dry, -6.0F) - red(wet, -6.0F);
             CHECK(darkest > 20);
             int between = 0;
-            for (float x = 1.0F; x < 6.0F; x += 0.02F) {
+            for (int step = 50; step < 300; ++step) {
+                const float x = static_cast<float>(step) * 0.02F;
                 const int darker = red(dry, -x) - red(wet, -x);
                 if (x < 3.6F) {
                     CHECK(darker == 0);
