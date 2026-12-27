@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M37
 - Feature: 0053-particles
-- Task: 0053:T006
+- Task: 0053:T007
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0053-t006-snow
-- Integration base: d8ba0868b5fede8f8c5a72b4e2ca08b648039e41
+- Phase: implementation
+- Branch: feature/0053-t007-falling-leaves
+- Integration base: cfc77dc6c56ce66e89b91db12d81c0b5fb3e4fbd
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0053:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t006-snow`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0053:T007 (Let leaves fall) [Host: mac] on branch `feature/0053-t007-falling-leaves`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0053:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t006-snow`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0053:T007 (Let leaves fall) [Host: mac] on branch `feature/0053-t007-falling-leaves`.

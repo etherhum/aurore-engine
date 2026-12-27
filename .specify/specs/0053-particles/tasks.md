@@ -95,7 +95,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 3, grass 142 and grass_low 125 stay within the cases' limits. Not run: Vulkan on Windows (T010). The size, number, speed and swirl of the flakes are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/92
 
-- [ ] T007 — Let leaves fall.
+- [~] T007 — Let leaves fall.
   Weight: heavy
   Host: mac
   Depends on: T006
