@@ -9,6 +9,7 @@ set(_layout_modules
     environment
     fog
     frame
+    leaves
     lighting
     material
     particles

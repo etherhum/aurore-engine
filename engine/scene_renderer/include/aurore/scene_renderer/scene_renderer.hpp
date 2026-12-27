@@ -229,6 +229,8 @@ struct FrameStats {
     bool cloud_history_used = false;
     // The particles this frame moves and, where the camera sees them, draws (ADR-0056).
     std::uint32_t particles = 0;
+    // The leaves it has slots for around the camera, in the air and on the ground.
+    std::uint32_t leaves = 0;
     // This frame has the map from above (ADR-0056 Decision 3), and draws it again.
     bool cover_active = false;
     bool cover_drawn = false;
@@ -400,6 +402,8 @@ private:
         std::size_t cover = 0;
         std::size_t lights = 0;
         std::size_t materials = 0;
+        std::size_t leaves = 0;
+        std::size_t leaf_crowns = 0;
         std::size_t stride = 0; // bytes of one slice
     };
     rhi::BufferHandle frame_records_{};

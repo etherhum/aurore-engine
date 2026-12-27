@@ -37,7 +37,7 @@ namespace {
     return radius;
 }
 
-// The sphere of the part's box, and the simplified versions of sub-mesh `range` of `mesh`.
+// The part's box and its sphere, and the simplified versions of sub-mesh `range` of `mesh`.
 void add_versions(scene_renderer::VegetationDrawInput& draw, const assets::MeshAsset& mesh,
                   const assets::SubMesh& range) {
     if (range.bounds.valid) {
@@ -49,6 +49,9 @@ void add_versions(scene_renderer::VegetationDrawInput& draw, const assets::MeshA
             std::max({glm::length(core::Vec3{part[0]}), glm::length(core::Vec3{part[1]}),
                       glm::length(core::Vec3{part[2]})});
         draw.radius = glm::length(half) * scale;
+        draw.half_size = (glm::abs(core::Vec3{part[0]}) * half.x) +
+                         (glm::abs(core::Vec3{part[1]}) * half.y) +
+                         (glm::abs(core::Vec3{part[2]}) * half.z);
     }
     for (const assets::MeshVersion& version : mesh.versions) {
         if (version.sub_mesh < mesh.sub_meshes.size() &&
@@ -69,15 +72,15 @@ void add_versions(scene_renderer::VegetationDrawInput& draw, const assets::MeshA
            a.material_index == b.material_index &&
            a.bindless_texture_index == b.bindless_texture_index &&
            a.alpha_masked == b.alpha_masked && a.double_sided == b.double_sided &&
-           a.center == b.center && a.radius == b.radius && a.version_count == b.version_count &&
-           a.versions == b.versions;
+           a.center == b.center && a.radius == b.radius && a.half_size == b.half_size &&
+           a.version_count == b.version_count && a.versions == b.versions;
 }
 
 [[nodiscard]] bool same_type(const scene_renderer::VegetationTypeInput& a,
                              const scene_renderer::VegetationTypeInput& b) noexcept {
     return a.draw_distance == b.draw_distance && a.cast_shadows == b.cast_shadows &&
            a.radius == b.radius && a.stiffness == b.stiffness && a.first_draw == b.first_draw &&
-           a.draw_count == b.draw_count;
+           a.draw_count == b.draw_count && a.tree == b.tree;
 }
 
 } // namespace
@@ -169,13 +172,13 @@ VegetationFeed::update(ecs::Registry& registry, const editor::SceneAssets& asset
         const auto first = static_cast<std::uint32_t>(next_draws_.size());
         const float radius =
             resolve_plant_type(type, assets, default_material, error_material, next_draws_);
-        next_types_.push_back(
-            {.draw_distance = type.draw_distance,
-             .cast_shadows = type.cast_shadows,
-             .radius = radius,
-             .stiffness = type.stiffness,
-             .first_draw = first,
-             .draw_count = static_cast<std::uint32_t>(next_draws_.size()) - first});
+        next_types_.push_back({.draw_distance = type.draw_distance,
+                               .cast_shadows = type.cast_shadows,
+                               .radius = radius,
+                               .stiffness = type.stiffness,
+                               .first_draw = first,
+                               .draw_count = static_cast<std::uint32_t>(next_draws_.size()) - first,
+                               .tree = type.tree});
     }
 
     const bool same_entity = has_input_ && entity_index_ == choice.entity.index &&

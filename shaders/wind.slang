@@ -45,6 +45,20 @@ float foliage_flexibility(uint word) {
     return float(word >> 16u) / 65535.0;
 }
 
+// The gust, a wave that travels with the wind: from 1 to 1 + the gustiness.
+float wind_gust_along(float3 place, float2 direction, float gustiness, float time) {
+    const float gust_wave =
+        0.5 + 0.5 * sin(kWindTwoPi * frac(kWindGustFrequency * time -
+                                         dot(place.xz, direction) / kWindGustWavelength));
+    return 1.0 + saturate(gustiness) * gust_wave;
+}
+
+// scene_renderer::wind_gust: `wind` as in wind_bend.
+float wind_gust(float3 place, float4 wind, float time) {
+    const float speed = length(wind.xz);
+    return speed > 1.0e-4 ? wind_gust_along(place, wind.xz / speed, wind.w, time) : 1.0;
+}
+
 // scene_renderer::wind_bend: the bent world position of a plant vertex. `wind` is the wind's
 // velocity (xyz, m/s) and gustiness (w), `time` the wind clock.
 float3 wind_bend(float3 world_position, float3 origin, float flexibility, float4 wind, float time) {
@@ -61,10 +75,7 @@ float3 wind_bend(float3 world_position, float3 origin, float flexibility, float4
     const float phase = wind_phase(origin);
 
     const float sway = sin(kWindTwoPi * frac(kWindSwayFrequency * time + phase));
-    const float gust_wave =
-        0.5 + 0.5 * sin(kWindTwoPi * frac(kWindGustFrequency * time -
-                                         dot(origin.xz, direction) / kWindGustWavelength));
-    const float gust = 1.0 + saturate(wind.w) * gust_wave;
+    const float gust = wind_gust_along(origin, direction, wind.w, time);
     const float strength = clamped_speed * kWindBendResponse * gust * (1.0 + kWindSwayAmount * sway);
 
     // Main bending (Sousa 2007), length from the origin restored.

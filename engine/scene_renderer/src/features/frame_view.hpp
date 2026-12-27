@@ -50,7 +50,8 @@ struct FrameView {
     bool shadows_active = false; // ShadowFeature draws them, with these cascades
     std::span<const shadows::ShadowCascadeData> cascades{}; // as many as the quality asks for
     std::optional<AboveView> above{};                       // CoverFeature draws the map from above
-    bool fog_volumes = false; // the fog passes run, if the view has prepasses
+    bool ground_active = false; // CoverFeature has a ground map for this frame
+    bool fog_volumes = false;   // the fog passes run, if the view has prepasses
     bool near_clouds = false; // the fog volume of this frame also takes the clouds near the camera
     // The distance up to which the volume that the post pass reads holds the clouds: the march
     // starts there. 0 when it holds none.
@@ -74,6 +75,8 @@ struct FrameView {
     rhi::BufferRange vegetation_record{};
     rhi::BufferRange particle_record{};
     rhi::BufferRange cover_record{};
+    rhi::BufferRange leaf_record{}; // of a frame with leaves, like its crowns
+    rhi::BufferRange leaf_crowns{};
     std::span<const rhi::BindGroupResource> frame_block{};
     std::span<const rhi::BindGroupResource> scene_block{};
 
@@ -114,7 +117,8 @@ struct FrameTextures {
     render_graph::GraphImageHandle cloud_color{};
     render_graph::GraphImageHandle cloud_distance{};
     render_graph::GraphImageHandle particles{};
-    render_graph::GraphImageHandle cover_map{}; // of this frame's surroundings
+    render_graph::GraphImageHandle cover_map{};  // of this frame's surroundings
+    render_graph::GraphImageHandle ground_map{}; // the same without the plants
 };
 
 // The view-projection of a cascade or of kAboveView, by columns.

@@ -99,6 +99,12 @@ float particles_in_use(float amount, std::uint32_t slots) noexcept {
                                  : 0.0F;
 }
 
+float particle_time_step(double time_step) noexcept {
+    return std::isfinite(time_step)
+               ? static_cast<float>(std::clamp(time_step, 0.0, kMaxParticleStep))
+               : 0.0F;
+}
+
 ParticleParams make_particle_params(const ParticleInput& input, const ParticleQuality& quality,
                                     const core::Camera& camera, std::uint32_t width,
                                     std::uint32_t height, float cluster_range, double time_seconds,
@@ -122,9 +128,7 @@ ParticleParams make_particle_params(const ParticleInput& input, const ParticleQu
     params.depth_scale = depth.x;
     params.depth_offset = depth.y;
     params.time = wind_time_seconds(time_seconds);
-    params.time_step = std::isfinite(time_step)
-                           ? static_cast<float>(std::clamp(time_step, 0.0, kMaxParticleStep))
-                           : 0.0F;
+    params.time_step = particle_time_step(time_step);
     const core::Vec3& wind = input.wind_velocity;
     if (std::isfinite(wind.x) && std::isfinite(wind.y) && std::isfinite(wind.z)) {
         // One gust for the whole box: one that travelled through it would gather the particles.

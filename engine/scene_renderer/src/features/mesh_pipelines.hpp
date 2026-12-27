@@ -3,6 +3,7 @@
 // The pipeline states and push constants that every surface shares: meshes, terrain, plants, grass.
 
 #include <aurore/gpu_layouts/frame.hpp>
+#include <aurore/render_graph/pass.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/pipeline.hpp>
 #include <aurore/shader_system/shader_library.hpp>
@@ -58,6 +59,8 @@ alpha_caster_pipeline_desc(shader_system::ShaderLibrary& shaders);
 // reverse-Z view-projection (ADR-0036 section 1), and as the depth range the clustered lights'
 // [near, cluster_range], which the shader's far_plane field carries.
 [[nodiscard]] gpu_layouts::LitPushConstants lit_push_constants(const FrameView& frame);
+// Declares that `pass` reads what lights the scene's surfaces.
+void read_scene_light(render_graph::PassDesc& pass, const FrameTextures& textures);
 // Binds a pipeline that shades the scene's surfaces, with its scene and frame blocks.
 void bind_lit_pipeline(rhi::CommandList& cmd, rhi::PipelineHandle pipeline, const FrameView& frame);
 

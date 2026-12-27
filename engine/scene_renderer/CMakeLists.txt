@@ -10,6 +10,7 @@ add_library(aurore_scene_renderer STATIC
     src/features/cover_feature.cpp
     src/features/fog_feature.cpp
     src/features/grass_feature.cpp
+    src/features/leaf_feature.cpp
     src/features/light_culling_feature.cpp
     src/features/mesh_pipelines.cpp
     src/features/particle_feature.cpp
@@ -19,6 +20,7 @@ add_library(aurore_scene_renderer STATIC
     src/features/sky_environment_feature.cpp
     src/features/terrain_feature.cpp
     src/features/vegetation_feature.cpp
+    src/leaf_logic.cpp
     src/particle_logic.cpp
     src/quality.cpp
     src/scene_logic.cpp
@@ -93,6 +95,9 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/grass.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/grass_shadow.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cover_view.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/leaves.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/leaves.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/leaves.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/particles.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/particles.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/particles.frag.slang"

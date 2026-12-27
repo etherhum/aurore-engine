@@ -27,11 +27,14 @@ struct ParticleInput {
     float dust = 0.0F;
     float pollen = 0.0F;
     // Any of these has the map from above drawn (cover_logic.hpp).
-    float leaves = 0.0F; // not drawn yet
+    float leaves = 0.0F; // leaf_logic.hpp
     float rain = 0.0F;
     float snow = 0.0F;
     core::Vec3 wind_velocity{0.0F}; // m/s
     float wind_gustiness = 0.0F;    // [0, 1]
+    // Each leaf has a linear albedo between these.
+    core::Vec3 leaf_color_first{0.10F, 0.12F, 0.03F};
+    core::Vec3 leaf_color_second{0.30F, 0.14F, 0.03F};
 };
 
 // The clock moves the particles by at most this much in a frame (s), so a pause makes no jump.
@@ -46,6 +49,9 @@ particle_slots(const ParticleQuality& quality) noexcept;
 
 // The slots a kind draws, the last one in part.
 [[nodiscard]] float particles_in_use(float amount, std::uint32_t slots) noexcept;
+
+// A step of the clock limited to [0, kMaxParticleStep]; none for one that is no number.
+[[nodiscard]] float particle_time_step(double time_step) noexcept;
 
 // The frame's record: the camera's, the wind's and the kinds'. `time_step` is limited to
 // [0, kMaxParticleStep]; the light clusters end at `cluster_range`.

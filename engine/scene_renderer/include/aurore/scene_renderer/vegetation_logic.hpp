@@ -103,13 +103,14 @@ struct VegetationDrawInput {
     bool double_sided = false;
     core::Vec3 center{0.0F};
     float radius = 0.0F;
+    core::Vec3 half_size{0.0F}; // of the box around it, with the same centre
     std::array<VegetationVersionInput, kVegetationVersionCount - 1> versions{};
     std::uint32_t version_count = 0; // of `versions`
 };
 
 // One plant type: its draws are draws[first_draw, first_draw + draw_count); `radius` bounds every
 // part around the plant's origin at scale 1 (the culling sphere); `stiffness` in [0, 1] (1: rigid,
-// clamped) resists the wind's bending.
+// clamped) resists the wind's bending. Leaves fall from a `tree` (leaf_logic.hpp).
 struct VegetationTypeInput {
     float draw_distance = 80.0F;
     bool cast_shadows = true;
@@ -117,6 +118,7 @@ struct VegetationTypeInput {
     float stiffness = 0.5F;
     std::uint32_t first_draw = 0;
     std::uint32_t draw_count = 0;
+    bool tree = false;
 };
 
 // The scene's vegetation for one frame. The spans are not retained past begin_frame; the

@@ -157,6 +157,22 @@ gpu_layouts::LitPushConstants lit_push_constants(const FrameView& frame) {
     return push;
 }
 
+void read_scene_light(render_graph::PassDesc& pass, const FrameTextures& textures) {
+    for (const render_graph::GraphImageHandle image :
+         {textures.shadow_map, textures.cloud_shadow, textures.environment_specular,
+          textures.environment_brdf, textures.cover_map}) {
+        if (image.valid()) {
+            pass.images.push_back({.image = image});
+        }
+    }
+    for (const render_graph::GraphBufferHandle buffer :
+         {textures.cluster_ranges, textures.light_indices, textures.environment_diffuse}) {
+        if (buffer.valid()) {
+            pass.buffers.push_back({.buffer = buffer});
+        }
+    }
+}
+
 void bind_lit_pipeline(rhi::CommandList& cmd, rhi::PipelineHandle pipeline,
                        const FrameView& frame) {
     cmd.bind_pipeline(pipeline);

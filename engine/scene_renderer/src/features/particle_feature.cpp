@@ -24,7 +24,7 @@ constexpr std::array<std::uint32_t, 6> kSquare = {0, 1, 2, 2, 1, 3};
 
 ParticleFeature::ParticleFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders,
                                  bool enabled)
-    : device_(device) {
+    : device_(device), leaves_(device, shaders, enabled) {
     if (!enabled) {
         return;
     }

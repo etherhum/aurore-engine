@@ -109,6 +109,8 @@ void SceneRenderer::create_frame_resources() {
     record_offsets_.lights = place(lighting::kMaxLights * sizeof(lighting::LightData));
     record_offsets_.materials =
         place(gpu_layouts::kMaxMaterials * sizeof(gpu_layouts::MaterialParams));
+    record_offsets_.leaves = place(sizeof(LeafParams));
+    record_offsets_.leaf_crowns = place(gpu_layouts::kMaxLeafCrowns * sizeof(LeafCrown));
     frame_record_bytes_.assign(record_offsets_.stride, std::byte{0});
     frame_records_ =
         device_.create_buffer({.size = record_offsets_.stride * device_.frames_in_flight(),
@@ -356,6 +358,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     vegetation_feature_->prepare(*frame_, input);
     grass_feature_->prepare(*frame_, input);
     particle_record_ = particle_feature_->prepare(*frame_, input);
+    particle_feature_->leaves().prepare(*frame_, input);
 
     frame_->stats.draws_submitted = frame_->culling.drawn;
     frame_->stats.draws_culled = frame_->culling.culled;
@@ -423,6 +426,15 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         device_.upload_buffer_data(frame_records_, base + record_offsets_.materials,
                                    materials_.data(), std::span(materials_).size_bytes());
     }
+    if (const LeafParams* const leaves = particle_feature_->leaves().record()) {
+        device_.upload_buffer_data(frame_records_, base + record_offsets_.leaves, leaves,
+                                   sizeof(*leaves));
+        const std::span<const LeafCrown> crowns = particle_feature_->leaves().crowns();
+        if (!crowns.empty()) {
+            device_.upload_buffer_data(frame_records_, base + record_offsets_.leaf_crowns,
+                                       crowns.data(), crowns.size_bytes());
+        }
+    }
 
     const auto record = [this, base](std::size_t offset, std::size_t size) {
         return rhi::BufferRange{.buffer = frame_records_, .offset = base + offset, .size = size};
@@ -445,6 +457,9 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     frame_->vegetation_record = record(record_offsets_.vegetation, sizeof(VegetationParams));
     frame_->particle_record = record(record_offsets_.particles, sizeof(ParticleParams));
     frame_->cover_record = record(record_offsets_.cover, sizeof(CoverParams));
+    frame_->leaf_record = record(record_offsets_.leaves, sizeof(LeafParams));
+    frame_->leaf_crowns =
+        record(record_offsets_.leaf_crowns, gpu_layouts::kMaxLeafCrowns * sizeof(LeafCrown));
     frame_block_ = {
         {"lights", frame_->light_records},
         {"cluster_ranges", rhi::BufferRange{.buffer = light_culling_feature_->cluster_ranges()}},
@@ -536,11 +551,18 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
                                         grass_feature_->draw_shadow(cmd, *frame_, cascade);
                                         terrain_feature_->draw_shadow(cmd, *frame_, cascade);
                                     });
-        cover_feature_->add_passes(graph, textures, *frame_, [this](rhi::CommandList& cmd) {
-            shadow_feature_->draw_meshes(cmd, *frame_, kAboveView);
-            vegetation_feature_->draw_shadow(cmd, *frame_, kAboveView);
-            terrain_feature_->draw_shadow(cmd, *frame_, kAboveView);
-        });
+        cover_feature_->add_passes(
+            graph, textures, *frame_,
+            [this](rhi::CommandList& cmd) {
+                shadow_feature_->draw_meshes(cmd, *frame_, kAboveView);
+                terrain_feature_->draw_shadow(cmd, *frame_, kAboveView);
+            },
+            [this](rhi::CommandList& cmd) {
+                vegetation_feature_->draw_shadow(cmd, *frame_, kAboveView);
+            });
+        if (!frame_->heatmap) {
+            particle_feature_->leaves().add_simulation(graph, textures, *frame_);
+        }
         light_culling_feature_->add_passes(graph, textures, *frame_);
         cloud_feature_->add_image_passes(graph, textures, *frame_);
         fog_feature_->add_passes(graph, textures, *frame_);
@@ -554,6 +576,7 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
         vegetation_feature_->draw(cmd, *frame_);
         grass_feature_->draw(cmd, *frame_);
     });
+    particle_feature_->leaves().add_drawing(graph, textures, *frame_);
     // Without the prepasses there is no sky to light them.
     if (view.prepasses && !frame_->heatmap) {
         cloud_feature_->add_passes(graph, textures, *frame_);

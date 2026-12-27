@@ -119,6 +119,8 @@ TEST_CASE("a plant type's parts become draws of its mesh's primitives, placed by
     CHECK(input->draws[0].first_index == 6);
     CHECK(input->draws[0].index_count == 9);
     CHECK(input->draws[0].part_transform[3][1] == 1.0F);
+    CHECK(input->draws[0].half_size == aurore::core::Vec3{0.0F, 1.0F, 0.0F});
+    CHECK_FALSE(input->types[0].tree);
     CHECK(input->draws[0].material_index == kMaterial.material_index);
     // An unresolved material draws the error material.
     CHECK(input->draws[1].material_index == kErrorMaterial.material_index);
@@ -214,7 +216,9 @@ TEST_CASE("the vegetation revision changes only when the plants or their draws c
     vegetation.plant_types[0].draw_distance = 10.0F;
     const std::uint64_t retuned = world.update()->revision;
     CHECK(retuned != moved);
-    CHECK(world.update()->revision == retuned);
+    vegetation.plant_types[0].tree = true;
+    CHECK(world.update()->types[0].tree);
+    CHECK(world.update()->revision == retuned + 1);
 }
 
 TEST_CASE("the grass follows the drawn terrain, its revision and the frame's material and pushers",
