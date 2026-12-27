@@ -136,7 +136,7 @@ Status: APPROVED
   Times at High, 1920x1080, with and without particles: calm 17.1 and 16.9 ms, storm 20.9 and 19.0, snow 19.0 and 18.5; every level is in mac-frame-times.md. The scene misses 8.33 ms because of its leafy trees. Not run: Vulkan on Windows (T010).
   PR: https://github.com/etherhum/aurore-engine/pull/95
 
-- [ ] T010 — Prove the particles on Windows.
+- [~] T010 — Prove the particles on Windows.
   Weight: heavy
   Host: windows
   Depends on: T009
