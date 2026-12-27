@@ -177,9 +177,9 @@ int golden(std::span<const std::string> args, std::ostream& output) {
         }
         static_cast<void>(editor_program()); // before any copy of the project
         const auto suite = Json::parse(std::ifstream(kSuite / "suite.json"));
-        if (!suite.is_object() || suite.size() < 8 || suite.size() > 12) {
+        if (!suite.is_object() || suite.size() < 8 || suite.size() > 16) {
             throw std::invalid_argument(
-                "expected 8-12 golden cases in tests/golden (run from repository root)");
+                "expected 8-16 golden cases in tests/golden (run from repository root)");
         }
         if (scene && !suite.contains(*scene)) {
             throw std::invalid_argument("unknown golden scene: " + *scene);
