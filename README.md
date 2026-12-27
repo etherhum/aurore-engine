@@ -20,6 +20,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Physically based materials, HDR image-based lighting, clustered point lights and four-cascade sun shadows
 - Physical sky with aerial perspective, driven by the sun's position and real light units
 - Volumetric fog with light shafts, computed in a camera-aligned volume
+- Volumetric clouds in two layers and thin high ones, which the camera can enter: they shade the ground, light the scene and follow a weather that changes over time
 - Terrain with level of detail, painted material layers, and sculpting in the editor
 - Vegetation culled and drawn by the GPU, with procedural grass, wind and automatic simplified versions of plants
 - A render graph that places every barrier, shares transient memory and uses async compute
@@ -38,7 +39,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Play and Stop inside the editor
 - Scriptable from the command line and through an MCP server, with replayable scenarios and image comparisons
 
-Volumetric clouds are in progress. Animation, audio and spotlights are not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
+Animation, audio and spotlights are not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
 
 ## Platforms
 
@@ -66,7 +67,7 @@ Open the editor on a temporary copy of the sample project:
 ./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json
 ```
 
-Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json` and `terrain_scene.json`.
+Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json`, `terrain_scene.json` and `cloud_scene.json`, whose weather changes in Play.
 On an Apple Silicon Mac, follow the [macOS guide](docs/setup/macos.md). `scripts/dev.sh editor` opens the editor there.
 
 ## Repository layout

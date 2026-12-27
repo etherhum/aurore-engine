@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M36
 - Feature: 0052-volumetric-clouds
-- Task: 0052:T011
-- Execution host: windows
+- Task: 0052:T012
+- Execution host: mac
 - Phase: publication
-- Branch: feature/0052-t011-windows-clouds
-- Integration base: 8ffe678bcd789581262d624a9775ecf88f669791
+- Branch: feature/0052-t012-converge
+- Integration base: 533ecd7b4bcdd493f6cae6f9173f9fcab26fd465
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T011's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0052-t011-windows-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0052:T012's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0052-t012-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
 
 ## Program and pending decisions
 
@@ -27,7 +27,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
   - [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md) holds the order: M39 workflow v2, M40-M41 tooling, M42-M45 architecture, M46 cross-platform, M47-M48 Metal, M49 UI (M50 before the renumbering of 2026-12-24);
   - [ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) holds the protocol;
   - the [audit](docs/audit/2026-12-codebase-audit.md) is the evidence base.
-- **Current objective:** M36 volumetric clouds and weather ([0052](.specify/specs/0052-volumetric-clouds/spec.md)), resumed by the human on 2026-12-26.
+- **Current objective:** none registered. M36 volumetric clouds and weather ([0052](.specify/specs/0052-volumetric-clouds/spec.md)) is complete; the human chooses the next one with `/objective`.
 - **Deferred engine stages:** M37 particles, M25 reference scene, M23 spotlights, Phase 14 animation. They resume when the human chooses.
 - **Pending human decisions:** none. [ADR-0043 Decision 6](docs/decisions/ADR-0043-backend-neutral-rhi.md) records the dedicated Vulkan transfer queue deferral until world partition profiling.
   Settled on 2026-12-18 for 0044:T006: the bindless table holds
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T011's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0052-t011-windows-clouds`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0052:T012's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0052-t012-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.

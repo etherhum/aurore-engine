@@ -161,7 +161,7 @@ Status: APPROVED
   1080p, High, msvc-release: cloud scene 0.59 to 1.05 ms, forest under clouds 1.43 to 1.74 ms (1.22 without weather); table in research.md, "On Windows (T011)". The human was shown the three images beside the Mac ones and accepted them on 2026-12-27 ("Accept and deliver").
   PR: https://github.com/etherhum/aurore-engine/pull/81
 
-- [ ] T012 — Converge M36.
+- [x] T012 — Converge M36.
   Weight: light
   Host: any
   Depends on: T011
@@ -170,5 +170,7 @@ Status: APPROVED
   Read: plan.md, ADR-0055, constitution section 6.
   Acceptance: No missing requirement or unapproved difference. The full matrix passes on the converging head. The human demo is stated.
   Validation: P and a dispatched full CI run.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, engine code of 533ecd7b, M2 Pro, macos-debug: CTest 1642/1642 (the golden image check passed on a second run, once `git lfs pull` had fetched the new images). `golden compare`, twelve cases: foliage 2, grass 143 and grass_low 124 pixels (KI-0029), the others identical; worst FLIP tile 0.061; also with shader validation. The hidden [gpu] cases pass (39, 15 with 1 skipped, 2). All 24 golden logs: validation on, only the known import warnings.
+  No code changed in this task. R1 to R10 have evidence in T001 to T012; the review, the differences and the limits are in plan.md "Convergence (T012)". The full matrix runs on the final head and is linked in the PR. Windows was proven in T011, on the same engine code.
+  Demo, by scenario on macos-release and macos-debug: noon, sunset, beside a cloud, a weather chosen and undone, a sequence shortened to 30 s through its five states in Play, Stop. Nine frames compared, identical in both builds; logs clean. The human accepted the look in T010 and T011.
+  PR: https://github.com/etherhum/aurore-engine/pull/82
