@@ -36,6 +36,12 @@ switch -Regex ($cmd) {
     if ($fields -like '*headRefOid*') { Save; (@{ headRefOid = (OriginHead $s.pr.branch); state = $s.pr.state } | ConvertTo-Json) }
     else { Save; (@{ state = $s.pr.state; mergeCommit = @{ oid = $s.pr.mergeCommit } } | ConvertTo-Json) }
   }
+  '^api repos/\{owner\}/\{repo\}/actions/caches' {
+    if ($s.cacheApiFails) { Save; [Console]::Error.WriteLine('HTTP 403: Forbidden'); exit 1 }
+    if ($args -contains 'DELETE') { $id = [int]($args[1] -split '/')[-1]; $s.caches = @($s.caches | Where-Object { $_.id -ne $id }); Save; break }
+    # Every ref is returned, whatever was asked: the script must not trust the filter.
+    Save; (@{ actions_caches = @($s.caches) } | ConvertTo-Json -Depth 4); break
+  }
   '^api repos/\{owner\}/\{repo\}/actions' {
     Save; (@{ workflow_runs = @(@{ id = 41; check_suite_id = 100 }, @{ id = 40; check_suite_id = 90 }) } | ConvertTo-Json -Depth 4); break
   }
@@ -102,7 +108,7 @@ function New-Fixture([string]$Name, [string]$Gate, [hashtable]$Pr) {
         $Pr.branch = 'feature/9999-task'; $Pr.state = 'OPEN'; $Pr.mergeCommit = $null
     }
     $state = Join-Path $dir 'state.json'
-    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @(); others = @(); moveOn = $false; lateCommit = $false; notice = $false; runListFails = $false; finalViewFails = $false } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
+    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @(); others = @(); moveOn = $false; lateCommit = $false; notice = $false; runListFails = $false; finalViewFails = $false; caches = @(); cacheApiFails = $false } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
     $gh = Join-Path $dir 'gh.ps1'
     Set-Content $gh $fakeGh
     Set-Content (Join-Path $dir 'body.md') 'body'
@@ -218,6 +224,39 @@ try {
         Edit-State $f @{ finalViewFails = $true }
         $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
         if ($r.Code -ne 1 -or $r.Text -notmatch 'gh pr merge succeeded for PR #7, but gh pr view failed: HTTP 502') { throw "unexpected: $($r.Code) $($r.Text)" }
+    }
+    $caches = @(
+        @{ id = 1; ref = 'refs/heads/main'; key = 'build-msvc-debug-10-1'; created_at = '2026-01-01T00:00:00Z'; size_in_bytes = 1MB },
+        @{ id = 2; ref = 'refs/heads/main'; key = 'build-msvc-debug-11-1'; created_at = '2026-01-02T00:00:00Z'; size_in_bytes = 1MB },
+        @{ id = 3; ref = 'refs/pull/7/merge'; key = 'build-msvc-debug-12-2'; created_at = '2026-01-04T00:00:00Z'; size_in_bytes = 1MB },
+        @{ id = 4; ref = 'refs/pull/7/merge'; key = 'build-msvc-debug-12-1'; created_at = '2026-01-03T00:00:00Z'; size_in_bytes = 1MB },
+        @{ id = 5; ref = 'refs/pull/7/merge'; key = 'tidy-1-12-1'; created_at = '2026-01-03T00:00:00Z'; size_in_bytes = 1MB },
+        @{ id = 6; ref = 'refs/pull/7/merge'; key = 'tidy-2-12-1'; created_at = '2026-01-04T00:00:00Z'; size_in_bytes = 1MB },
+        @{ id = 7; ref = 'refs/pull/7/merge'; key = "lfs-$('a' * 64)"; created_at = '2026-01-03T00:00:00Z'; size_in_bytes = 1MB },
+        @{ id = 8; ref = 'refs/pull/70/merge'; key = 'build-msvc-debug-9-1'; created_at = '2026-01-01T00:00:00Z'; size_in_bytes = 1MB },
+        @{ id = 9; ref = 'refs/heads/feature/9999-task'; key = 'build-msvc-debug-13-1'; created_at = '2026-01-04T00:00:00Z'; size_in_bytes = 1MB })
+    Assert-Case 'a merge deletes the caches of its PR and branch, and no other' {
+        $f = New-Fixture 'caches-merged' 'success' @{ number = 7; isDraft = $true }
+        Edit-State $f @{ caches = $caches }
+        $r = Invoke-Deliver $f @()
+        if ($r.Code -ne 0) { throw "exit $($r.Code): $($r.Text)" }
+        $left = @((Get-Content -Raw $f.State | ConvertFrom-Json).caches.id) -join ','
+        if ($left -ne '1,2,8') { throw "caches left: $left" }
+    }
+    Assert-Case 'a PR that does not merge keeps the newest cache of each job' {
+        $f = New-Fixture 'caches-open' 'failure' @{ number = 7; isDraft = $true }
+        Edit-State $f @{ caches = $caches }
+        $r = Invoke-Deliver $f @()
+        if ($r.Code -ne 2) { throw "expected exit 2, got $($r.Code): $($r.Text)" }
+        $left = @((Get-Content -Raw $f.State | ConvertFrom-Json).caches.id) -join ','
+        if ($left -ne '1,2,3,5,6,7,8') { throw "caches left: $left" }
+    }
+    Assert-Case 'a cache that cannot be deleted does not stop the delivery' {
+        $f = New-Fixture 'caches-fail' 'success' @{ number = 7; isDraft = $true }
+        Edit-State $f @{ caches = $caches; cacheApiFails = $true }
+        $r = Invoke-Deliver $f @()
+        if ($r.Code -ne 0) { throw "exit $($r.Code): $($r.Text)" }
+        if ($r.Text -notmatch 'not listed: HTTP 403') { throw "the failure was not reported: $($r.Text)" }
     }
     Assert-Case 'refuses to deliver from main' {
         $f = New-Fixture 'onmain' 'success' $null

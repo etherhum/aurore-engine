@@ -14,6 +14,10 @@
   7. Observes MERGED and the remote branch's deletion, then fast-forwards main
      and deletes the local branch with `git branch -d`.
 
+  Steps 3 and 7 also delete the CI caches that no later run can use, so that those of
+  main stay under the repository quota (ADR-0050 amendment of 2026-12-27). A failure
+  there is only reported.
+
   The next task may start in the same checkout while steps 5 and 6 wait (ADR-0039
   amendment of 2026-12-23). Step 7 then leaves the new branch and its changes alone.
   A branch that starts from another open PR is refused until that PR has merged and
@@ -69,6 +73,28 @@ function Invoke-Gh {
 function Invoke-Git {
     $output = & git @args 2>&1
     [pscustomobject]@{ Code = $LASTEXITCODE; Text = (@($output | ForEach-Object { "$_" }) -join "`n").Trim() }
+}
+# Deletes the Actions caches of one ref; with -KeepNewest, all but the newest one of each job.
+# Never stops a delivery: a cache left behind only costs space.
+function Remove-CiCache([string]$Ref, [switch]$KeepNewest) {
+    $list = Invoke-Gh api "repos/{owner}/{repo}/actions/caches?ref=$Ref&per_page=100"
+    if ($list.Code -ne 0) { Write-Step "CI caches of $Ref not listed: $($list.All)"; return }
+    $caches = @(($list.Text | ConvertFrom-Json).actions_caches | Where-Object { $_ -and $_.ref -ceq $Ref })
+    if ($KeepNewest) {
+        # ci.yml names a cache <job>-<run id>-<attempt>; another name has no older version.
+        $caches = @($caches | Where-Object { $_.key -match '-\d+-\d+$' } |
+            Group-Object { $_.key -replace '-\d+-\d+$', '' } |
+            ForEach-Object { $_.Group | Sort-Object { [datetime]$_.created_at } -Descending | Select-Object -Skip 1 })
+    }
+    $bytes = 0
+    $deleted = 0
+    foreach ($cache in $caches) {
+        $result = Invoke-Gh api "repos/{owner}/{repo}/actions/caches/$($cache.id)" --method DELETE
+        if ($result.Code -ne 0) { Write-Step "CI cache $($cache.key) not deleted: $($result.All)"; continue }
+        $deleted++
+        $bytes += $cache.size_in_bytes
+    }
+    if ($deleted -gt 0) { Write-Step "deleted $deleted CI cache(s) of $Ref ($([math]::Round($bytes / 1MB)) MB)" }
 }
 
 # 1. Preconditions.
@@ -140,6 +166,9 @@ if ($Prepare) {
     if ($Json) { $prepared | ConvertTo-Json -Depth 4 } else { Write-Host "deliver: prepared PR #$number; record it, commit, then run deliver.ps1 again" }
     exit 0
 }
+# A run restores the newest cache of its job. The caches of a manual run belong to the branch: no PR run reads them.
+Remove-CiCache "refs/pull/$number/merge" -KeepNewest
+Remove-CiCache "refs/heads/$branch"
 
 # 4. Observe the pushed head on the PR. For a draft, also wait until GitHub has
 #    registered that push's (skipped) run: marking Ready earlier races the push's
@@ -218,6 +247,8 @@ $final = $merged.Text | ConvertFrom-Json
 if ($final.state -ne 'MERGED') { Stop-Delivery "PR #$number is $($final.state) after merge" }
 $mergeCommit = $final.mergeCommit.oid
 Write-Step "PR #$number MERGED at $mergeCommit"
+Remove-CiCache "refs/pull/$number/merge"
+Remove-CiCache "refs/heads/$branch"
 
 # 7. Cleanup: remote branch gone, main fast-forwarded, local branch deleted.
 if ((Invoke-Git ls-remote --heads origin $branch).Text) {
