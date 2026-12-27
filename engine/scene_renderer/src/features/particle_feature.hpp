@@ -13,9 +13,9 @@
 
 namespace aurore::scene_renderer {
 
-// The particles around the camera (ADR-0056): dust and pollen. A compute pass moves and lights
-// them, and a second pass draws them into an image of their own, which the post pass puts over the
-// scene.
+// The particles around the camera (ADR-0056): dust, pollen and rain. A compute pass moves and
+// lights them and stops the rain at the map from above, and a second pass draws them into an image
+// of their own, which the post pass puts over the scene.
 class ParticleFeature {
 public:
     // Not `enabled` (a preview renderer): no frame has particles.
@@ -34,7 +34,9 @@ private:
         std::uint32_t drawn = 0; // in this frame
     };
     [[nodiscard]] bool ensure_slots(Slots& slots, const ParticleKind& kind, std::uint32_t count);
-    void record_simulation(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t flags);
+    // `cover_map` is any depth image in a frame without a map from above.
+    void record_simulation(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t flags,
+                           rhi::ImageHandle cover_map);
     void record_drawing(rhi::CommandList& cmd, const FrameView& frame,
                         rhi::ImageHandle scene_depth) const;
 

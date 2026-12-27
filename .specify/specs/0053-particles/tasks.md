@@ -53,7 +53,7 @@ Status: APPROVED
   Captures of the map in the vegetation and fog scenes, the second also with rain set: no validation message. Not run: Vulkan on Windows (T010).
   PR: https://github.com/etherhum/aurore-engine/pull/89
 
-- [ ] T004 — Let it rain.
+- [x] T004 — Let it rain.
   Weight: heavy
   Host: mac
   Depends on: T003
@@ -62,8 +62,10 @@ Status: APPROVED
   Read: research.md (Lagarde), shaders/lit_common.slang (lights).
   Acceptance: Rain leans with the wind and shows against dark and bright backgrounds and near a point light. None falls under a roof, also after a fast turn. Splashes lie on what the rain hits. A weather sequence starts and ends it smoothly.
   Validation: M with -L scene_renderer, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `a1244c24`, M2 Pro, macos-debug: the 270 tests of scene_renderer and gpu_layouts pass. On the GPU, under Metal shader validation, a storm under a roof changes no pixel, also in the frame after a half turn, and more than 500 without the roof. clang-format and clang-tidy on the changed units are clean.
+  Scenarios: streaks lean with the storm's wind, show dark against the sky and bright against the ground, and shine near a lamp at night. Splashes stand on floor and terrain. A weather sequence from overcast to stormy and back brings the rain and takes it away by degrees. Two runs are identical. In a live editor session on a Sandbox copy undo removes the rain. No validation message.
+  Golden: nine of the twelve cases change no pixel; foliage 2, grass 143 or 144 from run to run and grass_low 124 stay within KI-0029. All pass with shader validation. Not run: Vulkan on Windows (T010). The size, number and opacity of the drops are working values for T009.
+  PR: https://github.com/etherhum/aurore-engine/pull/90
 
 - [ ] T005 — Wet the surfaces.
   Weight: heavy

@@ -220,6 +220,33 @@ TEST_CASE("the particles drift with the wind and its gusts, a limited step at a 
     CHECK(drift(broken, 5.0) == core::Vec3{0.0F});
 }
 
+TEST_CASE("a drop streaks along its way and leans with the wind", "[scene_renderer][particles]") {
+    ParticleInput input{.rain = 1.0F, .wind_velocity = {10.0F, 0.0F, 0.0F}};
+    const ParticleParams windy = params_of(input, {}, 5.0, 0.01);
+    const ParticleKind& rain = windy.kinds[gpu_layouts::kParticleRain];
+    CHECK(rain.streak[0] == Approx(6.0F * kParticleShutterSeconds));
+    CHECK(rain.streak[1] == Approx(-8.0F * kParticleShutterSeconds));
+    // It goes where its streak points, but for the turbulence.
+    const core::Vec3 way = particle_step(windy, rain, core::Vec3{1.0F}) - core::Vec3{1.0F};
+    CHECK(glm::length(way - (glm::make_vec3(rain.streak) * (0.01F / kParticleShutterSeconds))) <
+          0.01F * 2.5F * rain.turbulence);
+    input.wind_velocity = {};
+    const ParticleParams still = params_of(input, {}, 5.0, 0.01);
+    CHECK(still.kinds[gpu_layouts::kParticleRain].streak[0] == 0.0F);
+    // Specks have none.
+    CHECK(glm::make_vec3(windy.kinds[gpu_layouts::kParticleDust].streak) == core::Vec3{0.0F});
+}
+
+TEST_CASE("a drop lands where it meets the surface", "[scene_renderer][particles]") {
+    const core::Vec3 from{0.0F, 1.1F, 0.0F};
+    const core::Vec3 to{0.1F, 0.9F, 0.0F};
+    CHECK(particle_landing(from, to, 0.05F, -0.15F) == Approx(0.25F));
+    CHECK_FALSE(particle_landing(from, to, 0.5F, 0.3F).has_value());   // still falls
+    CHECK_FALSE(particle_landing(from, to, -0.1F, -0.3F).has_value()); // landed before
+    CHECK_FALSE(particle_landing(from, to, 1.1F, -3.0F).has_value());  // blown in under a roof
+    CHECK_FALSE(particle_landing(from, from, 0.0F, 0.0F).has_value()); // a pause
+}
+
 TEST_CASE("an amount fills its part of the slots", "[scene_renderer][particles]") {
     CHECK(particles_in_use(0.0F, 1000) == 0.0F);
     CHECK(particles_in_use(0.25F, 1000) == 250.0F);
@@ -264,6 +291,19 @@ TEST_CASE("a frame with particles moves them, draws them and hands them to the p
     // Another quality has its own slots.
     REQUIRE_FALSE(renderer.set_quality(quality_profile(QualityLevel::Low)).has_value());
     CHECK(drawn_particles(f.run(renderer)) == std::vector<std::uint32_t>{2048, 128});
+}
+
+TEST_CASE("rain has the map from above, dust does without", "[scene_renderer][particles]") {
+    Fixture f;
+    f.particles = {.rain = 0.25F};
+    SceneRenderer renderer(f.device, Fixture::desc());
+    CHECK(drawn_particles(f.run(renderer)) == std::vector<std::uint32_t>{8192});
+    CHECK(renderer.frame_stats().cover_active);
+    // Another amount changes the drops in use and creates none.
+    const std::size_t buffers = f.device.buffers_created();
+    f.particles.rain = 0.5F;
+    CHECK(drawn_particles(f.run(renderer)) == std::vector<std::uint32_t>{16384});
+    CHECK(f.device.buffers_created() == buffers);
 }
 
 TEST_CASE("a frame without particles records and creates nothing for them",

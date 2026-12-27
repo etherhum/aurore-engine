@@ -73,6 +73,7 @@ struct FrameView {
     rhi::BufferRange cloud_shadow_record{};
     rhi::BufferRange vegetation_record{};
     rhi::BufferRange particle_record{};
+    rhi::BufferRange cover_record{};
     std::span<const rhi::BindGroupResource> frame_block{};
     std::span<const rhi::BindGroupResource> scene_block{};
 
