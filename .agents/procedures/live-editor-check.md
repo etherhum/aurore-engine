@@ -42,7 +42,7 @@ $cli golden compare                            # or: --scene grass
 MTL_SHADER_VALIDATION=1 $cli golden compare
 ```
 
-Both must exit 0. For each `output` folder in the reports, this must print nothing but the known import warnings, and every log must say `validation=true`:
+Never run two comparisons at the same time (KI-0029). Both must exit 0. For each `output` folder in the reports, this must print nothing but the known import warnings, and every log must say `validation=true`:
 
 ```bash
 grep -E '\[(warning|error|critical)\]|Validation' <output>/*/editor.log

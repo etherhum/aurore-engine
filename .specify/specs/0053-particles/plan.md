@@ -50,7 +50,7 @@ scripts/dev.sh editor --preset macos-release --scene Assets/Scenes/particle_scen
 
 ## Convergence (T011)
 
-The code of M37 was read against R1 to R10, this plan and ADR-0056. No code changed in T011.
+The code of M37 was read against R1 to R10, this plan and ADR-0056. One gap was found and fixed: the leaves did not start spread after Play and Stop, because the plants stay the same. After a Stop in the snow, the calm scene had few leaves for some 25 s.
 
 | Requirement | Evidence |
 | --- | --- |
@@ -60,7 +60,7 @@ The code of M37 was read against R1 to R10, this plan and ADR-0056. No code chan
 | R4 | T006: flakes in sun, shade and fog, and a smooth change from rain |
 | R5 | T003 to T006: a storm and snow under a roof change no pixel there, also after a half turn |
 | R6 | T002, T004: soft edges at surfaces; fog, haze and exposure for each particle at its place |
-| R7 | T001, T009: undo, save and load, migration, Play and Stop, a sequence that blends the amounts |
+| R7 | T001, T009, T011: undo, save and load, migration, Play and Stop, a sequence that blends the amounts |
 | R8 | T002, T004, T007 to T011: two runs are equal, but for the noise of KI-0029 in scenes with plants |
 | R9 | T009, T010: each level timed on both hosts and shown to the human, no goal (human, 2026-12-26) |
 | R10 | T010, T011: the twelve earlier cases keep their image on both hosts (on the Mac within KI-0029), validation clean |
@@ -68,6 +68,7 @@ The code of M37 was read against R1 to R10, this plan and ADR-0056. No code chan
 Differences and limits:
 
 - **Three classes, one module:** `LeafFeature` and `CoverFeature` stand beside `ParticleFeature` in `scene_renderer`.
+- **After an edit** of the amounts or the weather, leaves come and go by degrees; they do not start anew.
 - **Smaller boxes:** leaves live up to 20 m from the camera, not in a box of 60 m. The boxes of dust, pollen, rain and snow are 12, 16, 22 and 17 m wide.
 - **The map from above** knows only the highest surface. Nothing falls between a roof and the ground, also where the wind would blow it in. Covered ground fades to wet from 22 to 30 m, where the map ends.
 - **Leaves** cast no shadow. No click on a leaf was tried: their pass has no entity ids.
