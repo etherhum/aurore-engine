@@ -46,7 +46,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1755 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 25 | 3688 | 44k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 50 | 9552 | 130k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 50 | 9621 | 131k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
@@ -60,8 +60,8 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 202 | 28980 | 348k |
 | `tools/` | 38 | 4144 | 47k |
 | `samples/` | 6 | 1943 | 27k |
-| `tests/` | 239 | 73795 | 935k |
-| `shaders/` | 92 | 6947 | 91k |
+| `tests/` | 239 | 73935 | 937k |
+| `shaders/` | 92 | 7085 | 93k |
 
 ### Most-included project headers
 

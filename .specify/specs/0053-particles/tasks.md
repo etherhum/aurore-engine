@@ -53,7 +53,7 @@ Status: APPROVED
   Captures of the map in the vegetation and fog scenes, the second also with rain set: no validation message. Not run: Vulkan on Windows (T010).
   PR: https://github.com/etherhum/aurore-engine/pull/89
 
-- [ ] T004 — Let it rain.
+- [~] T004 — Let it rain.
   Weight: heavy
   Host: mac
   Depends on: T003

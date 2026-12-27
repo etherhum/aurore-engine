@@ -1,15 +1,20 @@
-// The movement of the particles on a real GPU against its C++ twin (0053:T002). Hidden
-// (gpu_bench.hpp); run it with `aurore_gpu_tests "[gpu]"`.
+// The movement of the particles on a real GPU against its C++ twin (0053:T002), and the rain that a
+// roof stops (0053:T004). Hidden (gpu_bench.hpp); run it with `aurore_gpu_tests "[gpu]"`.
 
 #include <aurore/core/camera.hpp>
+#include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/bind_group.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/particle_logic.hpp>
+#include <aurore/scene_renderer/scene_renderer.hpp>
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <span>
 #include <vector>
@@ -77,6 +82,98 @@ ParameterBlock<PassResources> pass;
         }));
         CHECK(bench.difference(far, std::vector<std::uint32_t>(kCount, 0U)) == "none");
         for (const rhi::BufferHandle buffer : {record, input, far}) {
+            device.destroy_buffer(buffer);
+        }
+    }
+    log.check_clean();
+}
+
+TEST_CASE("no rain falls under a roof, also after a fast turn",
+          "[.][gpu][scene_renderer][particles]") {
+    const test::GpuLog log;
+    {
+        constexpr std::uint32_t kSize = 256;
+        test::GpuBench bench;
+        rhi::Device& device = bench.device();
+        const std::array<float, 12> square{-1, 0, -1, 1, 0, -1, -1, 0, 1, 1, 0, 1};
+        const std::array<float, 36> attributes{};
+        const rhi::BufferHandle positions =
+            bench.buffer(std::as_bytes(std::span(square)), rhi::BufferUsage::VertexBuffer);
+        const rhi::BufferHandle shading =
+            bench.buffer(std::as_bytes(std::span(attributes)), rhi::BufferUsage::VertexBuffer);
+        const rhi::BufferHandle indices = bench.buffer(std::as_bytes(std::span(test::kQuadIndices)),
+                                                       rhi::BufferUsage::IndexBuffer);
+        const std::array<std::byte, 4> white{std::byte{255}, std::byte{255}, std::byte{255},
+                                             std::byte{255}};
+        const rhi::Texture texture = device.create_texture({.width = 1, .height = 1}, white);
+        const auto slab = [&](float height, float half_side) {
+            Draw draw;
+            draw.position_buffer = positions;
+            draw.attribute_buffer = shading;
+            draw.index_buffer = indices;
+            draw.index_count = 6;
+            draw.double_sided = true;
+            draw.bindless_texture_index = texture.bindless_index;
+            draw.model =
+                glm::scale(glm::translate(core::Mat4{1.0F}, core::Vec3{0.0F, height, 0.0F}),
+                           core::Vec3{half_side, 1.0F, half_side});
+            return draw;
+        };
+        const std::array<Draw, 2> under_roof{slab(0.0F, 30.0F), slab(4.0F, 30.0F)};
+        const std::array<gpu_layouts::MaterialParams, 1> materials{};
+        const rhi::ImageHandle color = bench.target(kSize);
+        {
+            // Frames of a storm, the last one after a turn to the other side, and the pixels that
+            // the rain changes in it.
+            const auto rain_pixels = [&](std::span<const Draw> draws) {
+                std::array<std::vector<std::uint8_t>, 2> images;
+                for (const bool raining : {false, true}) {
+                    SceneRendererDesc desc;
+                    desc.color_format = rhi::Format::R8G8B8A8_SRGB;
+                    SceneRenderer renderer(device, desc);
+                    render_graph::TransientPool pool(device);
+                    const ParticleInput storm{.rain = raining ? 1.0F : 0.0F,
+                                              .wind_velocity = {14.0F, 0.0F, 3.0F},
+                                              .wind_gustiness = 0.8F};
+                    FrameInput input;
+                    input.camera.position = {0.0F, 1.7F, 0.0F};
+                    input.camera.aspect = 1.0F;
+                    input.render_width = input.render_height = kSize;
+                    input.draws = draws;
+                    input.materials = materials;
+                    input.particles = &storm;
+                    for (int i = 0; i < 40; ++i) {
+                        input.camera.target = {i < 39 ? -5.0F : 5.0F, 1.7F, 0.0F};
+                        input.time_seconds = i / 60.0;
+                        renderer.begin_frame(input);
+                        REQUIRE(device.render_frame([&](rhi::CommandList& cmd) {
+                            pool.begin_frame();
+                            render_graph::RenderGraph graph(pool);
+                            renderer.add_passes(
+                                graph, {.color = graph.import_image(
+                                            "output",
+                                            {.image = color,
+                                             .initial_state = rhi::ResourceState::Undefined,
+                                             .final_state = rhi::ResourceState::ShaderReadOnly})});
+                            graph.compile();
+                            graph.execute(cmd);
+                        }));
+                    }
+                    images.at(raining ? 1 : 0) =
+                        device.read_image_rgba8_sync(color, 0, 0, kSize, kSize).value_or({});
+                }
+                std::size_t changed = 0;
+                for (std::size_t i = 0; i < images[0].size(); i += 4) {
+                    changed += std::equal(&images[0][i], &images[0][i] + 4, &images[1][i]) ? 0 : 1;
+                }
+                return changed;
+            };
+            CHECK(rain_pixels(under_roof) == 0);
+            CHECK(rain_pixels(std::span(under_roof).first(1)) > 500);
+        }
+        device.destroy_image(color);
+        device.destroy_texture(texture);
+        for (const rhi::BufferHandle buffer : {positions, shading, indices}) {
             device.destroy_buffer(buffer);
         }
     }

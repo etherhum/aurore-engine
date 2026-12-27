@@ -50,21 +50,36 @@ constexpr std::array<ParticleKind, kParticleKindCount> kKinds = {{
      .box_size = 12.0F,
      .radius = 0.0025F,
      .fall_speed = 0.01F,
-     .turbulence = 0.08F},
+     .turbulence = 0.08F,
+     .drift_share = 1.0F,
+     .opacity = 1.0F},
     // Pollen: rarer and larger, soft yellow, with a mind of its own.
     {.albedo = {0.98F, 0.90F, 0.62F},
      .anisotropy = 0.45F,
      .box_size = 16.0F,
      .radius = 0.0045F,
      .fall_speed = 0.04F,
-     .turbulence = 0.2F},
+     .turbulence = 0.2F,
+     .drift_share = 1.0F,
+     .opacity = 1.0F},
+    // Rain: clear drops, which show the mean of what is around them. Wider than real ones, whose
+    // streaks would hardly show.
+    {.albedo = {0.95F, 0.97F, 1.0F},
+     .anisotropy = 0.5F,
+     .box_size = 22.0F,
+     .radius = 0.003F,
+     .fall_speed = 8.0F,
+     .turbulence = 0.4F,
+     .drift_share = 1.5F,
+     .opacity = 0.6F,
+     .splash_radius = 0.04F},
 }};
 
 } // namespace
 
 std::array<std::uint32_t, kParticleKindCount>
 particle_slots(const ParticleQuality& quality) noexcept {
-    return {quality.dust_slots, quality.pollen_slots};
+    return {quality.dust_slots, quality.pollen_slots, quality.rain_slots};
 }
 
 float particles_in_use(float amount, std::uint32_t slots) noexcept {
@@ -108,12 +123,16 @@ ParticleParams make_particle_params(const ParticleInput& input, const ParticleQu
              .time = params.time});
         put_vec3(params.drift, wind * (gust * kParticleWindShare));
     }
-    const std::array<float, kParticleKindCount> amounts = {input.dust, input.pollen};
+    const std::array<float, kParticleKindCount> amounts = {input.dust, input.pollen, input.rain};
     const std::array<std::uint32_t, kParticleKindCount> slots = particle_slots(quality);
     for (std::size_t kind = 0; kind < kKinds.size(); ++kind) {
         params.kinds[kind] = kKinds[kind];
         params.kinds[kind].in_use = particles_in_use(amounts[kind], slots[kind]);
     }
+    ParticleKind& rain = params.kinds[gpu_layouts::kParticleRain];
+    core::Vec3 velocity = glm::make_vec3(params.drift) * rain.drift_share;
+    velocity.y -= rain.fall_speed;
+    put_vec3(rain.streak, velocity * kParticleShutterSeconds);
     return params;
 }
 
@@ -143,13 +162,25 @@ core::Vec3 particle_wrap(const core::Vec3& position, const core::Vec3& camera,
     return position - (box_size * glm::floor((offset / box_size) + 0.5F));
 }
 
-core::Vec3 particle_move(const ParticleParams& params, const ParticleKind& kind,
+core::Vec3 particle_step(const ParticleParams& params, const ParticleKind& kind,
                          const core::Vec3& position) noexcept {
     core::Vec3 velocity =
-        glm::make_vec3(params.drift) +
+        (glm::make_vec3(params.drift) * kind.drift_share) +
         (kind.turbulence * particle_turbulence(position, kind.box_size, params.time));
     velocity.y -= kind.fall_speed;
-    return particle_wrap(position + (velocity * params.time_step),
+    return position + (velocity * params.time_step);
+}
+
+std::optional<float> particle_landing(const core::Vec3& from, const core::Vec3& to,
+                                      float from_height, float to_height) noexcept {
+    const bool lands =
+        from_height >= 0.0F && to_height < 0.0F && -to_height <= 2.0F * (from.y - to.y);
+    return lands ? std::optional(from_height / (from_height - to_height)) : std::nullopt;
+}
+
+core::Vec3 particle_move(const ParticleParams& params, const ParticleKind& kind,
+                         const core::Vec3& position) noexcept {
+    return particle_wrap(particle_step(params, kind, position),
                          glm::make_vec3(params.camera_position), kind.box_size);
 }
 

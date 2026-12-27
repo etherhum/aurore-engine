@@ -105,6 +105,7 @@ void SceneRenderer::create_frame_resources() {
     record_offsets_.terrain = place(sizeof(TerrainParams));
     record_offsets_.vegetation = place(sizeof(VegetationParams));
     record_offsets_.particles = place(sizeof(ParticleParams));
+    record_offsets_.cover = place(sizeof(CoverParams));
     record_offsets_.lights = place(lighting::kMaxLights * sizeof(lighting::LightData));
     record_offsets_.materials =
         place(gpu_layouts::kMaxMaterials * sizeof(gpu_layouts::MaterialParams));
@@ -407,6 +408,8 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     put(record_offsets_.terrain, &terrain_record_, sizeof(terrain_record_));
     put(record_offsets_.vegetation, &frame_->vegetation, sizeof(frame_->vegetation));
     put(record_offsets_.particles, &particle_record_, sizeof(particle_record_));
+    const CoverParams cover = cover_feature_->map().params;
+    put(record_offsets_.cover, &cover, sizeof(cover));
     const std::size_t light_bytes = std::span(frame_->lights.lights).size_bytes();
     put(record_offsets_.lights, frame_->lights.lights.data(), light_bytes);
     device_.upload_buffer_data(frame_records_, base, frame_record_bytes_.data(),
@@ -436,6 +439,7 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         record(record_offsets_.cloud_shadow, sizeof(lighting::CloudShadowParams));
     frame_->vegetation_record = record(record_offsets_.vegetation, sizeof(VegetationParams));
     frame_->particle_record = record(record_offsets_.particles, sizeof(ParticleParams));
+    frame_->cover_record = record(record_offsets_.cover, sizeof(CoverParams));
     frame_block_ = {
         {"lights", frame_->light_records},
         {"cluster_ranges", rhi::BufferRange{.buffer = light_culling_feature_->cluster_ranges()}},

@@ -396,6 +396,7 @@ private:
         std::size_t terrain = 0;
         std::size_t vegetation = 0;
         std::size_t particles = 0;
+        std::size_t cover = 0;
         std::size_t lights = 0;
         std::size_t materials = 0;
         std::size_t stride = 0; // bytes of one slice

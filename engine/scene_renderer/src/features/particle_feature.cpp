@@ -47,9 +47,14 @@ ParticleFeature::ParticleFeature(rhi::Device& device, shader_system::ShaderLibra
                        rhi::VertexAttribute{.location = 1,
                                             .binding = 0,
                                             .format = rhi::Format::R32G32B32A32_SFLOAT,
-                                            .offset = offsetof(Particle, color)}}};
+                                            .offset = offsetof(Particle, color)},
+                       rhi::VertexAttribute{.location = 2,
+                                            .binding = 0,
+                                            .format = rhi::Format::R32G32B32A32_SFLOAT,
+                                            .offset = offsetof(Particle, landing)}}};
     drawing.color_attachment_format = SceneRenderer::kHdrColorFormat;
     drawing.blend = rhi::BlendMode::StraightAlpha;
+    drawing.push_constant_size = sizeof(gpu_layouts::ParticleDrawPushConstants);
     drawing_pipeline_ = {device, device.create_graphics_pipeline(drawing)};
 
     square_indices_ = {device, device.create_buffer({.size = sizeof(kSquare),
@@ -125,12 +130,15 @@ void ParticleFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures
     const std::uint32_t flags =
         (frame.shadows_active && textures.shadow_map.valid() ? gpu_layouts::kParticleShadows : 0U) |
         (point_lights ? gpu_layouts::kParticlePointLights : 0U);
-    rg::PassDesc simulation{.name = "Particle simulation",
-                            .kind = rg::PassKind::Compute,
-                            .execute = [this, &frame, flags](rhi::CommandList& cmd) {
-                                record_simulation(cmd, frame, flags);
-                            }};
-    for (const rg::GraphImageHandle image : {textures.shadow_map, textures.cloud_shadow,
+    const rg::GraphImageHandle cover_map =
+        textures.cover_map.valid() ? textures.cover_map : textures.scene_depth;
+    rg::PassDesc simulation{
+        .name = "Particle simulation",
+        .kind = rg::PassKind::Compute,
+        .execute = [this, &graph, &frame, flags, cover_map](rhi::CommandList& cmd) {
+            record_simulation(cmd, frame, flags, graph.image(cover_map));
+        }};
+    for (const rg::GraphImageHandle image : {cover_map, textures.shadow_map, textures.cloud_shadow,
                                              textures.aerial_perspective, textures.fog_volume}) {
         if (image.valid()) {
             simulation.images.push_back({.image = image, .usage = rg::Usage::ComputeRead});
@@ -171,7 +179,7 @@ void ParticleFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures
 }
 
 void ParticleFeature::record_simulation(rhi::CommandList& cmd, const FrameView& frame,
-                                        std::uint32_t flags) {
+                                        std::uint32_t flags, rhi::ImageHandle cover_map) {
     const rhi::PipelineHandle pipeline = simulation_pipeline_.get();
     try {
         cmd.bind_pipeline(pipeline);
@@ -183,7 +191,9 @@ void ParticleFeature::record_simulation(rhi::CommandList& cmd, const FrameView& 
             }
             cmd.bind_group(pipeline, "pass",
                            {{"params", frame.particle_record},
-                            {"particles", rhi::BufferRange{.buffer = slots.buffer.get()}}});
+                            {"particles", rhi::BufferRange{.buffer = slots.buffer.get()}},
+                            {"cover", frame.cover_record},
+                            {"cover_map", rhi::SampledTextureView{.image = cover_map}}});
             const gpu_layouts::ParticlePushConstants push{
                 .kind = kind, .flags = flags, .air_flags = post_flags(frame)};
             cmd.push_constants(pipeline, &push, sizeof(push));
@@ -207,8 +217,11 @@ void ParticleFeature::record_drawing(rhi::CommandList& cmd, const FrameView& fra
                    {{"params", frame.particle_record},
                     {"scene_depth", rhi::SampledTextureView{.image = scene_depth}}});
     cmd.bind_index_buffer(square_indices_.get());
-    for (const Slots& slots : slots_) {
+    for (std::uint32_t kind = 0; kind < kParticleKindCount; ++kind) {
+        const Slots& slots = slots_[kind];
         if (slots.drawn > 0) {
+            const gpu_layouts::ParticleDrawPushConstants push{.kind = kind};
+            cmd.push_constants(pipeline, &push, sizeof(push));
             cmd.bind_vertex_buffer(slots.buffer.get());
             cmd.draw_indexed(static_cast<std::uint32_t>(kSquare.size()), 0, slots.drawn);
         }

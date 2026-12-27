@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M37
 - Feature: 0053-particles
-- Task: 0053:T003
+- Task: 0053:T004
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0053-t003-map-from-above
-- Integration base: 6c6de6697c71dd8952a9525761eee0b3f7999740
+- Phase: implementation
+- Branch: feature/0053-t004-rain
+- Integration base: cad2076cdec2da9ec2f73907af6fdad4b5e1b219
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0053:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t003-map-from-above`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0053:T004 (Let it rain) [Host: mac] on branch `feature/0053-t004-rain`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0053:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t003-map-from-above`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0053:T004 (Let it rain) [Host: mac] on branch `feature/0053-t004-rain`.

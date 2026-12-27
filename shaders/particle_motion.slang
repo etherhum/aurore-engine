@@ -28,10 +28,25 @@ float3 particle_wrap(float3 position, float3 camera, float box_size) {
     return position - box_size * floor(offset / box_size + 0.5);
 }
 
+// Where a step takes it, in the box or out of it.
+float3 particle_step(ParticleKind kind, float3 position, float3 drift, float time, float time_step) {
+    float3 velocity = drift * kind.drift_share +
+                      kind.turbulence * particle_turbulence(position, kind.box_size, time);
+    velocity.y -= kind.fall_speed;
+    return position + velocity * time_step;
+}
+
 float3 particle_move(ParticleKind kind, float3 position, float3 drift, float3 camera, float time,
                      float time_step) {
-    float3 velocity =
-        drift + kind.turbulence * particle_turbulence(position, kind.box_size, time);
-    velocity.y -= kind.fall_speed;
-    return particle_wrap(position + velocity * time_step, camera, kind.box_size);
+    return particle_wrap(particle_step(kind, position, drift, time, time_step), camera,
+                         kind.box_size);
+}
+
+// The part of the step from `from` to `to` after which a drop meets the surface, by its heights over
+// the surface at both ends, or -1. A drop that the wind blows in under a roof ends far below it and
+// does not land there.
+float particle_landing(float3 from, float3 to, float from_height, float to_height) {
+    const bool lands =
+        from_height >= 0.0 && to_height < 0.0 && -to_height <= 2.0 * (from.y - to.y);
+    return lands ? from_height / (from_height - to_height) : -1.0;
 }

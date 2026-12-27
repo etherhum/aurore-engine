@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace aurore::scene_renderer {
 
@@ -18,23 +19,25 @@ using gpu_layouts::kParticleKindCount;
 using gpu_layouts::Particle;
 using gpu_layouts::ParticleKind;
 using gpu_layouts::ParticleParams;
-static_assert(sizeof(Particle) == 32);
+static_assert(sizeof(Particle) == 48);
 
 // What floats in the scene's air. Amounts are in [0, 1]: 0 is none, 1 every slot of the quality
 // level. Non-finite numbers count as 0.
 struct ParticleInput {
     float dust = 0.0F;
     float pollen = 0.0F;
-    // Any of these has the map from above drawn (cover_logic.hpp); they are not drawn yet.
-    float leaves = 0.0F;
+    // Any of these has the map from above drawn (cover_logic.hpp).
+    float leaves = 0.0F; // not drawn yet
     float rain = 0.0F;
-    float snow = 0.0F;
+    float snow = 0.0F;              // not drawn yet
     core::Vec3 wind_velocity{0.0F}; // m/s
     float wind_gustiness = 0.0F;    // [0, 1]
 };
 
 // The clock moves the particles by at most this much in a frame (s), so a pause makes no jump.
 inline constexpr double kMaxParticleStep = 1.0 / 15.0;
+// A drop is a streak as long as its way in this time (s), a film camera's at 24 images a second.
+inline constexpr float kParticleShutterSeconds = 1.0F / 48.0F;
 // The particles float near the ground, where the wind has this part of its speed.
 inline constexpr float kParticleWindShare = 0.4F;
 
@@ -62,6 +65,13 @@ particle_slots(const ParticleQuality& quality) noexcept;
                                              float time) noexcept;
 [[nodiscard]] core::Vec3 particle_wrap(const core::Vec3& position, const core::Vec3& camera,
                                        float box_size) noexcept;
+// Where a step takes a particle, before it wraps.
+[[nodiscard]] core::Vec3 particle_step(const ParticleParams& params, const ParticleKind& kind,
+                                       const core::Vec3& position) noexcept;
+// The part of a step after which a drop meets the surface, by its heights over it at both ends;
+// none for one that stays over it, was below it, or is blown in under a roof.
+[[nodiscard]] std::optional<float> particle_landing(const core::Vec3& from, const core::Vec3& to,
+                                                    float from_height, float to_height) noexcept;
 // One step of `kind` with the record's wind, clock and camera.
 [[nodiscard]] core::Vec3 particle_move(const ParticleParams& params, const ParticleKind& kind,
                                        const core::Vec3& position) noexcept;
