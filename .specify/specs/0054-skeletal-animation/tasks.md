@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Import the character and show it at rest.
+- [~] T001 — Import the character and show it at rest.
   Weight: heavy
   Host: any
   Depends on: none

@@ -5,13 +5,8 @@
 
 #include "aurore/assets/tangent_generation.hpp"
 
-// clang-format off
+// The one unit that compiles tinygltf.
 #define TINYGLTF_IMPLEMENTATION
-#define TINYGLTF_NO_STB_IMAGE
-#define TINYGLTF_NO_STB_IMAGE_WRITE
-#include <tiny_gltf.h>
-// clang-format on
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -19,12 +14,16 @@
 #include <cstddef>
 #include <cstring>
 #include <fstream>
+#include <glm/gtc/matrix_inverse.hpp>
 #include <limits>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#include "gltf_reader.hpp"
 
 namespace aurore::assets {
 
@@ -35,9 +34,9 @@ std::string_view to_string(ImportErrorKind kind) noexcept {
     case ImportErrorKind::MissingBuffer:
         return "missing external buffer";
     case ImportErrorKind::Skin:
-        return "skinning is not supported";
+        return "unsupported skin";
     case ImportErrorKind::Animation:
-        return "animation is not supported";
+        return "animation without a skin is not supported";
     case ImportErrorKind::MorphTargets:
         return "morph targets are not supported";
     case ImportErrorKind::SparseAccessor:
@@ -78,15 +77,74 @@ ImportError::ImportError(ImportErrorKind kind, std::filesystem::path path, std::
     : std::runtime_error(make_message(kind, path, detail)), kind_(kind), path_(std::move(path)),
       detail_(std::move(detail)) {}
 
+namespace gltf {
+
+void fail(ImportErrorKind kind, const std::filesystem::path& path, std::string detail) {
+    throw ImportError(kind, path, std::move(detail));
+}
+
+const tinygltf::Accessor& get_accessor(const std::filesystem::path& path,
+                                       const tinygltf::Model& model, int index, const char* what) {
+    if (index < 0 || static_cast<std::size_t>(index) >= model.accessors.size()) {
+        fail(ImportErrorKind::Malformed, path,
+             std::string(what) + " references accessor " + std::to_string(index) +
+                 ", which does not exist");
+    }
+    return model.accessors[static_cast<std::size_t>(index)];
+}
+
+AccessorSpan accessor_span(const std::filesystem::path& path, const tinygltf::Model& model,
+                           int index, std::size_t element_size, const char* what) {
+    const tinygltf::Accessor& accessor = get_accessor(path, model, index, what);
+    const std::string label = std::string(what) + " accessor " + std::to_string(index);
+    if (accessor.sparse.isSparse) {
+        fail(ImportErrorKind::SparseAccessor, path, label + " is sparse");
+    }
+    if (accessor.bufferView < 0 ||
+        static_cast<std::size_t>(accessor.bufferView) >= model.bufferViews.size()) {
+        fail(ImportErrorKind::Malformed, path, label + " has no valid bufferView");
+    }
+    const tinygltf::BufferView& view =
+        model.bufferViews[static_cast<std::size_t>(accessor.bufferView)];
+    if (view.buffer < 0 || static_cast<std::size_t>(view.buffer) >= model.buffers.size()) {
+        fail(ImportErrorKind::Malformed, path, label + " has no valid buffer");
+    }
+    const tinygltf::Buffer& buffer = model.buffers[static_cast<std::size_t>(view.buffer)];
+    const std::size_t buffer_size = buffer.data.size();
+    if (view.byteOffset > buffer_size || view.byteLength > buffer_size - view.byteOffset) {
+        fail(ImportErrorKind::Malformed, path, label + "'s bufferView exceeds its buffer");
+    }
+    if (accessor.byteOffset > view.byteLength) {
+        fail(ImportErrorKind::Malformed, path, label + " starts outside its bufferView");
+    }
+
+    const int byte_stride = accessor.ByteStride(view);
+    if (byte_stride <= 0 || static_cast<std::size_t>(byte_stride) < element_size) {
+        fail(ImportErrorKind::Malformed, path, label + " has an invalid byte stride");
+    }
+    const auto stride = static_cast<std::size_t>(byte_stride);
+    const std::size_t count = accessor.count;
+    if (count > 0) {
+        const std::size_t available = view.byteLength - accessor.byteOffset;
+        const bool overflow =
+            count - 1 > (std::numeric_limits<std::size_t>::max() - element_size) / stride;
+        if (overflow || (stride * (count - 1)) + element_size > available) {
+            fail(ImportErrorKind::Malformed, path, label + " reads outside its bufferView");
+        }
+    }
+    return AccessorSpan{.data = buffer.data.data() + view.byteOffset + accessor.byteOffset,
+                        .stride = stride,
+                        .count = count};
+}
+
+} // namespace gltf
+
 namespace {
+
+using namespace gltf;
 
 constexpr std::uint32_t kGlbMagic = 0x46546C67U;     // "glTF"
 constexpr std::uint32_t kGlbJsonChunk = 0x4E4F534AU; // "JSON"
-
-[[noreturn]] void fail(ImportErrorKind kind, const std::filesystem::path& path,
-                       std::string detail) {
-    throw ImportError(kind, path, std::move(detail));
-}
 
 std::string trimmed(std::string text) {
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) {
@@ -203,81 +261,12 @@ bool ignore_image(tinygltf::Image*, const int, std::string*, std::string*, int, 
 struct Geometry {
     std::vector<std::array<float, 3>> positions;
     std::vector<MeshAttributeVertex> attributes;
+    std::vector<MeshSkinVertex> skin; // empty for a static model
     std::vector<std::uint32_t> indices;
     std::vector<SubMesh> sub_meshes;
     // Primitives whose supplied TANGENT had unusable values and got generated tangents instead.
     std::size_t unusable_tangent_primitives = 0;
 };
-
-struct AccessorSpan {
-    const std::uint8_t* data = nullptr;
-    std::size_t stride = 0;
-    std::size_t count = 0;
-};
-
-// The accessor at `index`, or Malformed when the file points at one that does not exist
-// (tinygltf does not validate attribute/indices references).
-const tinygltf::Accessor& get_accessor(const std::filesystem::path& path,
-                                       const tinygltf::Model& model, int index, const char* what) {
-    if (index < 0 || static_cast<std::size_t>(index) >= model.accessors.size()) {
-        fail(ImportErrorKind::Malformed, path,
-             std::string(what) + " references accessor " + std::to_string(index) +
-                 ", which does not exist");
-    }
-    return model.accessors[static_cast<std::size_t>(index)];
-}
-
-// Validates accessor `index` (range, sparse, view and element bounds with subtraction-only checks,
-// so no malformed offset or count can wrap) and returns its first element.
-AccessorSpan accessor_span(const std::filesystem::path& path, const tinygltf::Model& model,
-                           int index, std::size_t element_size, const char* what) {
-    const tinygltf::Accessor& accessor = get_accessor(path, model, index, what);
-    const std::string label = std::string(what) + " accessor " + std::to_string(index);
-    if (accessor.sparse.isSparse) {
-        fail(ImportErrorKind::SparseAccessor, path, label + " is sparse");
-    }
-    if (accessor.bufferView < 0 ||
-        static_cast<std::size_t>(accessor.bufferView) >= model.bufferViews.size()) {
-        fail(ImportErrorKind::Malformed, path, label + " has no valid bufferView");
-    }
-    const tinygltf::BufferView& view =
-        model.bufferViews[static_cast<std::size_t>(accessor.bufferView)];
-    if (view.buffer < 0 || static_cast<std::size_t>(view.buffer) >= model.buffers.size()) {
-        fail(ImportErrorKind::Malformed, path, label + " has no valid buffer");
-    }
-    const tinygltf::Buffer& buffer = model.buffers[static_cast<std::size_t>(view.buffer)];
-    const std::size_t buffer_size = buffer.data.size();
-    if (view.byteOffset > buffer_size || view.byteLength > buffer_size - view.byteOffset) {
-        fail(ImportErrorKind::Malformed, path, label + "'s bufferView exceeds its buffer");
-    }
-    if (accessor.byteOffset > view.byteLength) {
-        fail(ImportErrorKind::Malformed, path, label + " starts outside its bufferView");
-    }
-
-    const int byte_stride = accessor.ByteStride(view);
-    if (byte_stride <= 0 || static_cast<std::size_t>(byte_stride) < element_size) {
-        fail(ImportErrorKind::Malformed, path, label + " has an invalid byte stride");
-    }
-    const auto stride = static_cast<std::size_t>(byte_stride);
-    const std::size_t count = accessor.count;
-    if (count > 0) {
-        const std::size_t available = view.byteLength - accessor.byteOffset;
-        const bool overflow =
-            count - 1 > (std::numeric_limits<std::size_t>::max() - element_size) / stride;
-        if (overflow || (stride * (count - 1)) + element_size > available) {
-            fail(ImportErrorKind::Malformed, path, label + " reads outside its bufferView");
-        }
-    }
-    return AccessorSpan{.data = buffer.data.data() + view.byteOffset + accessor.byteOffset,
-                        .stride = stride,
-                        .count = count};
-}
-
-template <typename T> T load_unaligned(const std::uint8_t* source) {
-    T value{};
-    std::memcpy(&value, source, sizeof(value));
-    return value;
-}
 
 std::vector<std::array<float, 3>> read_vec3(const std::filesystem::path& path,
                                             const tinygltf::Model& model, int index,
@@ -441,9 +430,20 @@ MeshBounds union_bounds(const std::vector<SubMesh>& sub_meshes) {
     return result;
 }
 
-// Appends one primitive to the shared buffers and returns its sub-mesh table entry.
+// Applies `matrix` to directions, and gives them the length 1 again where they have one.
+void turn(std::array<float, 3>& direction, const glm::mat3& matrix) {
+    const core::Vec3 turned = matrix * core::Vec3{direction[0], direction[1], direction[2]};
+    const float length = glm::length(turned);
+    if (std::isfinite(length) && length > 0.0F) {
+        direction = {turned.x / length, turned.y / length, turned.z / length};
+    }
+}
+
+// Appends one primitive to the shared buffers and returns its sub-mesh table entry. With a `skin`
+// its vertices are brought into the model's space first.
 SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Model& model,
-                         const tinygltf::Primitive& primitive, Geometry& geometry) {
+                         const tinygltf::Primitive& primitive, const Skin* skin,
+                         Geometry& geometry) {
     if (primitive.mode != -1 && primitive.mode != TINYGLTF_MODE_TRIANGLES) {
         fail(ImportErrorKind::PrimitiveMode, path,
              "primitive mode " + std::to_string(primitive.mode) + " is not TRIANGLES");
@@ -452,7 +452,7 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
     if (position_it == primitive.attributes.end()) {
         fail(ImportErrorKind::InvalidAttribute, path, "a primitive has no POSITION attribute");
     }
-    const std::vector<std::array<float, 3>> positions =
+    std::vector<std::array<float, 3>> positions =
         read_vec3(path, model, position_it->second, "POSITION");
 
     std::vector<std::array<float, 3>> normals;
@@ -504,6 +504,27 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
                  " indices, which is not a positive multiple of 3");
     }
 
+    std::vector<MeshSkinVertex> weights;
+    bool mirrored = false;
+    if (skin != nullptr) {
+        weights = read_skin_vertices(path, model, primitive, positions.size(), *skin);
+        for (std::array<float, 3>& position : positions) {
+            const core::Vec3 placed{skin->to_model *
+                                    glm::vec4(position[0], position[1], position[2], 1.0F)};
+            position = {placed.x, placed.y, placed.z};
+        }
+        const glm::mat3 normal_matrix = glm::inverseTranspose(glm::mat3(skin->to_model));
+        for (std::array<float, 3>& normal : normals) {
+            turn(normal, normal_matrix);
+        }
+        mirrored = glm::determinant(glm::mat3(skin->to_model)) < 0.0F;
+        if (mirrored) { // the front faces stay counter-clockwise
+            for (std::size_t t = 0; t < indices.size(); t += 3) {
+                std::swap(indices[t + 1], indices[t + 2]);
+            }
+        }
+    }
+
     const MeshBounds bounds = compute_bounds(positions);
 
     // The primitive's vertex arrays before tangent generation. With NORMAL absent glTF requires
@@ -512,10 +533,12 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
     std::vector<std::array<float, 3>> source_positions;
     std::vector<std::array<float, 3>> source_normals;
     std::vector<std::array<float, 2>> source_uvs;
+    std::vector<MeshSkinVertex> source_weights;
     if (has_normals) {
         source_positions = positions;
         source_normals = std::move(normals);
         source_uvs = std::move(uvs);
+        source_weights = std::move(weights);
     } else {
         source_positions.reserve(indices.size());
         source_normals.reserve(indices.size());
@@ -537,6 +560,9 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
                 source_positions.push_back(positions[source]);
                 source_normals.push_back({normal.x, normal.y, normal.z});
                 source_uvs.push_back(uvs[source]);
+                if (skin != nullptr) {
+                    source_weights.push_back(weights[source]);
+                }
             }
         }
         for (std::size_t i = 0; i < indices.size(); ++i) {
@@ -549,6 +575,7 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
     // UVs, which may split vertices whose faces disagree; a primitive without UVs has none.
     std::vector<std::array<float, 3>> out_positions;
     std::vector<MeshAttributeVertex> attributes;
+    std::vector<MeshSkinVertex> out_weights;
     const auto append_vertex = [&](std::uint32_t source, const Tangent& tangent) {
         out_positions.push_back(source_positions[source]);
         attributes.push_back(
@@ -556,16 +583,28 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
                                            source_normals[source][2]},
                                 .uv = {source_uvs[source][0], source_uvs[source][1]},
                                 .tangent = {tangent[0], tangent[1], tangent[2], tangent[3]}});
+        if (skin != nullptr) {
+            out_weights.push_back(source_weights[source]);
+        }
     };
-    const auto supplied = tangent_it != primitive.attributes.end() && has_normals
-                              ? read_tangents(path, model, tangent_it->second, positions.size())
-                              : std::vector<Tangent>{};
+    auto supplied = tangent_it != primitive.attributes.end() && has_normals
+                        ? read_tangents(path, model, tangent_it->second, positions.size())
+                        : std::vector<Tangent>{};
     const bool use_supplied =
         !supplied.empty() && std::ranges::all_of(supplied, is_usable_supplied_tangent);
     if (!supplied.empty() && !use_supplied) {
         ++geometry.unusable_tangent_primitives;
     }
     if (use_supplied) {
+        if (skin != nullptr) {
+            const glm::mat3 matrix(skin->to_model);
+            for (Tangent& tangent : supplied) {
+                std::array<float, 3> direction{tangent[0], tangent[1], tangent[2]};
+                turn(direction, matrix);
+                tangent = {direction[0], direction[1], direction[2],
+                           mirrored ? -tangent[3] : tangent[3]};
+            }
+        }
         for (std::size_t i = 0; i < source_positions.size(); ++i) {
             append_vertex(static_cast<std::uint32_t>(i), supplied[i]);
         }
@@ -596,6 +635,7 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
                            .bounds = bounds};
     geometry.positions.insert(geometry.positions.end(), out_positions.begin(), out_positions.end());
     geometry.attributes.insert(geometry.attributes.end(), attributes.begin(), attributes.end());
+    geometry.skin.insert(geometry.skin.end(), out_weights.begin(), out_weights.end());
     for (const std::uint32_t value : indices) {
         geometry.indices.push_back(static_cast<std::uint32_t>(base) + value);
     }
@@ -665,6 +705,8 @@ void read_node_transform(const std::filesystem::path& path, const tinygltf::Node
 struct ParsedModel {
     Geometry geometry;
     std::vector<ModelNode> nodes;
+    animation::Skeleton skeleton;
+    std::vector<animation::Clip> clips;
     std::vector<std::string> warnings;
     // False when only validating (inspect_gltf_model): the import that follows logs them.
     bool log_warnings = true;
@@ -707,14 +749,6 @@ void reject_unsupported(const std::filesystem::path& path, const tinygltf::Model
         fail(ImportErrorKind::RequiredExtension, path,
              "the file requires " + names + " (the supported set is empty)");
     }
-    if (!model.skins.empty() || std::ranges::any_of(model.nodes, [](const tinygltf::Node& node) {
-            return node.skin >= 0;
-        })) {
-        fail(ImportErrorKind::Skin, path, "the file contains a skin");
-    }
-    if (!model.animations.empty()) {
-        fail(ImportErrorKind::Animation, path, "the file contains animations");
-    }
     for (const tinygltf::Mesh& mesh : model.meshes) {
         for (const tinygltf::Primitive& primitive : mesh.primitives) {
             if (!primitive.targets.empty()) {
@@ -755,7 +789,9 @@ std::vector<int> scene_roots(const std::filesystem::path& path, const tinygltf::
 // The imported node tree and what it references.
 struct NodeWalk {
     std::vector<ModelNode> nodes;
-    std::vector<int> mesh_of; // glTF mesh index of each output node, -1 for none
+    std::vector<int> mesh_of;            // glTF mesh index of each output node, -1 for none
+    std::vector<int> skin_of;            // and its skin
+    std::vector<std::int32_t> output_of; // the output node of each glTF node, -1 when unreached
     std::vector<bool> mesh_used;
     std::size_t camera_nodes = 0;
 };
@@ -766,6 +802,7 @@ NodeWalk walk_nodes(const std::filesystem::path& path, const tinygltf::Model& mo
     NodeWalk walk;
     walk.mesh_used.assign(model.meshes.size(), false);
     const std::size_t node_count = model.nodes.size();
+    walk.output_of.assign(node_count, -1);
 
     if (node_count == 0) {
         for (std::size_t i = 0; i < model.meshes.size(); ++i) {
@@ -773,6 +810,7 @@ NodeWalk walk_nodes(const std::filesystem::path& path, const tinygltf::Model& mo
             out.name = model.meshes[i].name;
             walk.nodes.push_back(std::move(out));
             walk.mesh_of.push_back(static_cast<int>(i));
+            walk.skin_of.push_back(-1);
             walk.mesh_used[i] = true;
         }
     }
@@ -819,6 +857,8 @@ NodeWalk walk_nodes(const std::filesystem::path& path, const tinygltf::Model& mo
         const auto output_index = static_cast<std::int32_t>(walk.nodes.size());
         walk.nodes.push_back(std::move(out));
         walk.mesh_of.push_back(node.mesh);
+        walk.skin_of.push_back(node.skin);
+        walk.output_of[node_index] = output_index;
         for (auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
             stack.push_back({.node = *it, .parent = output_index});
         }
@@ -826,16 +866,71 @@ NodeWalk walk_nodes(const std::filesystem::path& path, const tinygltf::Model& mo
     return walk;
 }
 
+// The one skin of the drawn nodes, or -1 for a static model.
+int find_skin(const std::filesystem::path& path, const tinygltf::Model& model,
+              const NodeWalk& walk) {
+    int skin = -1;
+    std::size_t drawn = 0;
+    std::size_t skinned = 0;
+    for (std::size_t n = 0; n < walk.nodes.size(); ++n) {
+        if (walk.mesh_of[n] < 0) {
+            continue;
+        }
+        ++drawn;
+        if (walk.skin_of[n] < 0) {
+            continue;
+        }
+        ++skinned;
+        if (skin >= 0 && skin != walk.skin_of[n]) {
+            fail(ImportErrorKind::Skin, path,
+                 "the meshes use several skins; join them into one in the modelling program");
+        }
+        skin = walk.skin_of[n];
+    }
+    if (skin >= 0 && skinned != drawn) {
+        for (std::size_t n = 0; n < walk.nodes.size(); ++n) {
+            if (walk.mesh_of[n] >= 0 && walk.skin_of[n] < 0) {
+                fail(ImportErrorKind::Skin, path,
+                     "mesh node '" + walk.nodes[n].name +
+                         "' has no weights, beside meshes that have; give it weights or remove it");
+            }
+        }
+    }
+    if (skin < 0 && !model.animations.empty()) {
+        fail(ImportErrorKind::Animation, path, "the file moves nodes and no drawn mesh has a skin");
+    }
+    return skin;
+}
+
+// A skinned model is one node: the joints place its vertices, and glTF ignores the place of the
+// mesh itself (ADR-0057).
+ModelNode character_node(const NodeWalk& walk) {
+    ModelNode character;
+    std::size_t meshes = 0;
+    for (std::size_t n = 0; n < walk.nodes.size(); ++n) {
+        if (walk.mesh_of[n] < 0) {
+            continue;
+        }
+        character.name = ++meshes == 1 ? walk.nodes[n].name : std::string{};
+        for (const std::uint32_t part : walk.nodes[n].sub_meshes) {
+            if (std::ranges::find(character.sub_meshes, part) == character.sub_meshes.end()) {
+                character.sub_meshes.push_back(part);
+            }
+        }
+    }
+    return character;
+}
+
 // Geometry of every used mesh, once, in glTF mesh order; fills each node's sub-mesh indices.
 void collect_geometry(const std::filesystem::path& path, const tinygltf::Model& model,
-                      NodeWalk& walk, Geometry& geometry) {
+                      const Skin* skin, NodeWalk& walk, Geometry& geometry) {
     std::vector<std::vector<std::uint32_t>> mesh_sub_meshes(model.meshes.size());
     for (std::size_t m = 0; m < model.meshes.size(); ++m) {
         if (!walk.mesh_used[m]) {
             continue;
         }
         for (const tinygltf::Primitive& primitive : model.meshes[m].primitives) {
-            const SubMesh sub_mesh = append_primitive(path, model, primitive, geometry);
+            const SubMesh sub_mesh = append_primitive(path, model, primitive, skin, geometry);
             mesh_sub_meshes[m].push_back(static_cast<std::uint32_t>(geometry.sub_meshes.size()));
             geometry.sub_meshes.push_back(sub_mesh);
         }
@@ -910,7 +1005,12 @@ ParsedModel parse_model(const std::filesystem::path& path, const std::vector<std
     ParsedModel parsed;
     parsed.log_warnings = log_warnings;
     NodeWalk walk = walk_nodes(path, model);
-    collect_geometry(path, model, walk, parsed.geometry);
+    const SkinNodes skin_nodes{.nodes = walk.nodes, .output_of = walk.output_of};
+    std::optional<Skin> skin;
+    if (const int index = find_skin(path, model, walk); index >= 0) {
+        skin = read_skin(path, model, index, skin_nodes);
+    }
+    collect_geometry(path, model, skin ? &*skin : nullptr, walk, parsed.geometry);
     if (parsed.geometry.unusable_tangent_primitives != 0) {
         warn(parsed, path,
              std::to_string(parsed.geometry.unusable_tangent_primitives) +
@@ -918,7 +1018,23 @@ ParsedModel parse_model(const std::filesystem::path& path, const std::vector<std
                  "handedness other than +1/-1; their tangents were generated instead (or left "
                  "empty where the primitive has no TEXCOORD_0)");
     }
-    parsed.nodes = std::move(walk.nodes);
+    if (skin) {
+        const auto has_more_joints = [](const tinygltf::Primitive& primitive) {
+            return primitive.attributes.contains("JOINTS_1");
+        };
+        if (std::ranges::any_of(model.meshes, [&](const tinygltf::Mesh& mesh) {
+                return std::ranges::any_of(mesh.primitives, has_more_joints);
+            })) {
+            warn(parsed, path, "only the first four joints of a vertex are used (JOINTS_0)");
+        }
+        parsed.clips = read_clips(path, model, *skin, skin_nodes, [&](std::string message) {
+            warn(parsed, path, std::move(message));
+        });
+        parsed.skeleton = std::move(skin->skeleton);
+        parsed.nodes = {character_node(walk)};
+    } else {
+        parsed.nodes = std::move(walk.nodes);
+    }
     collect_warnings(path, model, tinygltf_warning, parsed, walk.camera_nodes);
     return parsed;
 }
@@ -933,14 +1049,21 @@ ImportedModel import_gltf_mesh(const std::filesystem::path& path) {
     result.mesh.bounds = union_bounds(geometry.sub_meshes);
     result.mesh.positions = std::move(geometry.positions);
     result.mesh.attributes = std::move(geometry.attributes);
+    result.mesh.skin = std::move(geometry.skin);
     result.mesh.indices = std::move(geometry.indices);
     result.mesh.sub_meshes = std::move(geometry.sub_meshes);
     result.nodes = std::move(parsed.nodes);
+    result.skeleton = std::move(parsed.skeleton);
+    result.clips = std::move(parsed.clips);
     result.warnings = std::move(parsed.warnings);
 
     AURORE_LOG_INFO("Assets", "Imported {}: {} node(s), {} sub-mesh(es), {} vertices, {} indices",
                     core::to_utf8(path), result.nodes.size(), result.mesh.sub_meshes.size(),
                     result.mesh.positions.size(), result.mesh.indices.size());
+    if (!result.skeleton.joints.empty()) {
+        AURORE_LOG_INFO("Assets", "{} has {} joint(s) and {} clip(s)", core::to_utf8(path),
+                        result.skeleton.joints.size(), result.clips.size());
+    }
     return result;
 }
 

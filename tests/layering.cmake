@@ -3,7 +3,7 @@
 # Inspect target properties at configure time, while the targets still exist.
 function(aurore_check_layering)
     set(check "")
-    set(roots aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation
+    set(roots aurore_animation aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation
         aurore_assets aurore_asset_tests aurore_cpu_tests)
     if (TARGET aurore_rhi_consumer)
         list(APPEND roots aurore_rhi_consumer)
@@ -67,6 +67,7 @@ function(check_links root)
         if(link MATCHES "^(aurore_(rhi_vulkan|rhi_metal|platform|editor_pipe|shader_tools)$|Vulkan::|GPUOpen::VulkanMemoryAllocator|Microsoft::GameInput|vulkan-1|imgui::)"
            OR (NOT root MATCHES "^aurore_(cpu_tests|rhi_consumer)$" AND link MATCHES "^aurore_(rhi|materials|residency)$")
            OR (NOT root MATCHES "^aurore_(cpu_tests|asset_tests)$" AND link STREQUAL "aurore_assets")
+           OR (root STREQUAL "aurore_animation" AND link MATCHES "^aurore_" AND NOT link MATCHES "^aurore_(animation|core|compiler_options)$")
            OR (root STREQUAL "aurore_world" AND link MATCHES "^aurore_(procedural|scene_io)$")
            OR (root STREQUAL "aurore_procedural" AND link MATCHES "^aurore_scene_io$")
            OR (root STREQUAL "aurore_ecs" AND link MATCHES "^aurore_(physics_types|world|procedural|scene_io)$"))

@@ -53,6 +53,14 @@ static_assert(offsetof(MeshAttributeVertex, normal) == 0);
 static_assert(offsetof(MeshAttributeVertex, uv) == 12);
 static_assert(offsetof(MeshAttributeVertex, tangent) == 20);
 
+// Per-vertex data of the third stream, which only a skinned mesh has (ADR-0057): up to four joints
+// of the model's skeleton. The weights sum to 1; a joint with weight 0 is joint 0.
+struct MeshSkinVertex {
+    std::uint8_t joints[4];
+    float weights[4];
+};
+static_assert(sizeof(MeshSkinVertex) == 20, "the compute pass reads this layout");
+
 // A simplified version of one sub-mesh (ADR-0053): a range of the same index array. `error` is how
 // far, in metres, its surface may be from the original's; it grows from one version to the next.
 struct MeshVersion {
@@ -62,11 +70,12 @@ struct MeshVersion {
     float error = 0.0F;
 };
 
-// The CPU form of an imported mesh (ADR-0045 Decision 4): the two vertex streams (the same vertex
-// order and count), 32-bit indices, a non-empty `sub_meshes` table sorted strictly ascending by
-// `first_index`, and `bounds`, the union of the sub-meshes' bounds (invalid if any of them is).
-// `versions` is empty unless `add_plant_versions` filled it: sorted by sub-mesh, then from the
-// finest version to the coarsest, without the original. Their indices follow the sub-meshes'.
+// The CPU form of an imported mesh (ADR-0045 Decision 4): the vertex streams (the same vertex
+// order and count; `skin` is empty for a static mesh), 32-bit indices, a non-empty `sub_meshes`
+// table sorted strictly ascending by `first_index`, and `bounds`, the union of the sub-meshes'
+// bounds (invalid if any of them is). `versions` is empty unless `add_plant_versions` filled it:
+// sorted by sub-mesh, then from the finest version to the coarsest, without the original. Their
+// indices follow the sub-meshes'.
 struct MeshData {
     std::vector<std::array<float, 3>> positions;
     std::vector<MeshAttributeVertex> attributes;
@@ -74,6 +83,7 @@ struct MeshData {
     std::vector<SubMesh> sub_meshes;
     MeshBounds bounds{};
     std::vector<MeshVersion> versions;
+    std::vector<MeshSkinVertex> skin;
 };
 
 // One node of an imported model's hierarchy (ADR-0019 section 3), local to its

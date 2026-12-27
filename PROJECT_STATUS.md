@@ -10,16 +10,16 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M37
-- Feature: 0053-particles
-- Task: 0053:T011
+- Milestone: M51
+- Feature: 0054-skeletal-animation
+- Task: 0054:T001
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0053-t011-converge-m37
-- Integration base: 9529efa2fad6627ab72f11115816c640c897d44a
+- Phase: implementation
+- Branch: feature/0054-t001-import-character
+- Integration base: 7c29b16f9dc287212401c1bc437dc4151d189d07
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0053:T011's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t011-converge-m37`); once it is MERGED, M51 opens with 0054:T001 (Import the character and show it at rest).
+- Resume: Run `/next`: continue 0054:T001 (Import the character and show it at rest) [Host: any] on branch `feature/0054-t001-import-character`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0053:T011's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t011-converge-m37`); once it is MERGED, M51 opens with 0054:T001 (Import the character and show it at rest).
+**Only allowed action:** `/next` — continue 0054:T001 (Import the character and show it at rest) [Host: any] on branch `feature/0054-t001-import-character`.

@@ -595,6 +595,18 @@ ResidencyManager::Progress ResidencyManager::advance_texture(Pending& pending,
     return Progress::Done;
 }
 
+namespace {
+
+// What stays on the CPU once the buffers of `model` are filled.
+void take_model(MeshResource& mesh, assets::ImportedModel& model) {
+    mesh.nodes = std::move(model.nodes);
+    mesh.has_nodes = true;
+    mesh.skeleton = std::move(model.skeleton);
+    mesh.clips = std::move(model.clips);
+}
+
+} // namespace
+
 ResidencyManager::Progress ResidencyManager::advance_mesh(Pending& pending, MeshResource& mesh,
                                                           std::uint64_t& budget) {
     auto& model = std::get<assets::ImportedModel>(pending.decode->result);
@@ -627,8 +639,7 @@ ResidencyManager::Progress ResidencyManager::advance_mesh(Pending& pending, Mesh
     if (pending.uploaded < bytes) {
         return Progress::OutOfBudget;
     }
-    mesh.nodes = std::move(model.nodes);
-    mesh.has_nodes = true;
+    take_model(mesh, model);
     mesh.state = State::Resident;
     return Progress::Done;
 }
@@ -964,8 +975,7 @@ MeshHandle ResidencyManager::insert_mesh(core::AssetId id, assets::ImportedModel
     guard.release();
     resource->bytes = bytes;
     stats_.resident_bytes += bytes;
-    resource->nodes = std::move(model.nodes);
-    resource->has_nodes = true;
+    take_model(*resource, model);
     resource->state = State::Resident;
     return MeshHandle(std::move(resource));
 }

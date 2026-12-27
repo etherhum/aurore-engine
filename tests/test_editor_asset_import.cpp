@@ -424,6 +424,21 @@ TEST_CASE("A refused file changes nothing and names the cause", "[editor][import
     }
 }
 
+TEST_CASE("Importing a character places one entity with a child for each material",
+          "[editor][import][skin]") {
+    Session s;
+    const auto source = std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) / "Assets" /
+                        "Characters" / "Mannequin" / "UAL1_Standard.glb";
+    const auto result = import_model(s.manager, s.scene, s.selection, s.history, source);
+
+    REQUIRE(result.ok);
+    CHECK(s.entity_count() == 3); // no entity for a bone or for the armature
+    CHECK(s.scene.registry().get<Name>(result.root).value == "Mannequin");
+    CHECK(s.scene.registry().get<Transform>(result.root).scale == aurore::core::Vec3{1.0F});
+    REQUIRE(s.manager.find(result.id) != nullptr);
+    CHECK(s.manager.find(result.id)->skin_buffer.valid());
+}
+
 TEST_CASE("The cause is specific for the common unsupported inputs", "[editor][import]") {
     Session s;
     const auto message = [&](const char* name) {
@@ -431,8 +446,8 @@ TEST_CASE("The cause is specific for the common unsupported inputs", "[editor][i
             .message;
     };
     // The wording is the importer's cause text, which is not part of any file name above.
-    CHECK_THAT(message("reject_skin.gltf"), ContainsSubstring("skinning is not supported"));
-    CHECK_THAT(message("reject_animation.gltf"), ContainsSubstring("animation is not supported"));
+    CHECK_THAT(message("reject_skin.gltf"), ContainsSubstring("has no JOINTS_0"));
+    CHECK_THAT(message("reject_animation.gltf"), ContainsSubstring("animation without a skin"));
     CHECK_THAT(message("reject_missing_buffer.gltf"),
                ContainsSubstring("does_not_exist.bin' does not exist"));
     CHECK_THAT(message("reject_required_extension.gltf"),

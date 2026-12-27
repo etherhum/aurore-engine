@@ -310,6 +310,29 @@ TEST_CASE("a mesh is uploaded in slices with its nodes", "[residency][mesh]") {
     CHECK(bench.device.live_buffers() == 0);
 }
 
+TEST_CASE("a skinned mesh brings its skeleton and clips and leaves nothing behind",
+          "[residency][skin]") {
+    Bench bench;
+    const char* const name = "UAL1_Standard.glb";
+    const std::filesystem::path folder =
+        std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) / "Assets" / "Characters" / "Mannequin";
+    std::filesystem::copy_file(folder / name, bench.path(name));
+    std::filesystem::copy_file(folder / (std::string(name) + ".meta.json"),
+                               bench.path(std::string(name) + ".meta.json"));
+    ResidencyManager& manager = bench.open({.upload_bytes_per_frame = kMinUploadBytes});
+    MeshHandle mesh =
+        manager.request_mesh(AssetId::from_string("a3d0604d-4168-4978-acdc-d115899a5340"));
+    bench.settle();
+    REQUIRE(mesh.get() != nullptr);
+    CHECK(mesh.get()->skeleton.joints.size() == 66);
+    CHECK(mesh.get()->clips.size() == 43);
+    CHECK(bench.device.live_buffers() == 4);
+    CHECK(mesh.get()->bytes == manager.stats().resident_bytes);
+    mesh = {};
+    manager.evict_unreferenced();
+    CHECK(bench.device.live_buffers() == 0);
+}
+
 namespace {
 
 // A project with the Sandbox's fern and a folder for its simplified versions.

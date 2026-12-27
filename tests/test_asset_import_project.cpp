@@ -67,7 +67,7 @@ TEST_CASE("inspect_gltf_model validates like the import and names the files a co
             static_cast<void>(inspect_gltf_model(kFixtures / "reject_skin.gltf"));
             FAIL("expected an ImportError");
         } catch (const ImportError& e) {
-            CHECK(e.kind() == ImportErrorKind::Skin);
+            CHECK(e.kind() == ImportErrorKind::InvalidAttribute);
         }
         try {
             static_cast<void>(inspect_gltf_model(kFixtures / "reject_missing_buffer.gltf"));

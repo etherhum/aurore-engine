@@ -146,6 +146,9 @@ struct MeshResource : Resource {
     // Empty for a mesh without a source file.
     std::vector<assets::ModelNode> nodes;
     bool has_nodes = false;
+    // Of a skinned model; without joints otherwise.
+    animation::Skeleton skeleton;
+    std::vector<animation::Clip> clips;
     bool owned = true; // false for adopt_mesh
     Simplified simplified = Simplified::Unwanted;
 };

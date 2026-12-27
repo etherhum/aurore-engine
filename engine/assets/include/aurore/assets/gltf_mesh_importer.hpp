@@ -4,6 +4,8 @@
 // foundation, Phase 12a, human-approved 2026-09-16; static model import
 // rewritten by spec 0020 T002 under ADR-0019 section 3).
 
+#include <aurore/animation/clip.hpp>
+#include <aurore/animation/skeleton.hpp>
 #include <aurore/assets/mesh_data.hpp>
 
 #include <cstdint>
@@ -20,8 +22,8 @@ namespace aurore::assets {
 enum class ImportErrorKind : std::uint8_t {
     Malformed,         // unreadable, not glTF 2.0, inconsistent or out-of-bounds data
     MissingBuffer,     // an external buffer file listed in `buffers[].uri` does not exist
-    Skin,              // skinning is not supported
-    Animation,         // animation is not supported
+    Skin,              // several skins, too many joints, or a drawn mesh without weights
+    Animation,         // animations in a file without a skin
     MorphTargets,      // morph targets are not supported
     SparseAccessor,    // a used accessor is sparse
     PrimitiveMode,     // a primitive is not a triangle list
@@ -62,10 +64,12 @@ private:
 struct ImportedModel {
     MeshData mesh;
     std::vector<ModelNode> nodes;
+    animation::Skeleton skeleton;       // without joints for a static model
+    std::vector<animation::Clip> clips; // in file order
     std::vector<std::string> warnings;
 };
 
-// Imports a static glTF 2.0 model from a `.gltf`/`.glb` file (spec 0020 R4/R5):
+// Imports a glTF 2.0 model from a `.gltf`/`.glb` file (spec 0020 R4/R5, spec 0054 R1):
 //  - Geometry: every primitive of every mesh used by the imported nodes, in
 //    glTF mesh order (a mesh instanced by several nodes is stored once); u8/
 //    u16/u32 or absent indices; POSITION (float VEC3), NORMAL (float VEC3,
@@ -75,6 +79,10 @@ struct ImportedModel {
 //  - Hierarchy: the default scene's node tree (else scene 0, else every
 //    parentless node; a file without nodes yields one root per mesh), with a
 //    glTF `matrix` decomposed to TRS.
+//  - Skin (ADR-0057): the drawn meshes may share one skin. The model is then a single node, whose
+//    vertices are stored in the model's space in the pose they were bound in, with the skeleton and
+//    every animation that moves it. The file's nodes above the skeleton are joints without
+//    vertices.
 //  - Materials, textures and images are ignored (one info line).
 // A refused file throws ImportError. No device is involved (ADR-0045 Decision 4).
 // Paths are handled losslessly (UTF-8 for tinygltf), so non-ASCII file and

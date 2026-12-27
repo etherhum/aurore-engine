@@ -18,6 +18,7 @@ add_library(aurore_assets STATIC
     src/asset_catalog.cpp
     src/project.cpp
     src/gltf_mesh_importer.cpp
+    src/gltf_skin.cpp
     src/tangent_generation.cpp
     src/plant_version_cache.cpp
     src/plant_versions.cpp
@@ -37,6 +38,7 @@ target_include_directories(aurore_assets
 
 target_link_libraries(aurore_assets
     PUBLIC
+        aurore_animation
         aurore_core
         nlohmann_json::nlohmann_json
     PRIVATE

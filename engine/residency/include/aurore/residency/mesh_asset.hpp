@@ -31,6 +31,7 @@ struct MeshAsset {
     rhi::BufferHandle attribute_buffer{};
     std::vector<SubMesh> sub_meshes{};
     std::vector<MeshVersion> versions{};
+    rhi::BufferHandle skin_buffer{}; // MeshSkinVertex per vertex; only a skinned mesh has it
 };
 
 // The range an entity with `first_index` draws, or nullopt when it draws
@@ -53,11 +54,12 @@ struct MeshAsset {
     return *it;
 }
 
-// The bytes upload_mesh_bytes copies for `mesh`: positions, then indices, then attributes.
+// The bytes upload_mesh_bytes copies for `mesh`: positions, then indices, then
+// attributes, then the skin of a skinned one.
 [[nodiscard]] std::uint64_t mesh_bytes(const MeshData& mesh) noexcept;
 
-// Creates the three GPU-only buffers of `mesh`, still empty. If any creation fails, the device's
-// exception propagates after every buffer created here was destroyed.
+// Creates the GPU-only buffers of `mesh`, one for each stream it has, still empty. If any creation
+// fails, the device's exception propagates after every buffer created here was destroyed.
 [[nodiscard]] MeshAsset create_mesh_buffers(rhi::Device& device, const MeshData& mesh);
 
 // Copies at most `limit` bytes of `mesh` into the buffers of `asset`, starting `offset` bytes into

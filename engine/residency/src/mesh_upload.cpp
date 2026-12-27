@@ -9,7 +9,7 @@ namespace aurore::assets {
 
 std::uint64_t mesh_bytes(const MeshData& mesh) noexcept {
     return std::span(mesh.positions).size_bytes() + std::span(mesh.indices).size_bytes() +
-           std::span(mesh.attributes).size_bytes();
+           std::span(mesh.attributes).size_bytes() + std::span(mesh.skin).size_bytes();
 }
 
 MeshAsset create_mesh_buffers(rhi::Device& device, const MeshData& mesh) {
@@ -26,6 +26,10 @@ MeshAsset create_mesh_buffers(rhi::Device& device, const MeshData& mesh) {
         create(std::span(mesh.indices).size_bytes(), rhi::BufferUsage::IndexBuffer);
     asset.attribute_buffer =
         create(std::span(mesh.attributes).size_bytes(), rhi::BufferUsage::VertexBuffer);
+    if (!mesh.skin.empty()) {
+        asset.skin_buffer =
+            create(std::span(mesh.skin).size_bytes(), rhi::BufferUsage::StorageBuffer);
+    }
     asset.sub_meshes = mesh.sub_meshes;
     asset.versions = mesh.versions;
     asset.index_count = mesh.versions.empty() ? static_cast<std::uint32_t>(mesh.indices.size())
@@ -44,7 +48,8 @@ std::uint64_t upload_mesh_bytes(rhi::Device& device, const MeshAsset& asset, con
     const std::array streams{
         Stream{asset.vertex_buffer, std::as_bytes(std::span(mesh.positions))},
         Stream{asset.index_buffer, std::as_bytes(std::span(mesh.indices))},
-        Stream{asset.attribute_buffer, std::as_bytes(std::span(mesh.attributes))}};
+        Stream{asset.attribute_buffer, std::as_bytes(std::span(mesh.attributes))},
+        Stream{asset.skin_buffer, std::as_bytes(std::span(mesh.skin))}};
     std::uint64_t copied = 0;
     for (const Stream& stream : streams) {
         if (offset >= stream.bytes.size()) {
@@ -66,7 +71,7 @@ std::uint64_t upload_mesh_bytes(rhi::Device& device, const MeshAsset& asset, con
 
 void destroy_mesh_buffers(rhi::Device& device, const MeshAsset& asset) noexcept {
     for (const rhi::BufferHandle buffer :
-         {asset.vertex_buffer, asset.index_buffer, asset.attribute_buffer}) {
+         {asset.vertex_buffer, asset.index_buffer, asset.attribute_buffer, asset.skin_buffer}) {
         if (buffer.valid()) {
             device.destroy_buffer(buffer);
         }

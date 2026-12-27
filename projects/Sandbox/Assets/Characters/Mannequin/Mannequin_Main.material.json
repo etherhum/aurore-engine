@@ -1,0 +1,14 @@
+{
+  "base_color_factor": [
+    0.79909831,
+    0.40197819,
+    0.04231152,
+    1.0
+  ],
+  "format_version": 1,
+  "metallic_factor": 0.0,
+  "normal_scale": 1.0,
+  "occlusion_strength": 1.0,
+  "roughness_factor": 0.5,
+  "textures": {}
+}

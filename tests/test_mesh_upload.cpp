@@ -67,6 +67,26 @@ TEST_CASE("a mesh uploads in slices into one buffer per stream, each typed for i
     CHECK(asset.bounds.max == mesh.bounds.max);
 }
 
+TEST_CASE("a skinned mesh has a fourth buffer with its joints and weights", "[residency][mesh]") {
+    MeshData mesh = triangle();
+    mesh.skin.resize(3, {.joints = {1, 2, 0, 0}, .weights = {0.75F, 0.25F, 0.0F, 0.0F}});
+    CountingDevice device;
+    const MeshAsset asset = aurore::assets::create_mesh_buffers(device, mesh);
+    const std::uint64_t total = aurore::assets::mesh_bytes(mesh);
+    CHECK(total == aurore::assets::mesh_bytes(triangle()) + 60);
+    for (std::uint64_t at = 0; at < total;) {
+        at += aurore::assets::upload_mesh_bytes(device, asset, mesh, at, 40);
+    }
+    CHECK(device.live_buffers() == 4);
+    const auto skin = device.read_as<aurore::assets::MeshSkinVertex>(asset.skin_buffer);
+    REQUIRE(skin.size() == 3);
+    CHECK(skin[2].joints[1] == 2);
+    CHECK(skin[2].weights[0] == 0.75F);
+    CHECK(has(device.usage(asset.skin_buffer), aurore::rhi::BufferUsage::StorageBuffer));
+    aurore::assets::destroy_mesh_buffers(device, asset);
+    CHECK(device.live_buffers() == 0);
+}
+
 TEST_CASE("a GPU failure at any creation step destroys every buffer created for the mesh",
           "[residency][mesh][lifetime]") {
     for (std::size_t step = 1; step <= 3; ++step) {

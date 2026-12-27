@@ -38,7 +38,7 @@ Each joint keeps the box of the vertices it moves, in its own space. A moved ver
 
 ## Characters
 
-The human chose the first row on 2026-12-28 (D1).
+The human chose the first row on 2026-12-28 (D1). The version downloaded that day (3.0) differs from the copy measured below: 65 joints, 43 clips and a glTF of 7.6 MB. The clips the milestone needs are all in it.
 
 | Candidate | Licence | Facts | Use |
 | --- | --- | --- | --- |
