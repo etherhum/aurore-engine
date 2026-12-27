@@ -19,7 +19,9 @@ namespace aurore::scene_renderer {
 
 // The map from above (ADR-0056 Decision 3): the depth of the highest surface around the camera, of
 // the meshes that cast shadows, the terrain and the plants, for what falls on them. Only a frame
-// that needs it has it, and it is drawn again only when it moves or what it holds changes.
+// that needs it has it, and it is drawn again only when it moves or what it holds changes. Its
+// record also carries the wetness of the scene's open surfaces, which it follows over time
+// (Decision 6).
 class CoverFeature {
 public:
     // Not `enabled`: no frame has it.
@@ -38,8 +40,10 @@ public:
     [[nodiscard]] bool add_view(render_graph::RenderGraph& graph, const FrameTextures& textures,
                                 const FrameView& frame);
 
-    // Zeroed, and no image, when the frame has no map.
+    // No image, and a record with nothing but the wetness, when the frame has no map.
     [[nodiscard]] CoverMap map() const noexcept;
+    // Whether the lit pass of `view` can read the map: this graph draws it, or an earlier one did.
+    [[nodiscard]] bool readable(const FrameView& frame, const ViewDesc& view) const noexcept;
 
 private:
     // What the map shows. A plant's wind is not part of it: the map holds the plants at rest.
@@ -65,6 +69,8 @@ private:
     };
 
     [[nodiscard]] Content content_of(FrameView& frame, const FrameInput& input) const;
+    // The wetness of this frame.
+    void follow_rain(const FrameInput& input);
     [[nodiscard]] bool ensure_map(std::uint32_t size);
     void release() noexcept;
 
@@ -76,6 +82,9 @@ private:
     CoverParams params_{};   // this frame's
     Content content_;        // this frame's
     std::optional<Content> drawn_;
+
+    float wetness_ = 0.0F;
+    std::optional<double> last_time_; // of the wetness (s)
 };
 
 } // namespace aurore::scene_renderer

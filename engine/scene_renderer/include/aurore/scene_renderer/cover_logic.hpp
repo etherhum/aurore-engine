@@ -1,7 +1,8 @@
 #pragma once
 
-// The map from above (ADR-0056 Decision 3, 0053:T003): where it lies and how to read it, tested
-// window-free. The shaders read it with shaders/cover.slang.
+// The map from above (ADR-0056 Decision 3, 0053:T003): where it lies and how to read it, and the
+// wetness of what it leaves open (Decision 6, 0053:T005), tested window-free. The shaders read them
+// with shaders/cover.slang and shaders/wet_surface.slang.
 
 #include <aurore/core/math.hpp>
 #include <aurore/gpu_layouts/cover.hpp>
@@ -24,6 +25,13 @@ inline constexpr float kCoverStep = 2.0F;
 inline constexpr float kCoverDepthRange = 512.0F;
 inline constexpr float kCoverHeightStep = 64.0F;
 
+// The heaviest rain wets a dry scene in this time (s), a lighter one in proportion more slowly. The
+// scene dries in the second one.
+inline constexpr float kWettingSeconds = 8.0F;
+inline constexpr float kDryingSeconds = 60.0F;
+// From this amount of rain on, all that lies open gets wet through.
+inline constexpr float kSoakingRain = 0.25F;
+
 // The centre of the map for a camera: `last`, unless the camera went further from it than a step.
 [[nodiscard]] core::Vec3 cover_center(const std::optional<core::Vec3>& last,
                                       const core::Vec3& camera) noexcept;
@@ -40,5 +48,11 @@ inline constexpr float kCoverHeightStep = 64.0F;
 [[nodiscard]] std::optional<glm::uvec2> cover_texel(const CoverParams& params,
                                                     const glm::vec2& place) noexcept;
 [[nodiscard]] float cover_height(const CoverParams& params, float depth) noexcept;
+
+// The wetness of open ground, [0, 1], that an amount of rain settles at, and that of the next frame
+// after `seconds`. The way there does not depend on the frame rate. An amount that is no number
+// counts as no rain, and a clock that goes back as one that stands still.
+[[nodiscard]] float settled_wetness(float rain) noexcept;
+[[nodiscard]] float next_wetness(float wetness, float rain, double seconds) noexcept;
 
 } // namespace aurore::scene_renderer

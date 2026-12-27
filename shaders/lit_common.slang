@@ -104,6 +104,7 @@ LitPushConstants pc;
 
 #include "environment_params.slang"
 #include "frame_block.slang"
+#include "wet_surface.slang"
 #include "tone_mapping.slang"
 
 // Cook-Torrance BRDF for one light's already-attenuated radiance
@@ -293,6 +294,16 @@ struct LitSurface {
 // The lit colour of `surface` at the pixel `frag_coord`: the ambient light, the shadowed sun and
 // the cluster's point lights as pre-exposed radiance with alpha 1, or the cluster heatmap.
 float4 shade_surface(LitSurface surface, float4 frag_coord) {
+    const CoverParams cover = frame.cover[0];
+    if (cover.wetness > 0.0) {
+        const bool leaf = surface.translucency > 0.0;
+        const float wet =
+            surface_wetness(cover, frame.cover_map, surface.world_position,
+                            surface.geometric_normal, leaf, pc.camera_position.xyz);
+        surface.albedo *=
+            wet_albedo_share(wet, surface.perceptual_roughness, surface.metallic, leaf);
+        surface.perceptual_roughness = wet_roughness(wet, surface.perceptual_roughness, leaf);
+    }
     const float3 worldPosition = surface.world_position;
     const float3 N = surface.normal;
     const float3 V = normalize(pc.camera_position.xyz - worldPosition);

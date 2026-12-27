@@ -3,6 +3,7 @@
 #include <aurore/core/logging.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <span>
 #include <utility>
@@ -76,6 +77,16 @@ bool CoverFeature::ensure_map(std::uint32_t size) {
     return map_.handle().valid();
 }
 
+void CoverFeature::follow_rain(const FrameInput& input) {
+    const float rain = input.particles != nullptr ? input.particles->rain : 0.0F;
+    const double now = std::isfinite(input.time_seconds) ? input.time_seconds : 0.0;
+    const std::optional<double> before = std::exchange(last_time_, now);
+    // A scene that begins in the rain is already wet.
+    wetness_ = before.has_value() && !input.reset_fog_history
+                   ? next_wetness(wetness_, rain, now - *before)
+                   : settled_wetness(rain);
+}
+
 void CoverFeature::prepare(FrameView& frame, const FrameInput& input) {
     frame.above.reset();
     frame.stats.cover_active = false;
@@ -84,8 +95,12 @@ void CoverFeature::prepare(FrameView& frame, const FrameInput& input) {
     if (!input.upload_environment) {
         return;
     }
-    if (!view_pipeline_.get().valid() || !needs_cover(input) ||
-        !core::is_finite(frame.camera.position)) {
+    if (!view_pipeline_.get().valid()) {
+        return;
+    }
+    follow_rain(input);
+    params_.wetness = wetness_;
+    if ((!needs_cover(input) && !(wetness_ > 0.0F)) || !core::is_finite(frame.camera.position)) {
         release();
         return;
     }
@@ -95,6 +110,7 @@ void CoverFeature::prepare(FrameView& frame, const FrameInput& input) {
     }
     content_ = content_of(frame, input);
     params_ = make_cover_params(content_.center, size);
+    params_.wetness = wetness_;
     frame.stats.cover_active = true;
     if (drawn_ != content_) {
         frame.stats.cover_drawn = true;
@@ -193,6 +209,11 @@ bool CoverFeature::add_view(rg::RenderGraph& graph, const FrameTextures& texture
                         cmd.draw(3);
                     }});
     return true;
+}
+
+bool CoverFeature::readable(const FrameView& frame, const ViewDesc& view) const noexcept {
+    return frame.stats.cover_active &&
+           (map_.written || (view.prepasses && frame.above.has_value()));
 }
 
 CoverMap CoverFeature::map() const noexcept {

@@ -1,5 +1,6 @@
 #include <aurore/scene_renderer/cover_logic.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace aurore::scene_renderer {
@@ -8,6 +9,10 @@ namespace {
 
 [[nodiscard]] float followed(float last, float camera, float step) noexcept {
     return std::abs(camera - last) <= step ? last : std::round(camera / step) * step;
+}
+
+[[nodiscard]] float amount(float value) noexcept {
+    return std::isfinite(value) ? std::clamp(value, 0.0F, 1.0F) : 0.0F;
 }
 
 } // namespace
@@ -54,6 +59,19 @@ std::optional<glm::uvec2> cover_texel(const CoverParams& params, const glm::vec2
 
 float cover_height(const CoverParams& params, float depth) noexcept {
     return params.top - (params.depth_range * depth);
+}
+
+float settled_wetness(float rain) noexcept {
+    return std::min(amount(rain) / kSoakingRain, 1.0F);
+}
+
+float next_wetness(float wetness, float rain, double seconds) noexcept {
+    const float settled = settled_wetness(rain);
+    const auto passed = static_cast<float>(std::max(seconds, 0.0));
+    if (wetness < settled) {
+        return std::min(wetness + (passed * amount(rain) / kWettingSeconds), settled);
+    }
+    return std::max(wetness - (passed / kDryingSeconds), settled);
 }
 
 } // namespace aurore::scene_renderer

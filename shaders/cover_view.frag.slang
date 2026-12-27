@@ -4,7 +4,7 @@
 #include "cover.slang"
 
 struct PassResources {
-    DepthTexture2D cover_map;
+    Texture2D<float> cover_map;
 };
 
 ParameterBlock<PassResources> pass;

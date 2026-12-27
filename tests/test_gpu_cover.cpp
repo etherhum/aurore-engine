@@ -1,12 +1,15 @@
-// The map from above on a real GPU (0053:T003): the heights that shaders/cover.slang reads from it.
+// The map from above on a real GPU: the heights that shaders/cover.slang reads from it (0053:T003),
+// and what the rain does to the ground around a roof (0053:T005).
 // Hidden (gpu_bench.hpp); run it with `aurore_gpu_tests "[gpu]"`.
 
+#include <aurore/core/light_units.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/bind_group.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -143,7 +146,7 @@ TEST_CASE("the map from above gives the height of the ground, roofs and crowns",
                                    R"(
 struct PassResources {
     StructuredBuffer<CoverParams> params;
-    DepthTexture2D cover_map;
+    Texture2D<float> cover_map;
     StructuredBuffer<float4> places;
     RWStructuredBuffer<uint> heights;
     RWStructuredBuffer<uint> wrong;
@@ -243,6 +246,151 @@ ParameterBlock<PassResources> pass;
         device.destroy_image(color);
         device.destroy_texture(texture);
         for (const rhi::BufferHandle buffer : buffers) {
+            device.destroy_buffer(buffer);
+        }
+    }
+    log.check_clean();
+}
+
+TEST_CASE("rain darkens open ground and leaves the ground under a roof as it was",
+          "[.][gpu][scene_renderer][cover]") {
+    const test::GpuLog log;
+    {
+        constexpr std::uint32_t kWide = 256;
+        test::GpuBench bench;
+        rhi::Device& device = bench.device();
+        const std::array<float, 12> square{-1, 0, -1, 1, 0, -1, -1, 0, 1, 1, 0, 1};
+        std::array<float, 36> attributes{};
+        for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+            attributes.at((vertex * 9) + 1) = 1.0F; // the normal
+        }
+        const rhi::BufferHandle positions =
+            bench.buffer(std::as_bytes(std::span(square)), rhi::BufferUsage::VertexBuffer);
+        const rhi::BufferHandle shading =
+            bench.buffer(std::as_bytes(std::span(attributes)), rhi::BufferUsage::VertexBuffer);
+        const rhi::BufferHandle indices = bench.buffer(std::as_bytes(std::span(test::kQuadIndices)),
+                                                       rhi::BufferUsage::IndexBuffer);
+        const std::array<std::byte, 4> white{std::byte{255}, std::byte{255}, std::byte{255},
+                                             std::byte{255}};
+        const rhi::Texture texture = device.create_texture({.width = 1, .height = 1}, white);
+        const auto slab = [&](const core::Vec3& place, float half_side, std::uint32_t material) {
+            Draw draw;
+            draw.position_buffer = positions;
+            draw.attribute_buffer = shading;
+            draw.index_buffer = indices;
+            draw.index_count = 6;
+            draw.double_sided = true;
+            draw.bindless_texture_index = texture.bindless_index;
+            draw.material_index = material;
+            draw.model = glm::scale(glm::translate(core::Mat4{1.0F}, place),
+                                    core::Vec3{half_side, 1.0F, half_side});
+            return draw;
+        };
+        // The ground, a roof of 8 m over it, and a plate of metal in the open.
+        const std::array draws{slab({0.0F, 0.0F, 0.0F}, 30.0F, 0),
+                               slab({0.0F, 6.0F, 0.0F}, 4.0F, 0),
+                               slab({9.0F, 0.05F, 0.0F}, 1.0F, 1)};
+        std::array<gpu_layouts::MaterialParams, 2> materials{};
+        for (gpu_layouts::MaterialParams& material : materials) {
+            std::ranges::fill(material.albedo, 0.5F);
+            material.roughness = 1.0F;
+            material.base_color_texture = material.normal_texture = material.roughness_texture =
+                material.metallic_texture = material.occlusion_texture =
+                    gpu_layouts::kInvalidBindlessIndex;
+        }
+        materials[1].metallic = 1.0F;
+        const ParticleInput storm{.rain = 1.0F};
+        const ParticleInput clear{};
+
+        FrameInput input;
+        input.camera.position = {2.0F, 5.0F, 16.0F};
+        input.camera.target = {2.0F, 0.0F, 0.0F};
+        input.camera.aspect = 1.0F;
+        input.render_width = input.render_height = kWide;
+        input.draws = draws;
+        input.materials = materials;
+        input.shadows_enabled = false;
+        // The metal mirrors the sun into the camera.
+        const core::Vec3 view =
+            glm::normalize(core::Vec3{9.0F, 0.0F, 0.0F} - input.camera.position);
+        std::array<lighting::LightData, 1> lights{};
+        lights[0].type = static_cast<std::uint32_t>(lighting::LightType::Directional);
+        // The way of the light is that of the view back, turned over by the level metal.
+        lights[0].position_or_direction[0] = -view.x;
+        lights[0].position_or_direction[1] = view.y;
+        lights[0].position_or_direction[2] = -view.z;
+        std::ranges::fill(lights[0].color, 1.0F);
+        lights[0].intensity = 1.2F * core::kRelativeIntensityScale;
+        input.lights = lights;
+
+        const rhi::ImageHandle color = bench.target(kWide);
+        const core::Mat4 matrix =
+            core::perspective(input.camera.fov_radians, input.camera.aspect,
+                              input.camera.near_plane, input.camera.far_plane) *
+            input.camera.view();
+        using Image = std::vector<std::uint8_t>;
+        const auto red = [&](const Image& image, float x) {
+            const glm::vec4 clip = matrix * glm::vec4(x, 0.0F, 0.0F, 1.0F);
+            const auto pixel = [&](float ndc) {
+                REQUIRE(std::abs(ndc) < 1.0F);
+                return static_cast<std::size_t>((ndc * 0.5F + 0.5F) * static_cast<float>(kWide));
+            };
+            return static_cast<int>(
+                image.at(((pixel(clip.y / clip.w) * kWide) + pixel(clip.x / clip.w)) * 4));
+        };
+        {
+            SceneRendererDesc desc;
+            desc.color_format = rhi::Format::R8G8B8A8_SRGB;
+            SceneRenderer renderer(device, desc);
+            render_graph::TransientPool pool(device);
+            const auto image_at = [&](double seconds, const ParticleInput& particles) {
+                input.time_seconds = seconds;
+                input.particles = &particles;
+                renderer.begin_frame(input);
+                REQUIRE(device.render_frame([&](rhi::CommandList& cmd) {
+                    pool.begin_frame();
+                    render_graph::RenderGraph graph(pool);
+                    renderer.add_passes(
+                        graph,
+                        {.color = graph.import_image(
+                             "output", {.image = color,
+                                        .initial_state = rhi::ResourceState::Undefined,
+                                        .final_state = rhi::ResourceState::ShaderReadOnly})});
+                    graph.compile();
+                    graph.execute(cmd);
+                }));
+                return device.read_image_rgba8_sync(color, 0, 0, kWide, kWide).value_or(Image{});
+            };
+            const Image dry = image_at(0.0, clear);
+            static_cast<void>(image_at(20.0, storm)); // with drops in the picture
+            const Image wet = image_at(20.02, clear);
+            const Image dried = image_at(200.0, clear);
+            REQUIRE(dry.size() == std::size_t{kWide} * kWide * 4);
+
+            // The metal and the ground beside it mirror the sun.
+            CHECK(red(wet, 9.0F) > red(dry, 9.0F));
+            CHECK(red(wet, 7.6F) > red(dry, 7.6F));
+            // Away from there the ground gets darker, over a soft border at the roof's edge.
+            const int darkest = red(dry, -6.0F) - red(wet, -6.0F);
+            CHECK(darkest > 20);
+            int between = 0;
+            for (float x = 1.0F; x < 6.0F; x += 0.02F) {
+                const int darker = red(dry, -x) - red(wet, -x);
+                if (x < 3.6F) {
+                    CHECK(darker == 0);
+                } else if (x < 4.4F) {
+                    between += darker > 2 && darker < darkest - 2 ? 1 : 0;
+                } else {
+                    CHECK(darker > 20);
+                }
+            }
+            CHECK(between >= 5);
+            const bool as_before = dried == dry; // Catch2 cannot print whole images
+            CHECK(as_before);
+        }
+        device.destroy_image(color);
+        device.destroy_texture(texture);
+        for (const rhi::BufferHandle buffer : {positions, shading, indices}) {
             device.destroy_buffer(buffer);
         }
     }

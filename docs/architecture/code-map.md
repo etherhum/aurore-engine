@@ -46,7 +46,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1755 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 25 | 3688 | 44k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 50 | 9621 | 131k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 50 | 9691 | 132k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
@@ -60,8 +60,8 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 202 | 28980 | 348k |
 | `tools/` | 38 | 4144 | 47k |
 | `samples/` | 6 | 1943 | 27k |
-| `tests/` | 239 | 73935 | 937k |
-| `shaders/` | 92 | 7085 | 93k |
+| `tests/` | 239 | 74163 | 940k |
+| `shaders/` | 93 | 7176 | 95k |
 
 ### Most-included project headers
 
@@ -185,8 +185,8 @@ Read these in ranges.
 - The renderer's features are modules in `engine/scene_renderer/src/features/`: `ShadowFeature`, `LightCullingFeature`, `AtmosphereFeature`, `SkyEnvironmentFeature`, `FogFeature`, `CloudFeature`, `TerrainFeature`, `VegetationFeature`, `GrassFeature`, `SceneOpaqueFeature`, `PostFeature` (0045:T003 to T008, 0052:T003); `SceneRenderer` orchestrates them. A module owns its GPU resources, reads the frame from `FrameView`, records its `FrameStats` there and hands graph resources on through `FrameTextures`; it places no barrier. An image it keeps between frames is a `PersistentImage`: set `written` only in the pass that filled it. The plants and the grass each keep one buffer of indirect arguments and instances (`generated_instances.hpp`): a pass that draws them declares both reads. `mesh_pipelines.hpp` holds the pipeline states the surfaces share.
 - Everything a scene shader reads belongs to `SceneRenderer`; `rhi::Device` knows no renderer feature.
   Shading passes bind `frame_block()` (`shaders/frame_block.slang`: lights, clusters, shadows,
-  environment, atmosphere, fog) and `scene_block()` (`shaders/scene_block.slang`: materials, terrain,
-  vegetation). Include `scene_block.slang` before any other block: the two stages of a pipeline must
+  environment, atmosphere, fog, clouds' shadows, map from above) and `scene_block()`
+  (`shaders/scene_block.slang`: materials, terrain, vegetation). Include `scene_block.slang` before any other block: the two stages of a pipeline must
   give it the same set. A pass that writes one of these resources names what it reads in its own block.
 - The project stores material slots in `ResidencyManager::material_table()` on the CPU.
   Give its `records()` to every `FrameInput::materials`; the renderer copies them each frame.

@@ -42,6 +42,16 @@ Median GPU time of a frame in ms, with the lowest and highest run in brackets. 2
 - **The forest** also pays 1 ms in its main pass, where each plant reads the clouds' shadow.
 - The view of the terrain is not the golden one, so its row does not compare with the table above.
 
+## Wet ground
+
+0053:T005, 2026-12-27, on `macos-release`: median time of the main pass in ms at 1920x1080, with 13 blocks of 120 frames in turn wet and dry in one run.
+
+| View, at High | Dry | Wet |
+| --- | --- | --- |
+| foliage | 2.59 | 3.04 |
+| grass | 1.41 | 1.72 |
+| terrain | 2.01 | 2.20 |
+
 ## Method
 
 A temporary patch logged the CPU and GPU times of each frame and drew into a texture instead of the window, so that nothing waited for the display.

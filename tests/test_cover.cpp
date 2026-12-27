@@ -313,3 +313,81 @@ TEST_CASE("a map from above that the device refuses is reported once", "[scene_r
     REQUIRE_FALSE(renderer.set_quality(quality_profile(QualityLevel::Low)).has_value());
     CHECK(f.run(renderer) == 1);
 }
+
+TEST_CASE("open ground gets wet in the rain and dries more slowly", "[scene_renderer][cover]") {
+    CHECK(settled_wetness(0.0F) == 0.0F);
+    CHECK(settled_wetness(kSoakingRain / 2.0F) == Approx(0.5F));
+    CHECK(settled_wetness(5.0F) == 1.0F);
+    CHECK(settled_wetness(std::numeric_limits<float>::quiet_NaN()) == 0.0F);
+
+    CHECK(next_wetness(0.0F, 1.0F, kWettingSeconds / 2.0) == Approx(0.5F));
+    CHECK(next_wetness(0.0F, 0.5F, kWettingSeconds / 2.0) == Approx(0.25F));
+    CHECK(next_wetness(0.9F, 1.0F, 100.0) == 1.0F);
+    CHECK(next_wetness(1.0F, 0.0F, kDryingSeconds / 2.0) == Approx(0.5F));
+    CHECK(next_wetness(1.0F, kSoakingRain / 2.0F, 1000.0) == Approx(0.5F));
+    CHECK(next_wetness(0.4F, 0.0F, 1000.0) == 0.0F);
+    CHECK(next_wetness(0.4F, 0.0F, -3.0) == 0.4F);
+    float wetness = 0.0F;
+    for (int i = 0; i < 120; ++i) {
+        wetness = next_wetness(wetness, 0.6F, 1.0 / 60.0);
+    }
+    CHECK(wetness == Approx(next_wetness(0.0F, 0.6F, 2.0)));
+}
+
+TEST_CASE("the ground stays wet after the rain, with the map from above",
+          "[scene_renderer][cover]") {
+    Fixture f;
+    SceneRenderer renderer(f.device, Fixture::desc());
+    const auto record = [&] {
+        const test::FrameBlock block(f.device, renderer);
+        return f.device.read_record<CoverParams>(block.values().range("cover"));
+    };
+    // The scene begins in the rain.
+    f.input.time_seconds = 10.0;
+    CHECK(f.run(renderer) == 1);
+    CHECK(record().wetness == 1.0F);
+    CHECK(record().flags == gpu_layouts::kCoverReadable);
+
+    f.particles.rain = 0.0F;
+    f.input.time_seconds += kDryingSeconds / 4.0;
+    f.run(renderer);
+    CHECK(record().wetness == Approx(0.75F));
+    CHECK(record().flags == gpu_layouts::kCoverReadable);
+
+    SECTION("until it is dry") {
+        f.input.time_seconds += kDryingSeconds;
+    }
+    SECTION("until another scene comes") {
+        f.input.reset_fog_history = true;
+    }
+    SECTION("until nothing floats in the air of a new scene") {
+        f.input.particles = nullptr;
+        f.input.reset_fog_history = true;
+    }
+    f.run(renderer);
+    CHECK(record().wetness == 0.0F);
+    CHECK(record().flags == 0);
+    CHECK_FALSE(renderer.frame_stats().cover_active);
+    CHECK_FALSE(renderer.cover_map().image.valid());
+}
+
+TEST_CASE("without a map from above all the ground gets wet", "[scene_renderer][cover]") {
+    Fixture f;
+    SceneRenderer renderer(f.device, Fixture::desc());
+    ViewDesc view;
+    std::optional<test::LogCapture> log;
+    SECTION("the device refuses it") {
+        log.emplace("SceneRenderer");
+        f.device.fail_image_at(1);
+        renderer.begin_frame(f.input);
+    }
+    SECTION("the view draws none, and no frame did before") {
+        view.prepasses = false;
+    }
+    CHECK(f.run(renderer, view) == 0);
+    const test::FrameBlock block(f.device, renderer);
+    const auto record = f.device.read_record<CoverParams>(block.values().range("cover"));
+    CHECK(record.wetness == 1.0F);
+    CHECK(record.flags == 0);
+    CHECK_FALSE(block.image("cover_map").valid());
+}

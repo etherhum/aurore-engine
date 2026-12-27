@@ -114,6 +114,8 @@ void check_frame_block(const ReflectionData& reflection) {
          {"fog_volume", BindingKind::SampledTexture, TextureShape::Texture3D},
          {"cloud_shadow", BindingKind::ReadOnlyBuffer},
          {"cloud_shadow_map", BindingKind::SampledTexture},
+         {"cover", BindingKind::ReadOnlyBuffer},
+         {"cover_map", BindingKind::SampledTexture},
          {"linear_clamp", BindingKind::Sampler}});
 }
 
