@@ -293,17 +293,7 @@ struct LitSurface {
 
 // The lit colour of `surface` at the pixel `frag_coord`: the ambient light, the shadowed sun and
 // the cluster's point lights as pre-exposed radiance with alpha 1, or the cluster heatmap.
-float4 shade_surface(LitSurface surface, float4 frag_coord) {
-    const CoverParams cover = frame.cover[0];
-    if (cover.wetness > 0.0) {
-        const bool leaf = surface.translucency > 0.0;
-        const float wet =
-            surface_wetness(cover, frame.cover_map, surface.world_position,
-                            surface.geometric_normal, leaf, pc.camera_position.xyz);
-        surface.albedo *=
-            wet_albedo_share(wet, surface.perceptual_roughness, surface.metallic, leaf);
-        surface.perceptual_roughness = wet_roughness(wet, surface.perceptual_roughness, leaf);
-    }
+float4 shade_material(LitSurface surface, float4 frag_coord) {
     const float3 worldPosition = surface.world_position;
     const float3 N = surface.normal;
     const float3 V = normalize(pc.camera_position.xyz - worldPosition);
@@ -404,4 +394,19 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
     // Pre-exposed radiance for the post pass, which applies the aerial perspective and ACES.
     return float4(color * environment_exposure(environment), 1.0);
 #endif
+}
+
+// The same, of a surface that the rain may have wetted. A dry scene has a call of its own: with one
+// call for both, the wet branch changed how the driver rounds a dry pixel (0053:T010).
+float4 shade_surface(LitSurface surface, float4 frag_coord) {
+    const CoverParams cover = frame.cover[0];
+    if (cover.wetness <= 0.0) {
+        return shade_material(surface, frag_coord);
+    }
+    const bool leaf = surface.translucency > 0.0;
+    const float wet = surface_wetness(cover, frame.cover_map, surface.world_position,
+                                      surface.geometric_normal, leaf, pc.camera_position.xyz);
+    surface.albedo *= wet_albedo_share(wet, surface.perceptual_roughness, surface.metallic, leaf);
+    surface.perceptual_roughness = wet_roughness(wet, surface.perceptual_roughness, leaf);
+    return shade_material(surface, frag_coord);
 }

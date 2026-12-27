@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M37
 - Feature: 0053-particles
-- Task: 0053:T009
-- Execution host: mac
+- Task: 0053:T010
+- Execution host: windows
 - Phase: publication
-- Branch: feature/0053-t009-particle-scene
-- Integration base: f6a58fcb66f6b7590b1b490d397a92e2935cf0e1
+- Branch: feature/0053-t010-particles-windows
+- Integration base: 6513f74df119531990ca776b571790dc3f9c1ce6
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0053:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t009-particle-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0053:T010's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0053-t010-particles-windows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0053:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t009-particle-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0053:T010's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0053-t010-particles-windows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

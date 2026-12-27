@@ -51,3 +51,22 @@ Date: 2026-12-27. Code of `533ecd7b` (M36). Code read, nothing measured. Planner
 - **Flicker.** Thin streaks and specks are smaller than a pixel, and there is no temporal anti-aliasing. They keep a width of at least one pixel and fade instead.
 - **Every lit pixel reads the wetness.** Without rain a flag skips it.
 - **Two hosts.** Particles that carry a state can drift apart in floating point. The FLIP limit of ADR-0052 decides.
+
+## On Windows (T010)
+
+2026-12-27, RX 7900 XTX, Windows 11, `msvc-release`, 1920x1080, `particle_scene.json` among the trees. Median GPU time of a frame in ms over 351 frames, with and without all particles and the wet ground.
+The rows at High have two runs, which differ by 0.02 ms at most. A temporary patch logged the times and presented without waiting for the display. The GPU clock was not fixed.
+
+| Weather, quality | With | Without |
+| --- | --- | --- |
+| Few clouds, High | 3.07 | 3.09 |
+| Stormy, High | 3.58 | 3.39 |
+| Snow, High | 3.32 | 3.32 |
+| Stormy, Low | 1.70 | 1.52 |
+| Stormy, Medium | 2.88 | 2.61 |
+| Stormy, Ultra | 6.21 | 5.90 |
+
+- `foliage` and `terrain`, which have no particles, take 1.23 and 0.68 ms. M36 recorded 1.22 and 0.67 ms.
+- The Mac's times are in [mac-frame-times.md](../../../docs/performance/mac-frame-times.md#particles).
+- Worst FLIP tile of the Windows images against the Mac set (limit 0.075): `particles_calm` 0.064, `particles_snow` 0.042, `particles_rain` 0.033.
+- **Dry and wet surfaces have a call each** in `lit_common.slang`. With one for both, the AMD driver rounded one pixel of `noon` differently, by one level. The Mac has not drawn its cases with this change yet.

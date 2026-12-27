@@ -36,7 +36,7 @@ public:
     [[nodiscard]] bool prepare(const FrameView& frame);
     // One depth pass per cascade, `other_casters` after the meshes: they may draw this frame's
     // plants and grass. A frame without shadows adds none, except to clear a map nothing has drawn
-    // yet when the fog is about to bind it.
+    // yet when the fog or the particles are about to bind it.
     void add_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
                     const FrameView& frame, const DrawCasters& other_casters);
 

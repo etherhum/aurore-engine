@@ -52,7 +52,9 @@ bool ShadowFeature::prepare(const FrameView& frame) {
 
 void ShadowFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
                                const FrameView& frame, const DrawCasters& other_casters) {
-    if (!frame.shadows_active && !frame.fog_volumes) {
+    // The fog and the particles bind the map also without shadows, so it is cleared once for them.
+    const bool bound = frame.fog_volumes || frame.stats.particles > 0;
+    if (!frame.shadows_active && !bound) {
         return;
     }
     textures.shadow_map = map_.import_into(graph, "shadow map", frame.quality.shadows.cascades);

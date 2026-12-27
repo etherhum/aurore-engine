@@ -136,7 +136,7 @@ Status: APPROVED
   Times at High, 1920x1080, with and without particles: calm 17.1 and 16.9 ms, storm 20.9 and 19.0, snow 19.0 and 18.5; every level is in mac-frame-times.md. The scene misses 8.33 ms because of its leafy trees. Not run: Vulkan on Windows (T010).
   PR: https://github.com/etherhum/aurore-engine/pull/95
 
-- [ ] T010 — Prove the particles on Windows.
+- [x] T010 — Prove the particles on Windows.
   Weight: heavy
   Host: windows
   Depends on: T009
@@ -145,17 +145,19 @@ Status: APPROVED
   Read: ADR-0052, tests/golden/suite.json.
   Acceptance: The twelve present cases change no pixel. The new ones stay under the FLIP limit and the human accepts them. Vulkan validation is clean.
   Validation: G, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `7ef2d432`, RX 7900 XTX, Windows 11, msvc-debug: the twelve earlier cases change no pixel. The three new ones repeat every byte, also with clobbered memory and async compute on or off; worst FLIP tile against the Mac set: calm 0.064, snow 0.042, rain 0.033. The maintainer saw them beside the Mac ones: "Accept and deliver". The hidden [gpu] cases (44, 2 and 2) and 280 tests of scene_renderer, gpu_layouts and cli pass, clang-format is clean, and no log has a Vulkan validation message.
+  Fixed: a shadow map read before anything had drawn it, one pixel of `noon` that the wet branch had changed, and a roof case that depended on the GPU. Live: six weathers, four levels, undo, rain without sun or fog, Play through calm, storm and snow, Stop.
+  Times at High with and without particles: calm 3.07 and 3.09 ms, storm 3.58 and 3.39, snow 3.32 and 3.32; every level is in research.md. Not run: the Mac with the changed lit shader (T011). One run of the hot-reload rename case failed under load with "Access is denied"; alone it passed 5 of 5.
+  PR: https://github.com/etherhum/aurore-engine/pull/97
 
 - [ ] T011 — Converge M37.
   Weight: light
-  Host: any
+  Host: mac
   Depends on: T010
   Requirements: spec.md R1 to R10
   Scope: Code against spec, plan, tasks and ADR-0056; the full CI matrix; the catalog, the roadmap and the demo.
   Read: plan.md, ADR-0056, constitution section 6.
   Acceptance: No missing requirement or unapproved difference. The full matrix passes on the converging head. The human demo is stated.
-  Validation: P and a dispatched full CI run.
+  Validation: P, MG (T010 changed the lit shader, which the Mac has not drawn) and a dispatched full CI run.
   Evidence: pending
   PR: pending
