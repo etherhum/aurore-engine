@@ -1,0 +1,112 @@
+# Tasks: 0054 - Skeletal animation
+
+Milestone: M51
+Feature-ID: F5401
+Status: DRAFT
+
+## Shared task contract
+
+- Read: the [spec and decisions](spec.md), [plan](plan.md), [research](research.md) and [ADR-0057](../../../docs/decisions/ADR-0057-skeletal-animation.md) apply throughout.
+- M, MG, U, G and P refer to [validation](plan.md#validation). Keep each evidence line under 800 characters.
+
+## Atomic tasks
+
+- [ ] T001 — Import the character and show it at rest.
+  Weight: heavy
+  Host: any
+  Depends on: none
+  Requirements: spec.md R1, R8, R10; D1, D4, D5
+  Scope: The `engine/animation` module with the types of skeleton and clip, the import of skins, weights and clips, their place in `MeshResource`, one entity per character, the committed file with its licence and materials, small fixtures. Nothing moves yet.
+  Read: engine/assets/src/gltf_mesh_importer.cpp, engine/assets/include/aurore/assets/mesh_data.hpp, engine/residency/include/aurore/residency/residency_manager.hpp, editor/asset_import.cpp, projects/Sandbox/Assets/README.md, tests/layering.cmake, KI-0011.
+  Acceptance: The character stands in the editor in its rest pose, 1.8 m high, with its colours, from import, browser and thumbnail. Fixtures cover the three samplers, a scaled armature, weights that do not sum to 1, a second set of joints, too many joints and broken data, each with its cause. Static models give the same data as before.
+  Validation: M with -L assets, -L residency and -L editor, U, P.
+
+- [ ] T002 — Move it: preview a clip.
+  Weight: heavy
+  Host: mac
+  Depends on: T001
+  Requirements: spec.md R1, R6, R7, R10; D4, D6
+  Scope: Sampling and joint matrices, `SkinningFeature` with its compute pass, the preview in the Inspector with its slider and the command `animation.preview`.
+  Read: engine/scene_renderer/src/features/generated_instances.hpp, engine/scene_renderer/src/features/grass_feature.cpp, engine/scene_renderer/src/scene_renderer.cpp (add_passes), engine/residency/src/mesh_upload.cpp, editor/scene_draws.cpp, editor/inspector_panel.cpp.
+  Acceptance: Every clip of the character plays in the view, in lit and unlit mode. Two entities with the same model show two poses. On the GPU the moved vertices match a C++ twin. The same clip and time give the same image. A frame without a skinned mesh has no new pass, and the fifteen cases change no pixel.
+  Validation: M with -L animation, -L scene_renderer, -L gpu_layouts and -L editor, MG, U, P.
+
+- [ ] T003 — Fit it into the scene.
+  Weight: heavy
+  Host: mac
+  Depends on: T002
+  Requirements: spec.md R5, R10; D6
+  Scope: Bounds from the joints, culling per view and cascade, framing, the pose in the map from above, proofs for shadows, wet surfaces, fog and picking.
+  Read: engine/scene_renderer/src/features/cover_feature.cpp, engine/scene_renderer/src/features/shadow_feature.cpp, engine/scene_renderer/src/scene_logic.cpp (cull_draws), editor/frame_selection.cpp, editor/viewport_pick.cpp.
+  Acceptance: The bounds contain every moved vertex in all clips. A raised arm casts its shadow, can be clicked and does not vanish at the edge of the view. Rain stops on the moved body and wets it, and fog covers it. At rest the map from above is drawn at most ten times per second.
+  Validation: M with -L animation, -L scene_renderer and -L editor, MG, U, P.
+
+- [ ] T004 — Save the animator and the new speeds.
+  Weight: heavy
+  Host: any
+  Depends on: T003
+  Requirements: spec.md R6, R10; D2, D3, D5, D7
+  Scope: The `Animator` component with its roles, `run_speed` and `acceleration` in the controller, scene version 9 with its migration, the Inspector with undo, `entity.get` and `entity.set`, the committed scenes written again. The character outside Play holds its idle.
+  Read: engine/scene_io/src/component_serialization.cpp, engine/scene_io/src/scene_migration.cpp, engine/world/src/fields.cpp, editor/inspector_components.cpp, editor/entity_commands.cpp.
+  Acceptance: A version 8 scene loads unchanged and its character moves as before. Model and clips survive undo, redo, duplicate, save, load, Play and Stop. An unknown clip name is kept and reported once. A malformed entry gives one warning.
+  Validation: M with -L scene_io, -L world, -L simulation and -L editor, U, P.
+
+- [ ] T005 — Walk, run and accelerate.
+  Weight: heavy
+  Host: any
+  Depends on: T004
+  Requirements: spec.md R2, R7, R10; D2, D3
+  Scope: The action `run` from the keyboard, the gamepad and scenarios, on both platforms; the speed and acceleration of the character on the ground.
+  Read: engine/platform/include/aurore/platform/input.hpp, engine/input/include/aurore/input/actions.hpp, engine/simulation/src/character_system.cpp, editor/scenario.cpp, editor/input_panel.cpp, ADR-0027, ADR-0028.
+  Acceptance: The character walks, runs while the action is held and takes every speed between with a stick. It reaches its speed and stops within the set time, on slopes too. With an acceleration of 0 every present test of the controller passes unchanged.
+  Validation: M with -L input, -L platform, -L simulation and -L editor, U, P.
+
+- [ ] T006 — Idle, walk and run by the real speed.
+  Weight: heavy
+  Host: any
+  Depends on: T005
+  Requirements: spec.md R2, R4, R6, R7
+  Scope: The measured speed of a clip, blending, the shared phase, the state per tick and its display between two ticks, the connection to Play.
+  Read: engine/simulation/include/aurore/simulation/display_poses.hpp, editor/play_session.hpp, editor/display_world.hpp, plan.md "Design".
+  Acceptance: From rest to running and back the pose never jumps. A foot on the ground moves less than 2 cm during its step at walking and at running speed, measured on the committed clips, and less than 5 cm between them. Against a wall the legs stop. Two runs of the same input give the same poses. Pause and Step hold the exact tick. Stop restores the authored state.
+  Validation: M with -L animation, -L simulation and -L editor, U in Play, P.
+
+- [ ] T007 — Jump, fall and land.
+  Weight: heavy
+  Host: any
+  Depends on: T006
+  Requirements: spec.md R3, R7
+  Scope: The rules for the air with their fades, the take-off in the jump clip.
+  Read: engine/simulation/src/character_system.cpp, tests/test_character_course.cpp, plan.md "Design" (Air).
+  Acceptance: A jump leaves the ground without a crouch, a long fall loops, and landing at rest and while running looks right. Steps, slopes and stairs of the course show no fall. A second jump at once works.
+  Validation: M with -L animation, -L simulation and -L editor, U in Play, P.
+
+- [ ] T008 — Set the look, in both scenes.
+  Weight: heavy
+  Host: mac
+  Depends on: T007
+  Requirements: spec.md R2 to R9
+  Scope: The character in `particle_scene.json` and `character_course.json` in place of the boxes, speeds and fades, golden cases with input at a fixed clock (idle, walk, run and jump) with their Mac references, frame times on the M2 Pro.
+  Read: tests/test_particle_scene.cpp, tests/test_character_course.cpp, tools/aurore_cli/golden.cpp, tests/golden/suite.json, docs/performance/mac-frame-times.md.
+  Acceptance: The human accepts idle, walk, run, jump, landing, feet and shadow in motion, and the references, with those of `particle_scene.json` that change. The human sees the frame times with and without the character.
+  Validation: M, MG with the new cases, U watched by the human, P.
+
+- [ ] T009 — Prove it on Windows.
+  Weight: heavy
+  Host: windows
+  Depends on: T008
+  Requirements: spec.md R5, R7, R9, R10
+  Scope: The GPU suite, the Windows references of the new and changed cases, the FLIP comparison with the Mac, frame times on the RX 7900 XTX, fixes.
+  Read: ADR-0052, tests/golden/suite.json.
+  Acceptance: The cases without the character change no pixel. The others stay under the FLIP limit and the human accepts them. Vulkan validation is clean.
+  Validation: G, P.
+
+- [ ] T010 — Converge M51.
+  Weight: heavy
+  Host: any
+  Depends on: T009
+  Requirements: spec.md R1 to R10
+  Scope: The code against spec, plan and ADR, the full suites of both hosts, the code map, KI-0011, the notes for the next milestones, the human demo.
+  Read: plan.md, AGENTS.md sections 3 and 3bis.
+  Acceptance: Every requirement has its evidence or a recorded limit. The daily full matrix passed on the converging code. The demo is stated and runs.
+  Validation: M, MG, P, a full CI run.
