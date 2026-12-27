@@ -30,3 +30,10 @@ endif()
 
 add_executable(aurore main_${_host}.cpp)
 target_link_libraries(aurore PRIVATE aurore_cli_app aurore_compiler_options)
+if (WIN32)
+    # An MCP client keeps `aurore.exe mcp` running, which would block the link (LNK1168).
+    add_custom_command(TARGET aurore PRE_LINK
+        COMMAND "${CMAKE_COMMAND}" "-DEXECUTABLE=$<TARGET_FILE:aurore>"
+            -P "${PROJECT_SOURCE_DIR}/cmake/MoveRunningExecutable.cmake"
+        VERBATIM)
+endif()
