@@ -37,6 +37,11 @@ fs::path scene_path(const char* name) {
 
 Weather scene_weather() {
     Weather weather = aurore::world::ready_weather();
+    // Its golden cases are about the sky: only rain and snow fall in it (0053:T009).
+    for (aurore::world::WeatherState& state : weather.states) {
+        const auto& particles = state.conditions.particles;
+        state.conditions.particles = {.rain = particles.rain, .snow = particles.snow};
+    }
     for (std::uint32_t i = 0; i < weather.states.size(); ++i) {
         weather.sequence.push_back({.state = i, .hold = kHold, .transition = kTransition});
     }
