@@ -50,3 +50,7 @@ Human disposition 2026-12-11 (chat, after T005b's delivery): asked "Should I nar
 ## Amendment (2026-12-26): M36 resumes
 
 The human asked for M36 by `/objective` after M50. Its design is [ADR-0055](ADR-0055-volumetric-clouds.md), which adds weather states to the clouds. M37 and M25 stay deferred, in this order.
+
+## Amendment (2026-12-27): M37 resumes
+
+The human asked for M37 by `/objective` after M36. Its design is [ADR-0056](ADR-0056-particles.md), which adds rain and snow to the weather. M25 stays deferred.

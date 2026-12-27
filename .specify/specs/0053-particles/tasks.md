@@ -1,0 +1,144 @@
+# Tasks: 0053 - Particles
+
+Milestone: M37
+Feature-ID: F5301
+Status: APPROVED
+
+## Shared task contract
+
+- Read: the [spec and decisions](spec.md), [plan](plan.md), [research](research.md) and [ADR-0056](../../../docs/decisions/ADR-0056-particles.md) apply throughout.
+- M, MG, U, G and P refer to [validation](plan.md#validation). Keep each evidence line under 800 characters.
+
+## Atomic tasks
+
+- [ ] T001 — Save the particles in the scene and its weather.
+  Weight: heavy
+  Host: any
+  Depends on: none
+  Requirements: spec.md R7; D1, D6
+  Scope: `ParticleSettings` in `world` with its fields, in the scene and in weather states, their blending, scene version 8 with its migration, the "Particles" section with undo and commands, the committed scenes written again. Nothing is drawn.
+  Read: engine/world/include/aurore/world/weather.hpp, engine/scene_io/src/scene_migration.cpp, engine/scene_io/src/weather.cpp, engine/world/include/aurore/world/fields.hpp, editor/sky_panel.cpp, editor/weather_authoring.hpp.
+  Acceptance: A version 7 scene loads unchanged, with every amount at 0. Settings survive save, load, undo, Play and Stop. A malformed entry gives one warning and is dropped. Amounts are continuous over a weather sequence.
+  Validation: M with -L scene_io, -L world and -L editor, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T002 — Draw dust and pollen.
+  Weight: heavy
+  Host: mac
+  Depends on: T001
+  Requirements: spec.md R1, R6, R8, R10; D1
+  Scope: `ParticleFeature` with its buffers, simulation, own image and drawing, the post pass that puts it over the scene, the `particles` group of the quality profile, a C++ twin of the movement for the tests.
+  Read: engine/scene_renderer/src/features/grass_feature.cpp, engine/scene_renderer/src/features/post_feature.cpp, shaders/post_process.frag.slang, shaders/frame_block.slang, shaders/wind.slang, shaders/fog_common.slang.
+  Acceptance: Specks drift with the wind, shine against the sun, dim in the shade of a tree and fade into fog and surfaces. Two runs of a scenario give the same image. The twelve present cases change no pixel. Clean API validation.
+  Validation: M with -L scene_renderer and -L gpu_layouts, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T003 — See the scene from above.
+  Weight: heavy
+  Host: mac
+  Depends on: T002
+  Requirements: spec.md R5, R10; D4
+  Scope: The depth map from above with terrain, objects and plants, its view in the culling of the plants, when it is drawn again, a debug capture. Only scenes that use it pay for it.
+  Read: engine/scene_renderer/src/features/shadow_feature.cpp, engine/scene_renderer/src/vegetation_logic.cpp, shaders/vegetation_cull.comp.slang, shaders/layouts/vegetation.slang, KI-0024.
+  Acceptance: The map gives the height of ground, roofs and crowns at test points. It does not swim when the camera moves, and is not drawn again while nothing changes. The twelve present cases change no pixel.
+  Validation: M with -L scene_renderer and -L gpu_layouts, MG, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T004 — Let it rain.
+  Weight: heavy
+  Host: mac
+  Depends on: T003
+  Requirements: spec.md R3, R5, R6, R8; D1, D2, D4
+  Scope: Streaks with their length from speed and exposure time, their light, the stop at the map from above, splashes where they land.
+  Read: research.md (Lagarde), shaders/lit_common.slang (lights).
+  Acceptance: Rain leans with the wind and shows against dark and bright backgrounds and near a point light. None falls under a roof, also after a fast turn. Splashes lie on what the rain hits. A weather sequence starts and ends it smoothly.
+  Validation: M with -L scene_renderer, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T005 — Wet the surfaces.
+  Weight: heavy
+  Host: mac
+  Depends on: T004
+  Requirements: spec.md R3, R5, R10; D2
+  Scope: The wetness over time, its place in the frame block with the map from above, darker and smoother surfaces in `lit_common.slang` for objects, terrain, plants and grass.
+  Read: shaders/lit_common.slang, shaders/terrain.frag.slang, shaders/textured_mesh.frag.slang, shaders/frame_block.slang, research.md (Lagarde, wet surfaces).
+  Acceptance: Open ground darkens and shines within the rain and dries after it. Ground under a roof stays dry, with a soft border. Metals do not darken. Without rain no pixel changes, and the time of the main pass is recorded once with and without.
+  Validation: M with -L scene_renderer and -L lighting, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T006 — Let it snow.
+  Weight: light
+  Host: mac
+  Depends on: T005
+  Requirements: spec.md R4, R5; D1
+  Scope: Flakes with their slow fall, swirl and light, and the ready state "Snow". No cover on the ground.
+  Read: plan.md "Design", engine/world/src/weather.cpp.
+  Acceptance: Flakes swirl with the wind, do not fall under a roof, and show in sun and shade. A change from rain to snow is smooth.
+  Validation: M with -L scene_renderer and -L world, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T007 — Let leaves fall.
+  Weight: heavy
+  Host: mac
+  Depends on: T006
+  Requirements: spec.md R2, R6, R8; D3, D4
+  Scope: Leaves from the crowns near the camera, their turning in the air, landing on the map from above, lying and rising in gusts, their shape, colours and light in the scene pass. Picking ignores them.
+  Read: engine/world/include/aurore/world/vegetation.hpp, engine/scene_renderer/src/features/vegetation_feature.cpp, engine/scene_renderer/src/features/mesh_pipelines.cpp, shaders/lit_common.slang.
+  Acceptance: Leaves start in crowns, turn as they fall, lie flat on a slope and rise in a gust. None floats, sinks into the ground or appears in view. A scene without trees has none that fall. Two runs give the same image.
+  Validation: M with -L scene_renderer and -L editor, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T008 — Let the character lift leaves.
+  Weight: light
+  Host: mac
+  Depends on: T007
+  Requirements: spec.md R2; D3
+  Scope: The character's trail, which already bends the grass, pushes leaves near its feet up and aside.
+  Read: engine/scene_renderer/include/aurore/scene_renderer/grass_logic.hpp (GrassPusher), editor/editor_app.cpp (grass_pushers).
+  Acceptance: In Play, leaves rise beside a walking character and settle behind it. A character at rest moves none. It works without grass.
+  Validation: M with -L scene_renderer, U in Play, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T009 — Set the look, with a particle scene.
+  Weight: heavy
+  Host: mac
+  Depends on: T008
+  Requirements: spec.md R1 to R4, R8, R9
+  Scope: The generated `particle_scene.json` (a small forest with a shelter and a weather sequence), amounts of the ready states and quality levels, golden cases for calm weather, rain and snow with their Mac references, frame times on the M2 Pro.
+  Read: tests/golden/suite.json, docs/performance/mac-frame-times.md, the test that generates cloud_scene.json.
+  Acceptance: The human accepts dust, leaves, rain, wet ground and snow in motion, and the references. The human sees the frame times.
+  Validation: M, MG with the new cases, U watched by the human, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T010 — Prove the particles on Windows.
+  Weight: heavy
+  Host: windows
+  Depends on: T009
+  Requirements: spec.md R8, R9, R10
+  Scope: The GPU suite, the Windows references of the new cases (then remove their `windows_pending` from suite.json), the FLIP comparison with the Mac, frame times on the RX 7900 XTX, fixes.
+  Read: ADR-0052, tests/golden/suite.json.
+  Acceptance: The twelve present cases change no pixel. The new ones stay under the FLIP limit and the human accepts them. Vulkan validation is clean.
+  Validation: G, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T011 — Converge M37.
+  Weight: light
+  Host: any
+  Depends on: T010
+  Requirements: spec.md R1 to R10
+  Scope: Code against spec, plan, tasks and ADR-0056; the full CI matrix; the catalog, the roadmap and the demo.
+  Read: plan.md, ADR-0056, constitution section 6.
+  Acceptance: No missing requirement or unapproved difference. The full matrix passes on the converging head. The human demo is stated.
+  Validation: P and a dispatched full CI run.
+  Evidence: pending
+  PR: pending
