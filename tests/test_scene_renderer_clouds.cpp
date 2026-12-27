@@ -581,6 +581,26 @@ TEST_CASE("the clouds light the scene through the sky's environment", "[scene_re
         CHECK(light.cube != first.cube);
         CHECK(light.clear == light.diffuse);
     }
+    SECTION("a sky that goes while its light still moves") { // KI-0031
+        for (int i = 0; i < 30; ++i) {
+            f.input.time_seconds += 0.016;
+            (void)run();
+        }
+        REQUIRE(run().faded);
+        f.input.atmosphere = nullptr;
+        for (int i = 0; i < 3; ++i) {
+            const Light none = run();
+            CHECK_FALSE(none.clouds_drawn);
+            CHECK_FALSE(none.faded);
+            CHECK(none.cube != first.cube);
+        }
+        // Back, the kept light goes on from where it was.
+        f.input.atmosphere = &f.sky;
+        const Light back = run();
+        CHECK(back.faded);
+        CHECK(back.cube == first.cube);
+        CHECK(renderer.frame_stats().sky_environment_active);
+    }
     SECTION("clouds that go before their build ran") {
         f.clouds.low.coverage = 0.9F;
         f.input.reset_fog_history = true;

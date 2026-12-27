@@ -285,7 +285,8 @@ void SkyEnvironmentFeature::add_passes(rg::RenderGraph& graph, FrameTextures& te
             source_.import_into(graph, "sky source cube", rhi::kCubeFaceCount, kSourceMips);
         add_build_passes(graph, textures, frame, target, atmosphere, clouds);
     }
-    if (fades_ && fade_left_ > 0) {
+    // A frame without a sky imports nothing to fade; the fade goes on when the sky is back.
+    if (lights_frame_ && fades_ && fade_left_ > 0) {
         add_fade_pass(graph, textures, built);
     }
 }
