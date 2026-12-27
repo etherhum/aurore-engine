@@ -97,7 +97,10 @@ TEST_CASE("no rain or snow falls under a roof, also after a fast turn",
         test::GpuBench bench;
         rhi::Device& device = bench.device();
         const std::array<float, 12> square{-1, 0, -1, 1, 0, -1, -1, 0, 1, 1, 0, 1};
-        const std::array<float, 36> attributes{};
+        std::array<float, 36> attributes{};
+        for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+            attributes.at((vertex * 9) + 1) = 1.0F; // the normal
+        }
         const rhi::BufferHandle positions =
             bench.buffer(std::as_bytes(std::span(square)), rhi::BufferUsage::VertexBuffer);
         const rhi::BufferHandle shading =
@@ -121,7 +124,10 @@ TEST_CASE("no rain or snow falls under a roof, also after a fast turn",
             return draw;
         };
         const std::array<Draw, 2> under_roof{slab(0.0F, 30.0F), slab(4.0F, 30.0F)};
-        const std::array<gpu_layouts::MaterialParams, 1> materials{};
+        // Smooth metal looks the same wet and dry, so only what falls changes the image.
+        std::array<gpu_layouts::MaterialParams, 1> materials{};
+        materials[0].roughness = 0.0F;
+        materials[0].metallic = 1.0F;
         const rhi::ImageHandle color = bench.target(kSize);
         {
             // Frames of a storm, the last one after a turn to the other side, and the pixels that
