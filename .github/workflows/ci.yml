@@ -195,15 +195,37 @@ jobs:
           path: ${{ runner.temp }}/aurore-tidy-results
           key: tidy-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: tidy-${{ matrix.part }}-
-      - name: Configure, build and analyze project translation units
-        id: analysis
+      # Apart from the analysis: the steps below must know whether the build is complete.
+      - name: Configure and build
+        id: build
         if: ${{ steps.select.outputs.skip != 'true' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path build/evidence -Force | Out-Null
+          Start-Transcript -Path build/evidence/clang-analysis-build.log
+          try {
+            Write-Host "Commit: $env:GITHUB_SHA; preset: clang-analysis"
+            Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
+            Write-Host "VCPKG_BINARY_SOURCES=$env:VCPKG_BINARY_SOURCES"
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($LASTEXITCODE -ne 0 -or -not $vsPath) { throw 'The MSVC x64 workload was not found.' }
+            $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
+            if (-not (Test-Path $vcvars)) { throw "Missing $vcvars" }
+            "AURORE_VCVARS=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            $llvmBin = Split-Path (Get-Command clang-cl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source -Parent
+            "AURORE_LLVM_BIN=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 -AllowNoVulkanDevice && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset clang-analysis && sccache --show-stats" 2>&1 | Tee-Object -FilePath build/evidence/clang-analysis-build-native.log
+            if ($LASTEXITCODE -ne 0) { throw "Configure or build failed: $LASTEXITCODE" }
+          } finally { Stop-Transcript }
+      - name: Analyze project translation units
+        if: ${{ steps.build.outcome == 'success' }}
         env:
           TIDY_PART: ${{ matrix.part }}/4
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Path build/evidence -Force | Out-Null
           Start-Transcript -Path build/evidence/clang-tidy.log
           try {
             # Pull requests analyze only changed translation units and the units
@@ -215,15 +237,7 @@ jobs:
             } else {
               $tidyScope += ' -IgnoreCachedResults'
             }
-            Write-Host "Commit: $env:GITHUB_SHA; preset: clang-analysis"
-            Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
-            Write-Host "VCPKG_BINARY_SOURCES=$env:VCPKG_BINARY_SOURCES"
-            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-            if ($LASTEXITCODE -ne 0 -or -not $vsPath) { throw 'The MSVC x64 workload was not found.' }
-            $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
-            $llvmBin = Split-Path (Get-Command clang-cl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source -Parent
-            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 -AllowNoVulkanDevice && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset clang-analysis && echo built=true>>`"!GITHUB_OUTPUT!`" && sccache --show-stats && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
+            cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$env:AURORE_LLVM_BIN;!PATH!`" && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
             if ($LASTEXITCODE -ne 0) { throw "Static analysis failed: $LASTEXITCODE" }
           } finally { Stop-Transcript }
       # Saved even after a failure, so a retry does not compile everything again. But a build that
@@ -231,7 +245,7 @@ jobs:
       # would restore that part instead of the complete cache of main. The four parts compile the
       # same files: one copy is enough.
       - name: Save dependency and compiler caches
-        if: ${{ !cancelled() && matrix.part == 1 && steps.caches.outcome == 'success' && (steps.analysis.outputs.built == 'true' || steps.caches.outputs.cache-matched-key != '') }}
+        if: ${{ !cancelled() && matrix.part == 1 && steps.caches.outcome == 'success' && (steps.build.outcome == 'success' || steps.caches.outputs.cache-matched-key != '') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
@@ -240,7 +254,7 @@ jobs:
           key: build-clang-analysis-${{ github.run_id }}-${{ github.run_attempt }}
       # Without a build nothing was analyzed: a copy of the old results would hide newer ones of main.
       - name: Save analysis results
-        if: ${{ !cancelled() && steps.results.outcome == 'success' && steps.analysis.outputs.built == 'true' }}
+        if: ${{ !cancelled() && steps.results.outcome == 'success' && steps.build.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: ${{ runner.temp }}/aurore-tidy-results
