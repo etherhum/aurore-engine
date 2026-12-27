@@ -10,6 +10,7 @@
 
 #include "../editor/command_registry.hpp"
 #include "../editor/edit_history.hpp"
+#include "../editor/environment_state.hpp"
 #include "../editor/particle_authoring.hpp"
 #include "../editor/selection_state.hpp"
 #include "../editor/weather_authoring.hpp"
@@ -88,4 +89,25 @@ TEST_CASE("the particles command sets the scene's own, or those of the current w
     REQUIRE(editor::add_weather_step(f.scene, f.history));
     CHECK(commands.run("particles.set", {{"pollen", 0.1}}).status ==
           editor::CommandStatus::Refused);
+}
+
+TEST_CASE("the renderer gets the scene's particles, or its weather's, with the wind",
+          "[editor][particles]") {
+    scene_io::Scene scene;
+    scene.set_particles({.dust = 0.5F, .pollen = 0.25F, .rain = 1.0F});
+    scene.set_wind({.velocity = {1.0F, 2.0F, 3.0F}, .gustiness = 0.75F});
+    const auto own = editor::particle_input_for(editor::scene_air(scene));
+    CHECK(own.dust == 0.5F);
+    CHECK(own.pollen == 0.25F);
+    CHECK(own.wind_velocity == core::Vec3{1.0F, 2.0F, 3.0F});
+    CHECK(own.wind_gustiness == 0.75F);
+
+    world::Weather weather = world::ready_weather();
+    weather.states[weather.current].conditions.particles.dust = 0.125F;
+    weather.states[weather.current].conditions.wind.velocity = {7.0F, 0.0F, 0.0F};
+    scene.set_weather(weather);
+    const auto now = editor::particle_input_for(editor::scene_air(scene));
+    CHECK(now.dust == 0.125F);
+    CHECK(now.pollen == 0.0F);
+    CHECK(now.wind_velocity.x == 7.0F);
 }

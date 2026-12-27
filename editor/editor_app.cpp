@@ -1981,6 +1981,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         const std::optional<aurore::lighting::FogSettings> fog = editor::fog_settings_for(air);
         const std::optional<aurore::lighting::CloudSettings> clouds =
             editor::cloud_settings_for(air);
+        const scene_renderer::ParticleInput particles = editor::particle_input_for(air);
         if (editor_scene_->clouds() != last_clouds_ || editor_scene_->fog() != last_fog_ ||
             editor_scene_->weather() != last_weather_) {
             last_clouds_ = editor_scene_->clouds();
@@ -2033,6 +2034,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,
             .fog = fog.has_value() ? &*fog : nullptr,
             .clouds = clouds.has_value() ? &*clouds : nullptr,
+            .particles = &particles,
             .reset_fog_history = std::exchange(reset_fog_history_, false),
             .time_seconds = scene_seconds,
 

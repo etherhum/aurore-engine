@@ -120,6 +120,8 @@ TEST_CASE("the quality levels have names and grow from low to ultra", "[scene_re
             CHECK(profile.vegetation.shadow_version_error_texels <=
                   lower.vegetation.shadow_version_error_texels);
             CHECK(profile.grass.distance_scale > lower.grass.distance_scale);
+            CHECK(profile.particles.dust_slots > lower.particles.dust_slots);
+            CHECK(profile.particles.pollen_slots > lower.particles.pollen_slots);
             CHECK(profile.residency.memory_bytes > lower.residency.memory_bytes);
             CHECK(profile.residency.texture_slots > lower.residency.texture_slots);
             CHECK(profile.residency.upload_bytes_per_frame >=

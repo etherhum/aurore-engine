@@ -230,6 +230,11 @@ core::Mat4 reverse_z_view_projection(const core::Camera& camera) noexcept {
            camera.view();
 }
 
+glm::vec2 reverse_z_depth_terms(const core::Camera& camera) noexcept {
+    const float range = camera.far_plane - camera.near_plane;
+    return {camera.far_plane * camera.near_plane / range, camera.near_plane / range};
+}
+
 float cluster_range(const core::Camera& camera,
                     std::span<const lighting::LightData> lights) noexcept {
     float reach = kMinClusterRange;

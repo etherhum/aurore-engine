@@ -25,7 +25,7 @@ Status: APPROVED
   Found: KI-0031, a crash of M36 when a scene without a sky replaces the cloud scene. Fixed apart, in PR 85.
   PR: https://github.com/etherhum/aurore-engine/pull/84
 
-- [ ] T002 — Draw dust and pollen.
+- [~] T002 — Draw dust and pollen.
   Weight: heavy
   Host: mac
   Depends on: T001

@@ -5,6 +5,7 @@
 // add_passes() adds its passes to the view's graph, reading and filling the FrameTextures.
 
 #include <aurore/core/camera.hpp>
+#include <aurore/gpu_layouts/frame.hpp>
 #include <aurore/render_graph/resource.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
@@ -57,6 +58,7 @@ struct FrameView {
     rhi::BufferRange cloud_record{};
     rhi::BufferRange cloud_shadow_record{};
     rhi::BufferRange vegetation_record{};
+    rhi::BufferRange particle_record{};
     std::span<const rhi::BindGroupResource> frame_block{};
     std::span<const rhi::BindGroupResource> scene_block{};
 
@@ -96,7 +98,24 @@ struct FrameTextures {
     render_graph::GraphImageHandle cloud_shadow{}; // read by all that the sun lights
     render_graph::GraphImageHandle cloud_color{};
     render_graph::GraphImageHandle cloud_distance{};
+    render_graph::GraphImageHandle particles{};
 };
+
+// What the passes recorded so far put into the frame's air (gpu_layouts::kPost*, without the
+// particles), for the passes that look through it.
+[[nodiscard]] inline std::uint32_t post_flags(const FrameView& frame) noexcept {
+    // The volume is sampled only when the frame block names it and this frame rewrote it.
+    std::uint32_t flags = frame.stats.fog_volume_bound && frame.stats.fog_volume_recorded
+                              ? gpu_layouts::kPostFogVolume
+                              : 0U;
+    if (frame.stats.clouds_recorded) {
+        flags |= gpu_layouts::kPostClouds;
+    }
+    if (frame.near_clouds_end > 0.0F && frame.stats.fog_volume_recorded) {
+        flags |= gpu_layouts::kPostNearClouds;
+    }
+    return flags;
+}
 
 // The workgroups of `edge` invocations that cover `count` of them.
 [[nodiscard]] constexpr std::uint32_t group_count(std::uint32_t count,
