@@ -81,7 +81,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 2 and grass 142 to 145 are KI-0029's noise. grass_low has 125 instead of 124: one pixel, by 1/255, from the shader's new compilation. All pass with shader validation. Not run: Vulkan on Windows (T010). Covered ground fades to wet from 22 to 30 m, where the map ends. The strengths and times are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/91
 
-- [ ] T006 — Let it snow.
+- [~] T006 — Let it snow.
   Weight: light
   Host: mac
   Depends on: T005
