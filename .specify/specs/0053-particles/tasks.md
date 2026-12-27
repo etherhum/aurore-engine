@@ -122,7 +122,7 @@ Status: APPROVED
   Scenario: in Play, without grass, leaves rise beside a character that walks under a tree and settle behind it, without a message of Metal validation. Not run: the golden cases, which have no leaves and no Play; Vulkan on Windows (T010). Reach, speeds and heights are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/94
 
-- [ ] T009 — Set the look, with a particle scene.
+- [~] T009 — Set the look, with a particle scene.
   Weight: heavy
   Host: mac
   Depends on: T008
