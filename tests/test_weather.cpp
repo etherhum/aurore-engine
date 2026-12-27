@@ -1,7 +1,9 @@
 // 0052:T002 (ADR-0055 Decisions 7 and 8): the conditions of a weather over time, and the clouds and
-// the weather in the scene file (version 7).
+// the weather in the scene file (version 7). 0053:T001 (ADR-0056 Decision 7) adds the particles, in
+// the scene and in each weather state (version 8).
 
 #include <aurore/scene_io/cloud_settings.hpp>
+#include <aurore/scene_io/particle_settings.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_io/scene_migration.hpp>
 #include <aurore/scene_io/weather.hpp>
@@ -39,8 +41,11 @@ Weather three_states() {
     WeatherConditions overcast{
         .clouds = {.low_coverage = 0.95F, .low_kind = 0.1F, .high_coverage = 0.7F, .density = 0.1F},
         .fog = {.density = 0.03F, .albedo = {0.8F, 0.85F, 0.9F}},
-        .wind = {.velocity = {-6.0F, 0.0F, 3.0F}, .gustiness = 0.8F}};
+        .wind = {.velocity = {-6.0F, 0.0F, 3.0F}, .gustiness = 0.8F},
+        .particles = {.rain = 1.0F, .leaf_color_first = {0.5F, 0.2F, 0.1F}}};
     WeatherConditions scattered;
+    scattered.particles.dust = 0.5F;
+    scattered.particles.leaves = 0.25F;
     scattered.clouds.thin_coverage = 0.6F;
     return {.states = {{.name = "Clear", .conditions = clear},
                        {.name = "Overcast", .conditions = overcast},
@@ -124,7 +129,7 @@ TEST_CASE("a weather without a sequence stays in its current state", "[world][we
     CHECK_FALSE(world::weather_is_valid(weather));
 }
 
-TEST_CASE("the ready weather has five states within what the fields offer, and one volume of fog",
+TEST_CASE("the ready weather has six states within what the fields offer, and one volume of fog",
           "[world][weather]") {
     Weather weather = world::ready_weather();
     CHECK(world::weather_is_valid(weather));
@@ -146,14 +151,17 @@ TEST_CASE("the ready weather has five states within what the fields offer, and o
         within(state.conditions.clouds);
         within(state.conditions.fog);
         within(state.conditions.wind);
+        within(state.conditions.particles);
         // A change of these would move the noise far from the origin, and the gusts.
         CHECK(state.conditions.fog.noise_scale == fog.noise_scale);
         CHECK(state.conditions.fog.volumetric_distance == fog.volumetric_distance);
         CHECK(state.conditions.wind.velocity[0] > 0.0F);
         CHECK(state.conditions.wind.velocity[2] == 0.0F);
     }
-    CHECK(names ==
-          std::vector<std::string>{"Clear", "Few clouds", "Scattered", "Overcast", "Stormy"});
+    CHECK(names == std::vector<std::string>{"Clear", "Few clouds", "Scattered", "Overcast",
+                                            "Stormy", "Snow"});
+    CHECK(weather.states[4].conditions.particles.rain > 0.0F);
+    CHECK(weather.states[5].conditions.particles.snow > 0.0F);
 }
 
 TEST_CASE("a sequence holds each state, changes to the next one and starts again",
@@ -172,6 +180,7 @@ TEST_CASE("a sequence holds each state, changes to the next one and starts again
         CHECK(middle.clouds.low_coverage == std::lerp(0.0F, 0.95F, 0.5F));
         CHECK(middle.fog.density == std::lerp(0.0F, 0.03F, 0.5F));
         CHECK(middle.wind.velocity[0] == std::lerp(1.0F, -6.0F, 0.5F));
+        CHECK(middle.particles.rain == 0.5F);
         // The same time gives the same weather.
         CHECK(world::weather_at(weather, start + 12.5) == middle);
     }
@@ -191,14 +200,16 @@ TEST_CASE("the weather is continuous over a whole sequence and its restart", "[w
         largest =
             std::max({largest, largest_change(weather, &WeatherConditions::clouds, before, now),
                       largest_change(weather, &WeatherConditions::fog, before, now),
-                      largest_change(weather, &WeatherConditions::wind, before, now)});
+                      largest_change(weather, &WeatherConditions::wind, before, now),
+                      largest_change(weather, &WeatherConditions::particles, before, now)});
         before = now;
     }
     CHECK(largest < kLimit);
     CHECK(largest > 0.0F);
 }
 
-TEST_CASE("the clouds and the weather survive a save and a load", "[scene][weather]") {
+TEST_CASE("the clouds, the particles and the weather survive a save and a load",
+          "[scene][weather]") {
     scene_io::Scene original;
     original.registry().emplace<world::Transform>(original.registry().create());
     const world::CloudSettings clouds{.low_coverage = 0.3F,
@@ -212,26 +223,37 @@ TEST_CASE("the clouds and the weather survive a save and a load", "[scene][weath
                                       .thin_coverage = 0.45F,
                                       .density = 0.07F};
     original.set_clouds(clouds);
+    const world::ParticleSettings particles{.dust = 0.1F,
+                                            .pollen = 0.2F,
+                                            .leaves = 0.3F,
+                                            .rain = 0.4F,
+                                            .snow = 0.5F,
+                                            .leaf_color_first = {0.6F, 0.7F, 0.8F},
+                                            .leaf_color_second = {0.9F, 0.15F, 0.25F}};
+    original.set_particles(particles);
     original.set_weather(three_states());
 
     const auto path = scene_path();
     REQUIRE(original.save(path));
     const json written = read_json(path);
-    CHECK(written.at("version") == 7);
+    CHECK(written.at("version") == 8);
     CHECK(written.at("weather").at("states").at(1).at("name") == "Overcast");
     scene_io::Scene loaded;
     REQUIRE(loaded.load(path));
     CHECK(loaded.clouds() == clouds);
+    CHECK(loaded.particles() == particles);
     CHECK(loaded.weather() == three_states());
 
-    // A scene without them writes neither, and loading it clears them.
+    // A scene without them writes none, and loading it clears them.
     scene_io::Scene plain;
     plain.registry().emplace<world::Transform>(plain.registry().create());
     REQUIRE(plain.save(path));
     CHECK_FALSE(read_json(path).contains("clouds"));
+    CHECK_FALSE(read_json(path).contains("particles"));
     CHECK_FALSE(read_json(path).contains("weather"));
     REQUIRE(loaded.load(path));
     CHECK_FALSE(loaded.clouds().has_value());
+    CHECK(loaded.particles() == world::ParticleSettings{});
     CHECK_FALSE(loaded.weather().has_value());
 }
 
@@ -255,7 +277,36 @@ TEST_CASE("a version 6 scene loads unchanged, without clouds or weather",
     CHECK_FALSE(loaded.weather().has_value());
     CHECK(loaded.wind().velocity[0] == 2.0F);
     REQUIRE(loaded.save(path));
+    expected["version"] = 8;
     CHECK(read_json(path) == expected);
+}
+
+TEST_CASE("a version 7 scene loads unchanged, with every amount of particles at 0",
+          "[scene][weather][particles][migration]") {
+    Weather weather = three_states();
+    for (world::WeatherState& state : weather.states) {
+        state.conditions.particles = {};
+    }
+    json v7 = scene_json(7);
+    v7["weather"] = scene_io::weather_to_json(weather);
+    for (json& state : v7["weather"]["states"]) {
+        state.erase("particles");
+    }
+    json expected = v7;
+    expected["version"] = 8;
+    CHECK(scene_io::migrate_scene_v7_to_v8(v7) == expected);
+    // Keys that a version 7 reader ignored.
+    v7["particles"] = {{"rain", 1.0}};
+    v7["weather"]["states"][1]["particles"] = "many";
+    CHECK(scene_io::migrate_scene_v7_to_v8(v7) == expected);
+    CHECK_THROWS_AS(scene_io::migrate_scene_v7_to_v8(expected), std::invalid_argument);
+
+    const auto path = scene_path();
+    write_json(path, v7);
+    scene_io::Scene loaded;
+    REQUIRE(loaded.load(path));
+    CHECK(loaded.particles() == world::ParticleSettings{});
+    CHECK(loaded.weather() == weather);
 }
 
 TEST_CASE("absent members of the clouds and the weather take their defaults", "[scene][weather]") {
@@ -267,7 +318,7 @@ TEST_CASE("absent members of the clouds and the weather take their defaults", "[
           Weather{.states = {{.name = "Only", .conditions = {}}}, .sequence = {{}}});
 }
 
-TEST_CASE("a malformed clouds or weather entry gives one warning and is dropped",
+TEST_CASE("a malformed clouds, particles or weather entry gives one warning and is dropped",
           "[scene][weather]") {
     const json good = scene_io::weather_to_json(three_states());
     const auto broken = [&](const char* pointer, json value) {
@@ -284,6 +335,11 @@ TEST_CASE("a malformed clouds or weather entry gives one warning and is dropped"
         {"clouds", {{"low_coverage", 1.5}}},
         {"clouds", {{"high_thickness", 10.0}}},
         {"clouds", {{"density", "thick"}}},
+        {"particles", json::array()},
+        {"particles", {{"rain", 1.5}}},
+        {"particles", {{"dust", "much"}}},
+        {"particles", {{"leaf_color_first", {0.1, 0.2}}}},
+        {"particles", {{"leaf_color_second", {0.1, 0.2, -0.3}}}},
         {"weather", json::array()},
         {"weather", json::object()},
         {"weather", {{"states", json::array()}}},
@@ -293,6 +349,7 @@ TEST_CASE("a malformed clouds or weather entry gives one warning and is dropped"
         broken("/states/1/clouds/low_kind", -0.5),
         broken("/states/1/fog/density", -1.0),
         broken("/states/1/wind/gustiness", 2.0),
+        broken("/states/1/particles/snow", -1.0),
         broken("/current", 3),
         broken("/current", -1),
         broken("/current", 0.5),
@@ -305,7 +362,8 @@ TEST_CASE("a malformed clouds or weather entry gives one warning and is dropped"
     const auto path = scene_path();
     for (const auto& [key, entry] : entries) {
         CAPTURE(key, entry.dump());
-        json root = scene_json(7);
+        json root = scene_json(8);
+        root["particles"] = {{"rain", 0.5}};
         root["clouds"] = scene_io::cloud_settings_to_json({});
         root["weather"] = good;
         root[key] = entry;
@@ -316,6 +374,7 @@ TEST_CASE("a malformed clouds or weather entry gives one warning and is dropped"
         CHECK(log.count("Ignoring the ") == 1);
         CHECK(log.count("Ignoring the " + key + " entry") == 1);
         CHECK(loaded.clouds().has_value() == (key != "clouds"));
+        CHECK(loaded.particles().rain == (key == "particles" ? 0.0F : 0.5F));
         CHECK(loaded.weather().has_value() == (key != "weather"));
         CHECK(loaded.exposure().ev100 == 12.0F);
     }

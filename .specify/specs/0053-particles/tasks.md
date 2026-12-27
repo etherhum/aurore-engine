@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Save the particles in the scene and its weather.
+- [~] T001 — Save the particles in the scene and its weather.
   Weight: heavy
   Host: any
   Depends on: none

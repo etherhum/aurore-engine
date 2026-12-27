@@ -1,5 +1,5 @@
 // 0052:T010 (ADR-0055): the committed cloud scene in the Sandbox project,
-// `projects/Sandbox/Assets/Scenes/cloud_scene.json`: the committed terrain scene under the five
+// `projects/Sandbox/Assets/Scenes/cloud_scene.json`: the committed terrain scene under the six
 // ready weather states, with a sequence that shows each in turn in Play.
 //
 // The hidden case "[.][cloud-scene-generate]" writes it; run it only to change the scene on
@@ -108,7 +108,7 @@ TEST_CASE("The committed cloud scene shows every ready state in turn", "[weather
     REQUIRE(scene.weather().has_value());
     const Weather& weather = *scene.weather();
     CHECK(weather == scene_weather());
-    REQUIRE(weather.states.size() == 5);
+    REQUIRE(weather.states.size() == 6);
     for (std::size_t i = 0; i < weather.states.size(); ++i) {
         INFO(weather.states[i].name);
         const double middle = (static_cast<double>(i) * (kHold + kTransition)) + (kHold * 0.5);

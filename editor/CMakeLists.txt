@@ -53,6 +53,7 @@ add_library(aurore_editor_core STATIC
     menu_bar.cpp
     unsaved_work.cpp
     model_preview.cpp
+    particle_authoring.cpp
     physics_authoring.cpp
     placement.cpp
     play_input.cpp

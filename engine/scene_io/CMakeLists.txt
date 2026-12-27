@@ -7,6 +7,7 @@ add_library(aurore_scene_io STATIC
     src/fog_settings.cpp
     src/wind_settings.cpp
     src/cloud_settings.cpp
+    src/particle_settings.cpp
     src/weather.cpp
     src/scene_migration.cpp
     src/component_serialization.cpp

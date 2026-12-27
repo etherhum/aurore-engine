@@ -83,7 +83,18 @@ Weather ready_weather() {
                                                   .thin_coverage = 0.5F,
                                                   .density = 0.03F},
                                        .fog = fog(0.003F),
-                                       .wind = wind(14.0F, 0.8F)}}},
+                                       .wind = wind(14.0F, 0.8F),
+                                       .particles = {.rain = 0.8F}}},
+                       {.name = "Snow",
+                        .conditions = {.clouds = {.low_coverage = 0.95F,
+                                                  .low_kind = 0.3F,
+                                                  .low_base_height = 700.0F,
+                                                  .low_thickness = 1000.0F,
+                                                  .thin_coverage = 0.5F,
+                                                  .density = 0.03F},
+                                       .fog = fog(0.004F),
+                                       .wind = wind(2.5F, 0.3F),
+                                       .particles = {.snow = 0.7F}}}},
             .current = 1,
             .sequence = {}};
 }
@@ -122,7 +133,8 @@ WeatherConditions weather_at(const Weather& weather, double seconds) {
     const auto weight = static_cast<float>(part * part * (3.0 - 2.0 * part));
     return {.clouds = blend(from.clouds, to.clouds, weight),
             .fog = blend(from.fog, to.fog, weight),
-            .wind = blend(from.wind, to.wind, weight)};
+            .wind = blend(from.wind, to.wind, weight),
+            .particles = blend(from.particles, to.particles, weight)};
 }
 
 } // namespace aurore::world

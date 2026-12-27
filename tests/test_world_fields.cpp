@@ -5,6 +5,7 @@
 #include <aurore/scene_io/component_serialization.hpp>
 #include <aurore/scene_io/environment_settings.hpp>
 #include <aurore/scene_io/fog_settings.hpp>
+#include <aurore/scene_io/particle_settings.hpp>
 #include <aurore/scene_io/sky_settings.hpp>
 #include <aurore/scene_io/weather.hpp>
 #include <aurore/scene_io/wind_settings.hpp>
@@ -108,6 +109,12 @@ json write(const world::CloudSettings& value) {
 }
 auto read(const json& value, const world::CloudSettings& /*as*/) {
     return scene_io::cloud_settings_from_json(value).settings;
+}
+json write(const world::ParticleSettings& value) {
+    return scene_io::particle_settings_to_json(value);
+}
+auto read(const json& value, const world::ParticleSettings& /*as*/) {
+    return scene_io::particle_settings_from_json(value).settings;
 }
 json write(const world::WeatherStep& value) {
     return scene_io::weather_to_json({.states = {{}}, .sequence = {value}}).at("sequence").at(0);
@@ -247,8 +254,9 @@ TEST_CASE("the described fields are the keys of the scene files, with their limi
         check_owner(world::FogSettings{});
         check_owner(world::WindSettings{});
     }
-    SECTION("the clouds and the steps of the weather") {
+    SECTION("the clouds, the particles and the steps of the weather") {
         check_owner(world::CloudSettings{});
+        check_owner(world::ParticleSettings{});
         check_owner(world::WeatherStep{}, {"state"});
     }
 }

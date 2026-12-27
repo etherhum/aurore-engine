@@ -76,6 +76,7 @@
 #include "light_marker.hpp"
 #include "material_authoring.hpp"
 #include "menu_bar.hpp"
+#include "particle_authoring.hpp"
 #include "placement.hpp"
 #include "play_input.hpp"
 #include "play_session.hpp"
@@ -412,6 +413,10 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         },
         [this] { return play_session_.playing(); });
     register_weather_commands(
+        commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
+        [this]() -> EditHistory& { return active_history(); },
+        [this] { return play_session_.playing(); });
+    register_particle_commands(
         commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
         [this]() -> EditHistory& { return active_history(); },
         [this] { return play_session_.playing(); });

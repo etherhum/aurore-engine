@@ -143,3 +143,7 @@ The pure v5 to v6 migration replaces ignored `guid` keys with deterministic valu
 ## Amendment (2026-12-26): scene version 7, clouds and weather
 
 [ADR-0055](ADR-0055-volumetric-clouds.md) Decision 8. As implemented in 0052:T002: `kSceneFileVersion` is 7, with two optional root entries. `clouds` holds one number per member of `world::CloudSettings`. `weather` holds `states` (each a `name` with `clouds`, `fog` and `wind` written as the root entries of these names), `current` and `sequence` (steps with `state`, `hold` and `transition`; both references are indices of `states`). A malformed entry gives one warning and is dropped whole. The version 6 to 7 migration changes only the version and drops stray keys of these names. Older builds refuse version 7.
+
+## Amendment (2026-12-27): scene version 8, particles
+
+[ADR-0056](ADR-0056-particles.md) Decision 7. As implemented in 0053:T001: `kSceneFileVersion` is 8, with an optional entry `particles` in the scene and in each weather state, one member per member of `world::ParticleSettings`. The scene's entry is written only when it is not the default; a state always has one. A malformed scene entry gives one warning and is dropped; in a state it drops the whole weather, as its other parts do. The version 7 to 8 migration changes only the version and drops stray keys of this name, so every amount is 0. Older builds refuse version 8.
