@@ -67,7 +67,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 2, grass 143 or 144 from run to run and grass_low 124 stay within KI-0029. All pass with shader validation. Not run: Vulkan on Windows (T010). The size, number and opacity of the drops are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/90
 
-- [ ] T005 — Wet the surfaces.
+- [~] T005 — Wet the surfaces.
   Weight: heavy
   Host: mac
   Depends on: T004
