@@ -41,6 +41,9 @@ struct ParticleInput {
     // walks. Empty outside Play.
     std::span<const GrassPusher> pushers{};
     float feet_height = 0.0F;
+    // The scene under the camera is another than in the last frame (a load, Play or Stop): the
+    // leaves start anew, spread as if they had fallen for long.
+    bool restart = false;
 };
 
 // The clock moves the particles by at most this much in a frame (s), so a pause makes no jump.

@@ -174,6 +174,50 @@ TEST_CASE("a character's velocity comes from its trail", "[scene_renderer][leave
               .feet_radius == 0.0F);
 }
 
+TEST_CASE("the leaves start anew with the scene and after a jump of the camera, not after an edit",
+          "[scene_renderer][leaves]") {
+    test::CountingDevice device;
+    device.enable_frames(true);
+    SceneRendererDesc desc;
+    desc.color_format = rhi::Format::R8G8B8A8_SRGB;
+    SceneRenderer renderer(device, desc);
+    const Plants plants;
+    VegetationInput vegetation = plants.input();
+    ParticleInput particles{.leaves = 0.1F};
+    FrameInput input;
+    input.camera.aspect = 1.0F;
+    input.render_width = 64;
+    input.render_height = 64;
+    input.vegetation = &vegetation;
+    input.particles = &particles;
+    const auto spread = [&] {
+        test::ViewGraph graph(device);
+        renderer.begin_frame(input);
+        REQUIRE(device.render_frame(
+            [&](rhi::CommandList& cmd) { graph.record(renderer, cmd, ViewDesc{}); }));
+        REQUIRE(renderer.frame_stats().leaves > 0);
+        return renderer.frame_stats().leaves_spread;
+    };
+    CHECK(spread());
+    CHECK_FALSE(spread());
+
+    // Play and Stop show a copy of the scene, with the same plants.
+    particles.leaves = 0.6F;
+    particles.restart = true;
+    CHECK(spread());
+    particles.restart = false;
+    CHECK_FALSE(spread());
+
+    input.camera.position.x += 2.0F * kLeafCameraJump;
+    CHECK(spread());
+
+    // Another weather, and a plant more.
+    particles.leaves = 1.0F;
+    input.reset_fog_history = true;
+    vegetation.revision = 2;
+    CHECK_FALSE(spread());
+}
+
 TEST_CASE("a frame has the passes of the leaves only where some can fall",
           "[scene_renderer][leaves]") {
     test::CountingDevice device;

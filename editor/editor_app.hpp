@@ -219,6 +219,7 @@ private:
     EnvironmentState environment_state_;
     PlaySession play_session_;
     bool reset_fog_history_ = true;
+    bool restart_particles_ = true; // with the next frame: the scene is another
     // An edit of these drops the histories of the fog and the clouds.
     std::optional<world::CloudSettings> last_clouds_;
     std::optional<world::FogSettings> last_fog_;

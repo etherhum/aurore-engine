@@ -231,6 +231,7 @@ struct FrameStats {
     std::uint32_t particles = 0;
     // The leaves it has slots for around the camera, in the air and on the ground.
     std::uint32_t leaves = 0;
+    bool leaves_spread = false; // they all start anew
     // This frame has the map from above (ADR-0056 Decision 3), and draws it again.
     bool cover_active = false;
     bool cover_drawn = false;
