@@ -76,7 +76,7 @@ struct GrassQuality {
 struct ParticleQuality {
     std::uint32_t dust_slots = 16384;
     std::uint32_t pollen_slots = 2048;
-    std::uint32_t leaf_slots = 4096;
+    std::uint32_t leaf_slots = 8192;
     std::uint32_t rain_slots = 32768;
     std::uint32_t snow_slots = 65536;
     std::uint32_t cover_size = 1024; // texels per side of the map

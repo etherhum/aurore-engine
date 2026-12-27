@@ -99,11 +99,11 @@ TEST_CASE("a crown fills the box of a tree's leaves", "[scene_renderer][leaves]"
 }
 
 TEST_CASE("the crowns of a frame are the nearest, in a fixed order", "[scene_renderer][leaves]") {
-    const std::vector<LeafCrown> some{crown_at(100.0F, 1.0F), crown_at(31.0F, 2.0F),
+    const std::vector<LeafCrown> some{crown_at(100.0F, 1.0F), crown_at(21.0F, 2.0F),
                                       crown_at(-5.0F, 1.0F)};
     const std::vector<LeafCrown> near = crowns_near(some, core::Vec3{0.0F, 300.0F, 0.0F});
     REQUIRE(near.size() == 2); // the first is out of range, the second reaches into it
-    CHECK(near[0].center[0] == 31.0F);
+    CHECK(near[0].center[0] == 21.0F);
     CHECK(near[0].share == Approx(0.8F));
     CHECK(near[1].share == 1.0F);
     CHECK(leaves_on(near) == Approx(kLeavesPerSquareMetre * 5.0F * glm::pi<float>()));

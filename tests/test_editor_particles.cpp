@@ -79,7 +79,9 @@ TEST_CASE("the particles command sets the scene's own, or those of the current w
 
     editor::enable_scene_weather(f.scene, f.history, true);
     CHECK(commands.run("particles.set", {{"pollen", 0.75}}).ok());
-    CHECK(f.scene.weather()->states[1].conditions.particles == ParticleSettings{.pollen = 0.75F});
+    ParticleSettings current = world::ready_weather().states[1].conditions.particles;
+    current.pollen = 0.75F;
+    CHECK(f.scene.weather()->states[1].conditions.particles == current);
     CHECK(f.scene.particles() == own);
     REQUIRE(f.history.undo(f.scene, f.selection));
     CHECK(f.scene.weather() == world::ready_weather());
@@ -111,7 +113,7 @@ TEST_CASE("the renderer gets the scene's particles, or its weather's, with the w
     CHECK(own.wind_gustiness == 0.75F);
 
     world::Weather weather = world::ready_weather();
-    weather.states[weather.current].conditions.particles.dust = 0.125F;
+    weather.states[weather.current].conditions.particles = {.dust = 0.125F};
     weather.states[weather.current].conditions.wind.velocity = {7.0F, 0.0F, 0.0F};
     scene.set_weather(weather);
     const auto now = editor::particle_input_for(editor::scene_air(scene));

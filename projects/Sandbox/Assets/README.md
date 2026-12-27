@@ -248,6 +248,14 @@ under the five ready weather states. In Play a sequence shows each for 20 s and 
 the next; in the editor the Weather section of the Sky panel chooses one. The generator in
 `tests/test_cloud_scene.cpp` rebuilds it byte for byte with its two terrain sidecar files.
 
+### `Scenes/particle_scene.json` (0053:T009, ADR-0056)
+
+Added 2026-12-27, project-authored from the content above. `Scenes/vegetation_scene.json` without its
+grass, with a grove of its trees around the player, a shelter (four posts and a roof) and the ready
+weather states in autumn colours, with thinner clouds in the storm and the snow. In Play a sequence
+goes from calm to a storm to snow and back in 95 s. The generator in `tests/test_particle_scene.cpp`
+rebuilds it byte for byte with its three sidecar files.
+
 ## Environments (0024:T002, ADR-0023 sections 1 and 2)
 
 Added 2026-11-28. An environment asset is a Radiance `.hdr` file (RGBE, run-length encoded,

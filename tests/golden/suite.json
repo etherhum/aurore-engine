@@ -80,5 +80,32 @@
       {"name":"camera.set","args":{"target":[0,1700,0],"distance":16,"yaw":0.6,"pitch":0.05}},
       {"name":"weather.choose","args":{"state":"Scattered"}}
     ]
+  },
+  "particles_calm": {
+    "scene": "particle_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "windows_pending": "0053:T010",
+    "metal": {"max_changed": 50, "max_error": 8},
+    "commands": [
+      {"name":"camera.set","args":{"target":[-3.5,0.8,-6],"distance":6,"yaw":0.5,"pitch":0.15}},
+      {"name":"weather.choose","args":{"state":"Few clouds"}}
+    ]
+  },
+  "particles_rain": {
+    "scene": "particle_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "windows_pending": "0053:T010",
+    "metal": {"max_changed": 50, "max_error": 8},
+    "commands": [
+      {"name":"camera.set","args":{"target":[3.5,1.0,-6],"distance":8,"yaw":-0.5,"pitch":0.3}},
+      {"name":"weather.choose","args":{"state":"Stormy"}}
+    ]
+  },
+  "particles_snow": {
+    "scene": "particle_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "windows_pending": "0053:T010",
+    "metal": {"max_changed": 50, "max_error": 8},
+    "commands": [
+      {"name":"camera.set","args":{"target":[-3.5,0.8,-6],"distance":6,"yaw":0.5,"pitch":0.15}},
+      {"name":"weather.choose","args":{"state":"Snow"}}
+    ]
   }
 }

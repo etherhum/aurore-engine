@@ -52,6 +52,23 @@ Median GPU time of a frame in ms, with the lowest and highest run in brackets. 2
 | grass | 1.41 | 1.72 |
 | terrain | 2.01 | 2.20 |
 
+## Particles
+
+0053:T009, 2026-12-27, on AC power, `macos-release`: median GPU time of a frame in ms at 1920x1080 in `particle_scene.json`, among the trees, with and without all particles and the wet ground.
+
+| Weather, quality | With | Without |
+| --- | --- | --- |
+| Few clouds, High | 17.1 | 16.9 |
+| Stormy, High | 20.9 | 19.0 |
+| Snow, High | 19.0 | 18.5 |
+| Stormy, Low | 11.5 | 10.1 |
+| Stormy, Medium | 16.3 | 14.4 |
+| Stormy, Ultra | 32.4 | 27.7 |
+
+- **The storm at High:** wet ground 1.4, leaves 0.5, rain 0.2. The maps from above take 0.4 when they are drawn, which is not every frame.
+- **The scene misses the 8.33 ms goal without any particle.** Its leafy trees cost the time: with firs alone a frame takes 7.4 ms, and a forest of 108 trees took 26 ms.
+- Taken from the passes' GPU timers over 240 to 300 frames of a scenario, one run each. The `foliage` view gives 6.7 ms this way, near the 6.3 ms of the first table.
+
 ## Method
 
 A temporary patch logged the CPU and GPU times of each frame and drew into a texture instead of the window, so that nothing waited for the display.

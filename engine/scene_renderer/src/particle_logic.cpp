@@ -78,8 +78,8 @@ constexpr std::array<ParticleKind, kParticleKindCount> kKinds = {{
     // sun, but less than dust.
     {.albedo = {0.95F, 0.97F, 1.0F},
      .anisotropy = 0.3F,
-     .box_size = 20.0F,
-     .radius = 0.012F,
+     .box_size = 17.0F,
+     .radius = 0.013F,
      .fall_speed = 1.0F,
      .turbulence = 0.7F,
      .drift_share = 1.0F,

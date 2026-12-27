@@ -50,7 +50,7 @@ TEST_CASE("Golden fixtures have full resolution LFS images and Sandbox scenes", 
     const auto suite = nlohmann::json::parse(std::ifstream(folder / "suite.json"));
     REQUIRE(suite.is_object());
     REQUIRE(suite.size() >= 8);
-    REQUIRE(suite.size() <= 12);
+    REQUIRE(suite.size() <= 16);
     for (const auto& [name, fixture] : suite.items()) {
         CAPTURE(name);
         const auto scene = fixture.at("scene").get<std::string>();

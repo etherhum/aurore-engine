@@ -407,7 +407,7 @@ TEST_CASE("A golden update on a Mac writes its own set only", "[cli][golden]") {
 
     const auto updated = repository.run({image}, {"golden", "update"});
     CHECK(updated.code == 0);
-    CHECK(updated.reply.at("updated").size() == 12);
+    CHECK(updated.reply.at("updated").size() == 15);
     CHECK(content(golden / "metal/noon.png") == content(FakeRepository::image("noon")));
     CHECK(content(golden / "metal/fog.png") == content(FakeRepository::image("noon")));
     CHECK(content(golden / "noon.png") == content(FakeRepository::image("sunset")));

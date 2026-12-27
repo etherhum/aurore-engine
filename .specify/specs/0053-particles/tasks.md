@@ -122,7 +122,7 @@ Status: APPROVED
   Scenario: in Play, without grass, leaves rise beside a character that walks under a tree and settle behind it, without a message of Metal validation. Not run: the golden cases, which have no leaves and no Play; Vulkan on Windows (T010). Reach, speeds and heights are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/94
 
-- [ ] T009 — Set the look, with a particle scene.
+- [x] T009 — Set the look, with a particle scene.
   Weight: heavy
   Host: mac
   Depends on: T008
@@ -131,8 +131,10 @@ Status: APPROVED
   Read: tests/golden/suite.json, docs/performance/mac-frame-times.md, the test that generates cloud_scene.json.
   Acceptance: The human accepts dust, leaves, rain, wet ground and snow in motion, and the references. The human sees the frame times.
   Validation: M, MG with the new cases, U watched by the human, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `6e491fb8`, M2 Pro, macos-debug: the 1177 tests of scene_renderer, editor and world pass, and on the GPU, under Metal shader validation, those of particles, leaves and the map from above. The maintainer watched the scene in a Release editor and accepted the look, the three references and the frame times. clang-format is clean and clang-tidy has no error on the changed units.
+  Golden: nine of the twelve earlier cases change no pixel; foliage 1, grass 144 and grass_low 125 stay within KI-0029. Of the new ones calm and snow repeat exactly, and rain differs by up to 10 pixels, by one level; the three allow 50 pixels and 8 levels. A Play sequence through calm, storm and snow runs without a message. Leaves that gathered along the edge of a roof were fixed here.
+  Times at High, 1920x1080, with and without particles: calm 17.1 and 16.9 ms, storm 20.9 and 19.0, snow 19.0 and 18.5; every level is in mac-frame-times.md. The scene misses 8.33 ms because of its leafy trees. Not run: Vulkan on Windows (T010).
+  PR: https://github.com/etherhum/aurore-engine/pull/95
 
 - [ ] T010 — Prove the particles on Windows.
   Weight: heavy

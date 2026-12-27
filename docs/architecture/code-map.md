@@ -51,7 +51,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
 | `stb_image` | - | 1 | 7 | <1k |
-| `world` | core, ecs, physics_types | 25 | 2961 | 37k |
+| `world` | core, ecs, physics_types | 25 | 2962 | 37k |
 
 ### Other trees
 
@@ -60,8 +60,8 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 202 | 28990 | 348k |
 | `tools/` | 38 | 4144 | 47k |
 | `samples/` | 6 | 1943 | 27k |
-| `tests/` | 241 | 74745 | 948k |
-| `shaders/` | 98 | 7785 | 102k |
+| `tests/` | 242 | 75019 | 951k |
+| `shaders/` | 98 | 7788 | 102k |
 
 ### Most-included project headers
 
@@ -69,18 +69,18 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/world/components.hpp` | 96 |
-| `aurore/scene_io/scene.hpp` | 84 |
+| `aurore/world/components.hpp` | 97 |
+| `aurore/scene_io/scene.hpp` | 85 |
 | `aurore/core/logging.hpp` | 68 |
 | `editor/edit_history.hpp` | 64 |
-| `aurore/core/utf8.hpp` | 60 |
+| `aurore/core/utf8.hpp` | 61 |
 | `aurore/rhi/device.hpp` | 60 |
-| `aurore/core/math.hpp` | 57 |
-| `aurore/core/asset_id.hpp` | 56 |
+| `aurore/core/math.hpp` | 58 |
+| `aurore/core/asset_id.hpp` | 57 |
 | `aurore/ecs/registry.hpp` | 55 |
 | `editor/selection_state.hpp` | 51 |
-| `aurore/ecs/view.hpp` | 42 |
-| `editor/scene_assets.hpp` | 38 |
+| `aurore/ecs/view.hpp` | 43 |
+| `aurore/ecs/name.hpp` | 38 |
 
 ### Largest source files
 
