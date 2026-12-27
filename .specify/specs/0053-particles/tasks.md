@@ -39,7 +39,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 2, grass 143 and grass_low 124 stay within KI-0029. All pass again with shader validation. Not run: Vulkan on Windows (T010). The size and number of the specks are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/88
 
-- [~] T003 — See the scene from above.
+- [x] T003 — See the scene from above.
   Weight: heavy
   Host: mac
   Depends on: T002
@@ -48,8 +48,10 @@ Status: APPROVED
   Read: engine/scene_renderer/src/features/shadow_feature.cpp, engine/scene_renderer/src/vegetation_logic.cpp, shaders/vegetation_cull.comp.slang, shaders/layouts/vegetation.slang, KI-0024.
   Acceptance: The map gives the height of ground, roofs and crowns at test points. It does not swim when the camera moves, and is not drawn again while nothing changes. The twelve present cases change no pixel.
   Validation: M with -L scene_renderer and -L gpu_layouts, MG, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `dd1f4432`, M2 Pro, macos-debug: the 267 tests of scene_renderer and gpu_layouts pass. They cover when the map is drawn again and that a frame without rain, snow or leaves has none. On the GPU, under Metal shader validation, the map gives the height of the ground, the upper of two roofs and a crown at 46 places within 2 mm, and the same heights within 0.2 mm after the camera moved. clang-format is clean. clang-tidy is left to CI.
+  Golden: nine of the twelve cases change no pixel; foliage 2, grass 143 and grass_low 124 are the counts from before this task (KI-0029). All pass again with shader validation. These runs came before the last change, which only acts when the device refuses the larger plant buffer and has its own test.
+  Captures of the map in the vegetation and fog scenes, the second also with rain set: no validation message. Not run: Vulkan on Windows (T010).
+  PR: https://github.com/etherhum/aurore-engine/pull/89
 
 - [ ] T004 — Let it rain.
   Weight: heavy

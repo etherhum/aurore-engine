@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0053-particles
 - Task: 0053:T003
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0053-t003-map-from-above
-- Integration base: d0af5e427432efdb12a4a8c3e22e2f1233331813
+- Integration base: 6c6de6697c71dd8952a9525761eee0b3f7999740
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0053:T003 (See the scene from above) [Host: mac] on branch `feature/0053-t003-map-from-above`.
+- Resume: Run `/next`: deliver 0053:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t003-map-from-above`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0053:T003 (See the scene from above) [Host: mac] on branch `feature/0053-t003-map-from-above`.
+**Only allowed action:** `/next` — deliver 0053:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0053-t003-map-from-above`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
