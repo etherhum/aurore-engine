@@ -288,6 +288,9 @@ public:
     // The scene's clouds (ADR-0055), the same. nullopt is "no clouds".
     void record_clouds(const std::optional<world::CloudSettings>& before,
                        const std::optional<world::CloudSettings>& after);
+    // The scene's particles (ADR-0056), the same.
+    void record_particles(const world::ParticleSettings& before,
+                          const world::ParticleSettings& after);
     // The scene's weather (ADR-0055 Decision 7), the same. nullopt is "no weather".
     void record_weather(const std::optional<world::Weather>& before,
                         const std::optional<world::Weather>& after);
@@ -483,18 +486,17 @@ private:
         std::vector<std::uint8_t> before;
         std::vector<std::uint8_t> after;
     };
-    using Entry =
-        std::variant<ComponentEdit<world::Transform>, ComponentEdit<world::MeshRenderer>,
-                     ComponentEdit<world::Light>, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
-                     MaterialAssignmentEdit, MaterialEdit,
-                     SettingEdit<std::optional<world::EnvironmentSettings>>,
-                     SettingEdit<world::ExposureSettings>,
-                     SettingEdit<std::optional<world::SkySettings>>,
-                     SettingEdit<std::optional<world::FogSettings>>,
-                     SettingEdit<std::optional<world::CloudSettings>>,
-                     SettingEdit<std::optional<world::Weather>>, SettingEdit<world::WindSettings>,
-                     PhysicsEdit, TerrainEdit, TerrainHeightsEdit, TerrainWeightsEdit,
-                     VegetationEdit, VegetationInstancesEdit>;
+    using Entry = std::variant<
+        ComponentEdit<world::Transform>, ComponentEdit<world::MeshRenderer>,
+        ComponentEdit<world::Light>, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
+        MaterialAssignmentEdit, MaterialEdit,
+        SettingEdit<std::optional<world::EnvironmentSettings>>,
+        SettingEdit<world::ExposureSettings>, SettingEdit<std::optional<world::SkySettings>>,
+        SettingEdit<std::optional<world::FogSettings>>,
+        SettingEdit<std::optional<world::CloudSettings>>, SettingEdit<world::ParticleSettings>,
+        SettingEdit<std::optional<world::Weather>>, SettingEdit<world::WindSettings>, PhysicsEdit,
+        TerrainEdit, TerrainHeightsEdit, TerrainWeightsEdit, VegetationEdit,
+        VegetationInstancesEdit>;
 
     struct Stored {
         Entry entry;
@@ -512,8 +514,9 @@ private:
     void end_group() noexcept;
     void push(Entry entry);
     void evict() noexcept;
-    // Records one scene-level setting change (environment, exposure, sky, fog, clouds, weather or
-    // wind), merging into the open environment interaction's entry while it is the newest.
+    // Records one scene-level setting change (environment, exposure, sky, fog, clouds, particles,
+    // weather or wind), merging into the open environment interaction's entry while it is the
+    // newest.
     template <typename Value> void record_setting(const Value& before, const Value& after);
     bool replay(scene_io::Scene& current_scene, SelectionState& selection, bool undoing);
     // One entry. Adds the entity that it affected to `affected`: null when it left none.

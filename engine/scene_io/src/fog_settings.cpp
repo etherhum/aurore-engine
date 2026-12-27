@@ -8,29 +8,6 @@ namespace aurore::scene_io {
 
 namespace {
 
-// Reads the optional three-number array `key` of `object` into `out` when every channel lies in
-// [low, high]; returns false when it is present and does not.
-bool read_triple(const nlohmann::json& object, const char* key, float low, float high,
-                 std::array<float, 3>& out) {
-    const auto member = object.find(key);
-    if (member == object.end()) {
-        return true;
-    }
-    if (!member->is_array() || member->size() != out.size()) {
-        return false;
-    }
-    std::array<float, 3> values{};
-    for (std::size_t channel = 0; channel < values.size(); ++channel) {
-        const std::optional<float> number = finite_number((*member)[channel]);
-        if (!number.has_value() || *number < low || *number > high) {
-            return false;
-        }
-        values[channel] = *number;
-    }
-    out = values;
-    return true;
-}
-
 FogParse malformed(const char* error) {
     return {.settings = std::nullopt, .error = error};
 }

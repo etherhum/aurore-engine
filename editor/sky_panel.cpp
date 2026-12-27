@@ -12,6 +12,7 @@
 #include "fog_authoring.hpp"
 #include "inspector_fields.hpp"
 #include "kit/widgets.hpp"
+#include "particle_authoring.hpp"
 #include "sky_authoring.hpp"
 #include "weather_authoring.hpp"
 
@@ -174,6 +175,19 @@ void draw_clouds_section(scene_io::Scene& scene, EditHistory& history) {
     }
 }
 
+void draw_particles_section(scene_io::Scene& scene, EditHistory& history) {
+    if (!kit::section("Particles")) {
+        return;
+    }
+    const kit::Scope id = kit::ids("particles");
+    if (replaced_by_weather(scene)) {
+        return;
+    }
+    draw_setting_fields<world::ParticleSettings>(
+        scene, history, [&] { return scene.particles(); }, &set_scene_particles);
+    kit::hint("The particles drift with the wind below.");
+}
+
 void draw_weather_section(scene_io::Scene& scene, EditHistory& history) {
     if (!kit::section("Weather")) {
         return;
@@ -183,8 +197,8 @@ void draw_weather_section(scene_io::Scene& scene, EditHistory& history) {
     if (kit::checkbox("Weather", weather_on)) {
         enable_scene_weather(scene, history, weather_on);
     }
-    kit::tooltip("States that set the clouds, the fog and the wind together, in place of the "
-                 "scene's own.");
+    kit::tooltip("States that set the clouds, the fog, the wind and the particles together, in "
+                 "place of the scene's own.");
     if (!scene.weather().has_value()) {
         return;
     }
@@ -217,6 +231,12 @@ void draw_weather_section(scene_io::Scene& scene, EditHistory& history) {
             draw_weather_fields<world::WindSettings>(
                 scene, history, [&](world::Weather& weather) -> world::WindSettings& {
                     return conditions(weather).wind;
+                });
+        }
+        if (const kit::Scope open = kit::tree("Particles")) {
+            draw_weather_fields<world::ParticleSettings>(
+                scene, history, [&](world::Weather& weather) -> world::ParticleSettings& {
+                    return conditions(weather).particles;
                 });
         }
     }

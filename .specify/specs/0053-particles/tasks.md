@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Save the particles in the scene and its weather.
+- [x] T001 — Save the particles in the scene and its weather.
   Weight: heavy
   Host: any
   Depends on: none
@@ -20,8 +20,10 @@ Status: APPROVED
   Read: engine/world/include/aurore/world/weather.hpp, engine/scene_io/src/scene_migration.cpp, engine/scene_io/src/weather.cpp, engine/world/include/aurore/world/fields.hpp, editor/sky_panel.cpp, editor/weather_authoring.hpp.
   Acceptance: A version 7 scene loads unchanged, with every amount at 0. Settings survive save, load, undo, Play and Stop. A malformed entry gives one warning and is dropped. Amounts are continuous over a weather sequence.
   Validation: M with -L scene_io, -L world and -L editor, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-27, `b672866e`, M2 Pro, macos-debug: the 1067 tests of scene_io, world and editor pass (migration from 7, round trip, malformed entries, blending, undo, Play copy). clang-format is clean. clang-tidy is left to CI.
+  Live editor with Metal validation: the section, `particles.set`, undo, redo, Play, Stop, save and load keep the values; the command is refused while a sequence plays. The three cloud golden cases change no pixel; the others were not run, since nothing is drawn. No Windows run (CI only).
+  Found: KI-0031, a crash of M36 when a scene without a sky replaces the cloud scene. Fixed apart, in PR 85.
+  PR: https://github.com/etherhum/aurore-engine/pull/84
 
 - [ ] T002 — Draw dust and pollen.
   Weight: heavy

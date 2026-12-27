@@ -522,6 +522,65 @@ template <> std::span<const Field<CloudSettings>> fields_of<CloudSettings>() {
     return kFields;
 }
 
+template <> std::span<const Field<ParticleSettings>> fields_of<ParticleSettings>() {
+    using Owner = ParticleSettings;
+    static constexpr std::array<Field<Owner>, 7> kFields{{
+        {.name = "dust",
+         .label = "Dust",
+         .member = &Owner::dust,
+         .help = "Fine specks that drift with the wind and shine in the sun.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne,
+         .decimals = 2,
+         .slider = true},
+        {.name = "pollen",
+         .label = "Pollen",
+         .member = &Owner::pollen,
+         .help = "Larger, lighter specks than dust.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne,
+         .decimals = 2,
+         .slider = true},
+        {.name = "leaves",
+         .label = "Leaves",
+         .member = &Owner::leaves,
+         .help = "Leaves that fall from the trees near the camera and lie on the ground.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne,
+         .decimals = 2,
+         .slider = true},
+        {.name = "rain",
+         .label = "Rain",
+         .member = &Owner::rain,
+         .help = "Rain, which wets what lies under the open sky.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne,
+         .decimals = 2,
+         .slider = true},
+        {.name = "snow",
+         .label = "Snow",
+         .member = &Owner::snow,
+         .help = "Flakes that fall slowly.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne,
+         .decimals = 2,
+         .slider = true},
+        {.name = "leaf_color_first",
+         .label = "Leaf color, first",
+         .member = ColorMember<Owner>{&Owner::leaf_color_first},
+         .help = "Each leaf has a colour between the two.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne},
+        {.name = "leaf_color_second",
+         .label = "Leaf color, second",
+         .member = ColorMember<Owner>{&Owner::leaf_color_second},
+         .help = "Each leaf has a colour between the two.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne},
+    }};
+    return kFields;
+}
+
 template <> std::span<const Field<WeatherStep>> fields_of<WeatherStep>() {
     static constexpr std::array<Field<WeatherStep>, 2> kFields{{
         {.name = "hold",

@@ -10,16 +10,16 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M36
-- Feature: 0052-volumetric-clouds
-- Task: 0052:T012
+- Milestone: M37
+- Feature: 0053-particles
+- Task: 0053:T001
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0052-t012-converge
-- Integration base: 533ecd7b4bcdd493f6cae6f9173f9fcab26fd465
+- Branch: feature/0053-t001-particle-data
+- Integration base: c751cef78661c13076f597f3e8dcbe430f5ed97f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0052:T012's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0052-t012-converge`); once it is MERGED, M37 opens with 0053:T001 (Save the particles in the scene and its weather).
+- Resume: Run `/next`: deliver 0053:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0053-t001-particle-data`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0052:T012's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0052-t012-converge`); once it is MERGED, M37 opens with 0053:T001 (Save the particles in the scene and its weather).
+**Only allowed action:** `/next` — deliver 0053:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0053-t001-particle-data`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

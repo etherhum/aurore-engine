@@ -62,30 +62,30 @@ TEST_CASE("the states are renamed, chosen, added and removed, one undo step each
     CHECK(editor::rename_weather_state(f.scene, f.history, 1, "Morning"));
     CHECK(f.weather().states[1].name == "Morning");
     CHECK_FALSE(editor::rename_weather_state(f.scene, f.history, 1, ""));
-    CHECK_FALSE(editor::rename_weather_state(f.scene, f.history, 5, "None"));
+    CHECK_FALSE(editor::rename_weather_state(f.scene, f.history, 6, "None"));
     CHECK(editor::choose_weather_state(f.scene, f.history, 4));
-    CHECK_FALSE(editor::choose_weather_state(f.scene, f.history, 5));
+    CHECK_FALSE(editor::choose_weather_state(f.scene, f.history, 6));
     CHECK(f.weather().current == 4);
 
     CHECK(editor::add_weather_state(f.scene, f.history));
-    REQUIRE(f.weather().states.size() == 6);
-    CHECK(f.weather().current == 5);
-    CHECK(f.weather().states[5].name == "Stormy copy");
-    CHECK(f.weather().states[5].conditions == f.weather().states[4].conditions);
+    REQUIRE(f.weather().states.size() == 7);
+    CHECK(f.weather().current == 6);
+    CHECK(f.weather().states[6].name == "Stormy copy");
+    CHECK(f.weather().states[6].conditions == f.weather().states[4].conditions);
     CHECK(f.history.undo_count() == steps + 3);
 
     // The steps of a removed state go with it, and the others keep naming theirs.
     Weather weather = f.weather();
-    weather.sequence = {{.state = 0}, {.state = 2}, {.state = 5}};
+    weather.sequence = {{.state = 0}, {.state = 2}, {.state = 6}};
     editor::set_scene_weather(f.scene, f.history, weather);
     CHECK(editor::remove_weather_state(f.scene, f.history, 2));
     REQUIRE(f.weather().sequence.size() == 2);
     CHECK(f.weather().sequence[0].state == 0);
-    CHECK(f.weather().sequence[1].state == 4);
-    CHECK(f.weather().states[4].name == "Stormy copy");
+    CHECK(f.weather().sequence[1].state == 5);
+    CHECK(f.weather().states[5].name == "Stormy copy");
+    CHECK(f.weather().current == 5);
+    CHECK(editor::remove_weather_state(f.scene, f.history, 5)); // the last one, and current
     CHECK(f.weather().current == 4);
-    CHECK(editor::remove_weather_state(f.scene, f.history, 4)); // the last one, and current
-    CHECK(f.weather().current == 3);
     REQUIRE(f.history.undo(f.scene, f.selection));
     REQUIRE(f.history.undo(f.scene, f.selection));
     CHECK(f.scene.weather() == weather);
@@ -100,13 +100,13 @@ TEST_CASE("the states are renamed, chosen, added and removed, one undo step each
 TEST_CASE("the sequence gets a step in the next state, and loses one", "[editor][weather]") {
     Fixture f;
     editor::enable_scene_weather(f.scene, f.history, true);
-    REQUIRE(editor::choose_weather_state(f.scene, f.history, 3));
+    REQUIRE(editor::choose_weather_state(f.scene, f.history, 4));
     for (int i = 0; i < 3; ++i) {
         CHECK(editor::add_weather_step(f.scene, f.history));
     }
     REQUIRE(f.weather().sequence.size() == 3);
-    CHECK(f.weather().sequence[0].state == 3);
-    CHECK(f.weather().sequence[1].state == 4);
+    CHECK(f.weather().sequence[0].state == 4);
+    CHECK(f.weather().sequence[1].state == 5);
     CHECK(f.weather().sequence[2].state == 0);
     CHECK(editor::remove_weather_step(f.scene, f.history, 1));
     CHECK_FALSE(editor::remove_weather_step(f.scene, f.history, 2));
@@ -192,11 +192,12 @@ TEST_CASE("the weather commands choose a state, except where a sequence sets it"
     CHECK(f.weather().current == 3);
     CHECK(commands.run("weather.choose", {{"state", "Hail"}}).status ==
           editor::CommandStatus::Failed);
+    CHECK(commands.run("weather.choose", {{"state", "Stormy"}}).ok());
     CHECK(commands.run("weather.next").ok());
     CHECK(commands.run("weather.next").data.at("state") == "Clear");
     CHECK(f.weather().current == 0);
     CHECK(commands.run("weather.previous").ok());
-    CHECK(f.weather().current == 4);
+    CHECK(f.weather().current == 5);
     REQUIRE(f.history.undo(f.scene, f.selection));
     CHECK(f.weather().current == 0);
 

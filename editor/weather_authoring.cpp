@@ -1,38 +1,23 @@
 #include "weather_authoring.hpp"
 
-#include <aurore/world/fields.hpp>
-
 #include <algorithm>
-#include <cmath>
 #include <string>
 #include <utility>
 
+#include "clamp_numbers.hpp"
 #include "command_registry.hpp"
 
 namespace aurore::editor {
 
 namespace {
 
-// Brings every number of `owner` into the range the scene loader accepts; false when one is not
-// finite.
-template <typename Owner> bool clamp_numbers(Owner& owner) {
-    for (const world::Field<Owner>& field : world::fields_of<Owner>()) {
-        for (float& number : world::field_numbers(field, owner)) {
-            if (!std::isfinite(number)) {
-                return false;
-            }
-            number = std::clamp(number, field.valid.low, field.valid.high);
-        }
-    }
-    return true;
-}
-
 bool clamp_weather(world::Weather& weather) {
     return std::ranges::all_of(weather.states,
                                [](world::WeatherState& state) {
                                    return clamp_numbers(state.conditions.clouds) &&
                                           clamp_numbers(state.conditions.fog) &&
-                                          clamp_numbers(state.conditions.wind);
+                                          clamp_numbers(state.conditions.wind) &&
+                                          clamp_numbers(state.conditions.particles);
                                }) &&
            std::ranges::all_of(weather.sequence,
                                [](world::WeatherStep& step) { return clamp_numbers(step); });
