@@ -109,7 +109,7 @@ Status: APPROVED
   Golden: nine of the twelve cases change no pixel; foliage 2, grass 144 and grass_low 125 stay within the cases' limits. Not run: Vulkan on Windows (T010). Sizes, numbers and speeds are working values for T009.
   PR: https://github.com/etherhum/aurore-engine/pull/93
 
-- [ ] T008 — Let the character lift leaves.
+- [~] T008 — Let the character lift leaves.
   Weight: light
   Host: mac
   Depends on: T007
