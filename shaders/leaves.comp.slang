@@ -21,9 +21,9 @@ struct PassResources {
 
 ParameterBlock<PassResources> pass;
 
-static const float kRange = 30.0;     // m around the camera; the map holds it
-static const float kRimStart = 24.0;  // from here on a leaf gets smaller
-static const float kLeafLength = 0.07; // m, the mean
+static const float kRange = 20.0;     // m around the camera; the map holds it
+static const float kRimStart = 15.0;  // from here on a leaf gets smaller
+static const float kLeafLength = 0.08; // m, the mean
 static const float kFallSpeed = 1.3;  // m/s
 static const float kAirTurbulence = 0.35; // m/s
 // Near the ground the wind has this part of its speed (scene_renderer::kParticleWindShare).
@@ -47,6 +47,7 @@ static const float kLyingSecondsMin = 20.0;
 static const float kLyingSecondsMax = 60.0;
 static const float kWaitingSeconds = 6.0;
 static const float kFadeSeconds = 1.5; // a leaf that has lain long enough shrinks
+static const float kUnderSeconds = 1.0; // one that flies under a roof or into a wall is gone then
 static const float kArriveSeconds = 2.0; // one that comes back near the end of the range grows
 // Leaves lie as far from the trunk as this many half widths of the crown.
 static const float kLitterReach = 1.3;
@@ -179,6 +180,13 @@ void wait(inout Leaf leaf, float seconds) {
     leaf.lift = 0.0;
 }
 
+void take_off(inout Leaf leaf, float lift) {
+    leaf.state = kLeafFlying;
+    leaf.left = 0.0;
+    leaf.age = 0.0;
+    leaf.lift = lift;
+}
+
 void lie(inout Leaf leaf, float seconds) {
     leaf.state = kLeafLying;
     leaf.left = seconds;
@@ -266,20 +274,19 @@ void fly(inout Leaf leaf, LeafParams params, uint slot) {
     const float speed = length(rate);
     leaf.rotation = normalize(after(turn(rate / max(speed, 1.0e-4), speed * step), leaf.rotation));
 
-    float3 to = leaf.position + leaf.velocity * step;
+    const float3 to = leaf.position + leaf.velocity * step;
     const float rise = max(2.0 * length(to - leaf.position), 0.1); // of a slope that it may meet
-    Ground ground = ground_below(params, to);
-    if (ground.height - to.y > rise) {
-        // A wall, or the edge of a roof: it falls along it.
-        to.xz = leaf.position.xz;
-        leaf.velocity.xz = float2(0.0, 0.0);
-        ground = ground_below(params, to);
-        if (ground.height - to.y > rise) {
-            wait(leaf, kWaitingSeconds * chance.next()); // something came down over it
-            return;
-        }
-    }
+    const Ground ground = ground_below(params, to);
     leaf.position = to;
+    if (leaf.left > 0.0 || ground.height - to.y > rise) {
+        // Under a roof or in a wall: the map from above cannot tell which, nor what is below. It
+        // goes on and shrinks, so that none gather along the edge.
+        leaf.left = (leaf.left > 0.0 ? leaf.left : kUnderSeconds) - step;
+        if (leaf.left <= 0.0) {
+            wait(leaf, kWaitingSeconds * chance.next());
+        }
+        return;
+    }
     if (to.y > ground.height + kRestLift) {
         return;
     }
@@ -311,9 +318,7 @@ bool lifted_by_feet(inout Leaf leaf, LeafParams params, uint slot) {
     const float push = min(speed, kFeetPushMax) * lerp(0.6, 1.2, chance.next());
     const float2 along = push * (0.4 * aside + 0.25 * ahead);
     ++leaf.lives;
-    leaf.state = kLeafFlying;
-    leaf.age = 0.0;
-    leaf.lift = lerp(0.3, 0.7, chance.next());
+    take_off(leaf, lerp(0.3, 0.7, chance.next()));
     leaf.velocity = float3(along.x, 0.6 + 0.3 * push, along.y);
     return true;
 }
@@ -334,9 +339,7 @@ void rest(inout Leaf leaf, LeafParams params, uint slot) {
     const Ground ground = ground_at(leaf.position.xz);
     const float over = leaf.position.y - kRestLift - ground.height;
     if (over > 0.05) {
-        leaf.state = kLeafFlying; // what it lay on is gone
-        leaf.age = 0.0;
-        leaf.lift = 0.0;
+        take_off(leaf, 0.0); // what it lay on is gone
         return;
     }
     if (over < -0.3) {
@@ -355,9 +358,7 @@ void rest(inout Leaf leaf, LeafParams params, uint slot) {
     if (whole && leaf.age > 0.5 + 2.5 * chance.next() &&
         length(ground_wind(params, leaf.position)) > limit) {
         ++leaf.lives;
-        leaf.state = kLeafFlying;
-        leaf.age = 0.0;
-        leaf.lift = lerp(0.6, 1.0, chance.next());
+        take_off(leaf, lerp(0.6, 1.0, chance.next()));
         leaf.velocity = float3(0.0, 0.8, 0.0);
     }
 }
@@ -385,7 +386,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         if (leaf.state == kLeafLying && chance.next() < 0.1) {
             // Some are on their way down.
             leaf.position.y += 0.2 + 3.0 * chance.next();
-            leaf.state = kLeafFlying;
+            take_off(leaf, 0.0);
             leaf.age = 10.0 * chance.next();
         }
     } else if (leaf.state == kLeafNew) {
@@ -398,7 +399,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     } else if (leaf.state == kLeafHanging) {
         leaf.left -= params.time_step;
         if (leaf.left <= 0.0) {
-            leaf.state = kLeafFlying;
+            take_off(leaf, 0.0);
         }
     } else if (leaf.state == kLeafFlying) {
         fly(leaf, params, slot);
@@ -416,7 +417,8 @@ void main(uint3 id : SV_DispatchThreadID) {
         const float shown = leaf.state == kLeafHanging ? 1.0 - leaf.left
                             : leaf.state == kLeafLying
                                 ? saturate(leaf.left / kFadeSeconds) * (1.0 - leaf.lift)
-                                                       : 1.0;
+                            : leaf.left > 0.0 ? leaf.left / kUnderSeconds
+                                              : 1.0;
         leaf.size = kLeafLength * lerp(0.7, 1.3, chance.next()) * saturate(shown) *
                     (1.0 - smoothstep(kRimStart, kRange, away(params, leaf.position))) *
                     saturate(params.in_use - float(slot));

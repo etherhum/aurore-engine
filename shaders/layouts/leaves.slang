@@ -19,7 +19,8 @@ struct Leaf {
     float3 color;    // linear albedo
     uint seed;       // of its shape
     float3 velocity; // m/s
-    float left;      // s, until the state ends: waiting, hanging and lying
+    float left;      // s, until the state ends: waiting, hanging, lying, and flying under a roof,
+                     // else 0 in the air
     uint state;      // kLeaf*
     uint lives;      // counts its beginnings and landings, each with its own chances
     float age;       // s, in the air or on the ground

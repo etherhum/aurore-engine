@@ -22,7 +22,7 @@ static_assert(sizeof(Leaf) == 80);
 static_assert(sizeof(LeafCrown) == 32);
 
 // Leaves live this far around the camera (m), twice kRange of leaves.comp.slang.
-inline constexpr float kLeafRange = 30.0F;
+inline constexpr float kLeafRange = 20.0F;
 // A crown has leaves for this many slots per square metre that it covers.
 inline constexpr float kLeavesPerSquareMetre = 25.0F;
 // A character faster than this (m/s) was put somewhere else.

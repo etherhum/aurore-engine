@@ -90,7 +90,9 @@ float3 turned(float4 q, float3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v
     const float roof = max(abs(p.x) - 10.0, abs(p.z - 11.0) - 3.0);
     const float height = roof < 0.0 ? 6.0 : 0.3 * p.x;
     const float from_feet = params.feet_radius > 0.0 ? distance(p.xz, params.feet.xz) : 1000.0;
-    if (leaf.size > 0.0 && abs(roof) > 0.15 && from_feet > 0.7) {
+    // One that flew under the roof goes on there until it is gone.
+    const bool under = leaf.state == kLeafFlying && leaf.left > 0.0 && leaf.left <= 1.0;
+    if (leaf.size > 0.0 && abs(roof) > 0.15 && from_feet > 0.7 && !under) {
         if (p.y < height - 0.02) seen.wrong |= 1u;
         if (leaf.state == kLeafLying) {
             if (p.y > height + 0.02) seen.wrong |= 2u;
