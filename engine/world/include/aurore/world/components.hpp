@@ -136,35 +136,46 @@ struct MaterialRef {
     core::AssetId material;
 };
 
-// Light kinds an entity can carry (ADR-0020 section 5): spot lights are a later stage (M23).
+// Light kinds an entity can carry (ADR-0020 section 5, ADR-0058).
 // Distinct from lighting::LightType (the GPU array's uint32 tag): `world` does not link
 // `lighting`, and the conversion lives in the editor's per-frame feed code.
 enum class LightType : std::uint8_t {
     Directional = 0,
     Point = 1,
+    Spot = 2,
 };
 
 // A punctual light on an entity that also carries a Transform (ADR-0020 section 5; Unity's Light
-// component, glTF KHR_lights_punctual shape). Data only: a directional light's direction is the
-// world transform's -Z axis (scale ignored) and a point light's position is its translation, both
-// derived by the consumer from the entity's WorldTransform. `color` is linear RGB, `intensity` is
-// physical (ADR-0033 section 5): illuminance in lux for a directional light, luminous intensity in
-// candela for a point light; `range` the point-light radius in meters (ignored for Directional)
-// and `cast_shadows` applies to the one directional light that is the sun. Defaults are the values
-// samples/lighting_demo used before the physical units, times core::kRelativeIntensityScale, so a
-// fresh light looks as it did at the default exposure; use default_light(type) for a type's
-// complete default set.
+// component, glTF KHR_lights_punctual shape). Data only: the direction of a directional light and
+// of a spot is the world transform's -Z axis (scale ignored) and the position of a point light and
+// of a spot is its translation, both derived by the consumer from the entity's WorldTransform.
+// `color` is linear RGB, `intensity` is physical (ADR-0033 section 5): illuminance in lux for a
+// directional light, luminous intensity in candela for a point light and for the middle of a spot;
+// `range` the distance in meters that a point light or a spot reaches, and `cast_shadows` applies
+// to spots and to the one directional light that is the sun. The angles are those of a spot's whole
+// cone, in degrees: full brightness inside the inner one, none outside the outer one, and the inner
+// one never exceeds the outer one. `fog_strength` scales what a point light or a spot adds to the
+// fog, not to surfaces. A type ignores the values it does not name here. The defaults of the
+// directional and the point light are the values samples/lighting_demo used before the physical
+// units, times core::kRelativeIntensityScale, so a fresh light looks as it did at the default
+// exposure; use default_light(type) for a type's complete default set.
 struct Light {
     LightType type = LightType::Directional;
     std::array<float, 3> color{1.0F, 0.97F, 0.92F};
     float intensity = 0.6F * core::kRelativeIntensityScale;
     float range = 0.0F;
     bool cast_shadows = true;
+    float inner_angle_degrees = 30.0F;
+    float outer_angle_degrees = 45.0F;
+    float fog_strength = 1.0F;
+
+    [[nodiscard]] friend bool operator==(const Light&, const Light&) = default;
 };
 
 // The defaults of a freshly created light of `type`, from samples/lighting_demo: its sun (warm
 // white, 0.6 K lux, shadowed) and its point lights (white, 6 K candela, range 2.2 m, no shadow;
-// point-light shadows are out of scope), K = core::kRelativeIntensityScale.
+// point-light shadows are out of scope), K = core::kRelativeIntensityScale. A spot is a point light
+// that reaches 10 m, with a shadow (working values, 0025:T006).
 [[nodiscard]] constexpr Light default_light(LightType type) noexcept {
     if (type == LightType::Point) {
         return Light{.type = LightType::Point,
@@ -172,6 +183,12 @@ struct Light {
                      .intensity = 6.0F * core::kRelativeIntensityScale,
                      .range = 2.2F,
                      .cast_shadows = false};
+    }
+    if (type == LightType::Spot) {
+        return Light{.type = LightType::Spot,
+                     .color = {1.0F, 1.0F, 1.0F},
+                     .intensity = 6.0F * core::kRelativeIntensityScale,
+                     .range = 10.0F};
     }
     return Light{};
 }

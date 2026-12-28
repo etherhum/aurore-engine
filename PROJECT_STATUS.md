@@ -10,16 +10,16 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M51
-- Feature: 0054-skeletal-animation
-- Task: 0054:T010
+- Milestone: M23
+- Feature: 0025-spotlights
+- Task: 0025:T001
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0054-t010-converge
-- Integration base: 56bc0e13d9273ed1bf856241f7bca60a0cf27665
+- Phase: awaiting_verification
+- Branch: feature/0025-t001-spot
+- Integration base: 61f1eb68be2cb36794a230283ed0415092a07465
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0054:T010's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t010-converge`); once it is MERGED, M23 opens with 0025:T001 (Place, aim and save a spotlight).
+- Resume: Run `/next`: continue 0025:T001 (Place, aim and save a spotlight) [Host: any] on branch `feature/0025-t001-spot`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0054:T010's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t010-converge`); once it is MERGED, M23 opens with 0025:T001 (Place, aim and save a spotlight).
+**Only allowed action:** `/next` — continue 0025:T001 (Place, aim and save a spotlight) [Host: any] on branch `feature/0025-t001-spot`.

@@ -17,6 +17,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "light_outline.hpp"
+
 namespace aurore::editor {
 
 namespace {
@@ -130,13 +132,18 @@ struct Sphere {
                 .radius = 0.5F * glm::length(box.max - box.min)};
     }
     Sphere sphere{.center = core::Vec3(registry.get<world::WorldTransform>(entity).matrix[3])};
-    // A light has no mesh: a point light is framed by its range (the sphere it lights), a
-    // directional light (whose marker keeps a camera-relative size) by the fallback radius.
+    // A light has no mesh: a point light is framed by its range (the sphere it lights), a spot by
+    // its cone, a directional light (whose marker keeps a camera-relative size) by the fallback
+    // radius.
     if (registry.has<world::Light>(entity)) {
         const world::Light& light = registry.get<world::Light>(entity);
         if (light.type == world::LightType::Point && std::isfinite(light.range) &&
             light.range > 0.0F) {
             sphere.radius = light.range;
+        }
+        if (const std::optional<LitSphere> cone =
+                spot_bounds(light, registry.get<world::WorldTransform>(entity).matrix)) {
+            sphere = {.center = cone->center, .radius = cone->radius};
         }
     }
     return sphere;

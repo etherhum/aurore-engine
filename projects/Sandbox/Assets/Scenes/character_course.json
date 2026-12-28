@@ -529,7 +529,10 @@
             0.9700000286102295,
             0.9200000166893005
           ],
+          "fog_strength": 1.0,
+          "inner_angle_degrees": 30.0,
           "intensity": 23592.9609375,
+          "outer_angle_degrees": 45.0,
           "range": 0.0,
           "type": "directional"
         },
@@ -917,7 +920,7 @@
   "exposure": {
     "ev100": 15.0
   },
-  "version": 9,
+  "version": 10,
   "wind": {
     "gustiness": 0.25,
     "velocity": [

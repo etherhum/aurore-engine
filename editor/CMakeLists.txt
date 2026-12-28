@@ -51,6 +51,7 @@ add_library(aurore_editor_core STATIC
     keymap.cpp
     light_feed.cpp
     light_marker.cpp
+    light_outline.cpp
     log_view.cpp
     material_authoring.cpp
     menu_bar.cpp

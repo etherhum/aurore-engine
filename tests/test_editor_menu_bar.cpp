@@ -43,7 +43,7 @@ using aurore::world::Transform;
 
 namespace {
 
-constexpr std::array<MenuCommand, 41> kAllCommands = {
+constexpr std::array<MenuCommand, 42> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -67,6 +67,7 @@ constexpr std::array<MenuCommand, 41> kAllCommands = {
     MenuCommand::CreateEmptyEntity,
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
+    MenuCommand::CreateSpotLight,
     MenuCommand::CreateTerrain,
     MenuCommand::CreateVegetation,
     MenuCommand::CommandPalette,
@@ -219,6 +220,11 @@ struct Recorder {
                     calls.emplace_back("create_point");
                     return CommandResult::success();
                 },
+            .create_spot_light =
+                [this] {
+                    calls.emplace_back("create_spot");
+                    return CommandResult::success();
+                },
             .create_terrain =
                 [this] {
                     calls.emplace_back("create_terrain");
@@ -350,7 +356,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 32> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 33> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::NewScene, "new_scene"},
             {MenuCommand::Undo, "undo"},
@@ -369,6 +375,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::CreateEmptyEntity, "create_empty"},
             {MenuCommand::CreateDirectionalLight, "create_directional"},
             {MenuCommand::CreatePointLight, "create_point"},
+            {MenuCommand::CreateSpotLight, "create_spot"},
             {MenuCommand::CreateTerrain, "create_terrain"},
             {MenuCommand::CreateVegetation, "create_vegetation"},
             {MenuCommand::CommandPalette, "open_palette"},
@@ -786,6 +793,7 @@ TEST_CASE("Every menu command has a stable registry name", "[editor][menu][comma
     CHECK(std::string(command_name(MenuCommand::Undo)) == "edit.undo");
     CHECK(std::string(command_name(MenuCommand::FrameSelected)) == "edit.frame_selected");
     CHECK(std::string(command_name(MenuCommand::CreatePointLight)) == "create.point_light");
+    CHECK(std::string(command_name(MenuCommand::CreateSpotLight)) == "create.spot_light");
     CHECK(std::string(command_name(MenuCommand::ToggleAssetsPanel)) == "view.toggle_assets_panel");
     CHECK(std::string(command_name(MenuCommand::Stop)) == "play.stop");
     CHECK_FALSE(aurore::editor::menu_command_named("edit.nothing").has_value());

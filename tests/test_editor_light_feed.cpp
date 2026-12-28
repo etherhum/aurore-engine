@@ -232,7 +232,7 @@ TEST_CASE("an edit of a light keeps every field in the range the scene loader ac
     CHECK(light.color[1] == Light{}.color[1]);
     CHECK(light.color[2] == 2.5F); // HDR colors above 1 are legitimate
     CHECK(light.intensity == 0.0F);
-    CHECK(light.range == aurore::world::kMinPointLightRange);
+    CHECK(light.range == aurore::world::kMinLightRange);
 
     // A range that is already fine is untouched, and so is one that no edit of a sun shows.
     light.range = 12.0F;
@@ -244,13 +244,31 @@ TEST_CASE("an edit of a light keeps every field in the range the scene loader ac
     CHECK(sun.range == 5000.0F);
 }
 
+TEST_CASE("A spot is counted, not fed, and one that points nowhere is unusable",
+          "[editor][lights]") {
+    Scene scene;
+    add_light(scene, aurore::world::default_light(LightType::Spot));
+    add_light(scene, aurore::world::default_light(LightType::Point));
+    add_light(scene, aurore::world::default_light(LightType::Spot),
+              Transform{.scale = {0.0F, 0.0F, 0.0F}});
+
+    const LightFeed feed = feed_of(scene);
+
+    CHECK(feed.spot == 1);
+    CHECK(feed.point == 1);
+    CHECK(feed.unusable == 1);
+    REQUIRE(feed.lights.size() == 1);
+    CHECK(feed.lights[0].type == kPoint);
+    // Until the renderer knows them (0025:T002).
+    CHECK(light_warning_text(LightSummary{.spot = 1}) == "1 spot light(s) light nothing yet");
+}
+
 TEST_CASE("The status line says so when there is no light and counts the lights otherwise",
           "[editor][lights]") {
     CHECK(light_count_text(LightSummary{}) == "No lights in the scene");
     CHECK(light_count_text(LightSummary{.directional = 1, .point = 3}) ==
-          "Lights: 1 directional, 3 point");
-    CHECK(light_count_text(LightSummary{.directional = 0, .point = 1}) ==
-          "Lights: 0 directional, 1 point");
+          "Lights: 1 directional, 3 point, 0 spot");
+    CHECK(light_count_text(LightSummary{.spot = 2}) == "Lights: 0 directional, 0 point, 2 spot");
 }
 
 TEST_CASE("Ignored and skipped lights are named with their cause, and nothing when fine",

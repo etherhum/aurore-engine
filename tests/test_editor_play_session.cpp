@@ -125,7 +125,11 @@ Fixture make_fixture() {
     f.lamp = add(scene, Transform{.position = {2.0F, 4.0F, 1.0F}}, "Lamp");
     registry.emplace<Light>(f.lamp, Light{.type = LightType::Directional, .intensity = 0.8F});
     f.bulb = add(scene, Transform{.position = {0.0F, -1.0F, 0.0F}}, "Bulb", f.lamp);
-    registry.emplace<Light>(f.bulb, Light{.type = LightType::Point, .range = 6.0F});
+    registry.emplace<Light>(f.bulb, Light{.type = LightType::Spot,
+                                          .range = 6.0F,
+                                          .inner_angle_degrees = 20.5F,
+                                          .outer_angle_degrees = 61.0F,
+                                          .fog_strength = 0.25F});
     f.leaf = add(scene, Transform{.position = {0.3F, 0.0F, 0.0F}}, "Leaf", f.bulb);
     registry.emplace<MeshRenderer>(f.leaf,
                                    MeshRenderer{.mesh = AssetId::generate(), .first_index = 3});

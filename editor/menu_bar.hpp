@@ -55,6 +55,7 @@ enum class MenuCommand : std::uint8_t {
     CreateEmptyEntity,
     CreateDirectionalLight,
     CreatePointLight,
+    CreateSpotLight,
     // Create > Terrain (0037:T003, ADR-0035 section 4): a root entity with a generated terrain.
     CreateTerrain,
     // Create > Vegetation (0038:T004, ADR-0037 section 7): a root entity with an empty vegetation.
@@ -184,11 +185,12 @@ struct MenuOperations {
     std::function<CommandResult(kit::GizmoTool)> set_tool;
     std::function<CommandResult()> toggle_local_axes;
     std::function<CommandResult()> toggle_snap;
-    // Create > Empty Entity / Directional Light / Point Light: the same operations as the
+    // Create > Empty Entity / Directional, Point or Spot Light: the same operations as the
     // Hierarchy panel's buttons (a child of the selection, or a root; one undoable entry).
     std::function<CommandResult()> create_empty_entity;
     std::function<CommandResult()> create_directional_light;
     std::function<CommandResult()> create_point_light;
+    std::function<CommandResult()> create_spot_light;
     // Create > Terrain: a new root terrain entity (editor::create_terrain_entity, one undoable
     // entry); the operation itself refuses a second terrain.
     std::function<CommandResult()> create_terrain;

@@ -49,13 +49,6 @@ template <typename... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
            (quat_close(a.rotation, b.rotation, 1.0F) || quat_close(a.rotation, b.rotation, -1.0F));
 }
 
-// Exact equality: a Light is only ever changed by widgets that write exact values, so unlike a
-// matrix decomposition there is no float noise to forgive.
-[[nodiscard]] bool same_light(const world::Light& a, const world::Light& b) noexcept {
-    return a.type == b.type && a.color == b.color && a.intensity == b.intensity &&
-           a.range == b.range && a.cast_shadows == b.cast_shadows;
-}
-
 [[nodiscard]] bool same_rigid_body(const world::RigidBody& a, const world::RigidBody& b) noexcept {
     return a.motion_type == b.motion_type && a.mass == b.mass && a.friction == b.friction &&
            a.restitution == b.restitution;
@@ -483,7 +476,9 @@ void EditHistory::record_reparent(ecs::Entity entity, const ParentSlot& before,
 
 void EditHistory::record_light(ecs::Entity entity, const world::Light& before,
                                const world::Light& after) {
-    if (same_light(before, after)) {
+    // Exact: a light is only ever changed by widgets that write exact values, so unlike a matrix
+    // decomposition there is no float noise to forgive.
+    if (before == after) {
         return;
     }
     push(ComponentEdit<world::Light>{.entity = entity, .before = before, .after = after});

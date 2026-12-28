@@ -56,6 +56,16 @@ TEST_CASE("Light defaults are the lighting_demo sun, and a point light has its o
     CHECK(point.range > 0.0F); // a point light with no range would light nothing
     CHECK(point.intensity > 0.0F);
     CHECK_FALSE(point.cast_shadows); // point-light shadows are out of scope
+
+    const Light spot = default_light(LightType::Spot);
+    CHECK(spot.type == LightType::Spot);
+    CHECK(spot.color == std::array{1.0F, 1.0F, 1.0F});
+    CHECK(spot.intensity > 0.0F);
+    CHECK(spot.range == 10.0F);
+    CHECK(spot.cast_shadows);
+    CHECK(spot.inner_angle_degrees == 30.0F);
+    CHECK(spot.outer_angle_degrees == 45.0F);
+    CHECK(spot.fog_strength == 1.0F);
 }
 
 TEST_CASE("A Light lives beside a Transform on the same entity", "[ecs][light]") {

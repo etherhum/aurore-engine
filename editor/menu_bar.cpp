@@ -14,7 +14,7 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::array<MenuCommand, 41> kMenuCommands = {
+constexpr std::array<MenuCommand, 42> kMenuCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -38,6 +38,7 @@ constexpr std::array<MenuCommand, 41> kMenuCommands = {
     MenuCommand::CreateEmptyEntity,
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
+    MenuCommand::CreateSpotLight,
     MenuCommand::CreateTerrain,
     MenuCommand::CreateVegetation,
     MenuCommand::CommandPalette,
@@ -163,6 +164,8 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         return ops.create_directional_light();
     case MenuCommand::CreatePointLight:
         return ops.create_point_light();
+    case MenuCommand::CreateSpotLight:
+        return ops.create_spot_light();
     case MenuCommand::CreateTerrain:
         return ops.create_terrain();
     case MenuCommand::CreateVegetation:
@@ -250,6 +253,8 @@ const char* command_name(MenuCommand command) noexcept {
         return "create.directional_light";
     case MenuCommand::CreatePointLight:
         return "create.point_light";
+    case MenuCommand::CreateSpotLight:
+        return "create.spot_light";
     case MenuCommand::CreateTerrain:
         return "create.terrain";
     case MenuCommand::CreateVegetation:
@@ -339,6 +344,7 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
     case MenuCommand::CreateEmptyEntity:
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
+    case MenuCommand::CreateSpotLight:
     case MenuCommand::CreateTerrain:
     case MenuCommand::CreateVegetation:
     case MenuCommand::CommandPalette:
@@ -433,6 +439,8 @@ const char* menu_description(MenuCommand command) noexcept {
         return "Creates a directional light under the selection, or a root.";
     case MenuCommand::CreatePointLight:
         return "Creates a point light under the selection, or a root.";
+    case MenuCommand::CreateSpotLight:
+        return "Creates a spot light under the selection, or a root.";
     case MenuCommand::CreateTerrain:
         return "Creates the scene's terrain (one per scene).";
     case MenuCommand::CreateVegetation:
@@ -560,6 +568,8 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Directional Light";
     case MenuCommand::CreatePointLight:
         return "Point Light";
+    case MenuCommand::CreateSpotLight:
+        return "Spot Light";
     case MenuCommand::CreateTerrain:
         return "Terrain";
     case MenuCommand::CreateVegetation:

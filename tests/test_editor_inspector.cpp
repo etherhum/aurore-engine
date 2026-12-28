@@ -233,8 +233,14 @@ TEST_CASE("every drag on an entity in the Inspector is at most one undo step", "
     SECTION("a light") {
         const Entity entity =
             editor::create_light(session.scene, aurore::ecs::kNullEntity, world::LightType::Point);
-        // Transform: nine fields. Light: the colour, the intensity and the range.
-        CHECK(session.drag_over_panel(entity) >= 12);
+        // Transform: nine fields. Light: the colour, the intensity, the range and the fog strength.
+        CHECK(session.drag_over_panel(entity) >= 13);
+    }
+    SECTION("a spot") {
+        const Entity entity =
+            editor::create_light(session.scene, aurore::ecs::kNullEntity, world::LightType::Spot);
+        // The two angles too.
+        CHECK(session.drag_over_panel(entity) >= 15);
     }
     SECTION("a body with a collider") {
         const Entity entity = editor::create_entity(session.scene, aurore::ecs::kNullEntity);

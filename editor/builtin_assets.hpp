@@ -34,6 +34,13 @@ namespace aurore::editor {
     return id;
 }
 
+// The marker of a spot (ADR-0058), minted once as a random UUIDv4 on 2026-12-28.
+[[nodiscard]] inline core::AssetId builtin_spot_marker_id() {
+    static const core::AssetId id =
+        core::AssetId::from_string("de21e32f-de0d-49ce-8399-8b39f2e0c531");
+    return id;
+}
+
 // The asset previews' built-in sphere and quad (ADR-0022 sections 2 and 4), minted once as random
 // UUIDv4 on 2026-11-06. Session-only preview meshes, never saved in a scene.
 [[nodiscard]] inline core::AssetId builtin_preview_sphere_id() {

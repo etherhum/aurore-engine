@@ -196,6 +196,7 @@ TEST_CASE("The CLI maps shortcuts to registered commands and prints one compact 
         {{"entity", "create", "empty"}, "create.empty_entity"},
         {{"entity", "create", "directional_light"}, "create.directional_light"},
         {{"entity", "create", "point_light"}, "create.point_light"},
+        {{"entity", "create", "spot_light"}, "create.spot_light"},
         {{"entity", "create", "terrain"}, "create.terrain"},
         {{"entity", "create", "vegetation"}, "create.vegetation"},
         {{"camera", "frame"}, "edit.frame_selected"},

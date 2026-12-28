@@ -3,9 +3,13 @@
 #include <aurore/ecs/name.hpp>
 #include <aurore/scene_io/component_serialization.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
+#include <iterator>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -63,13 +67,23 @@ FloatResult finite_float(const nlohmann::json& value, const char* key) {
 
 } // namespace
 
+namespace {
+
+// In the order of LightType.
+constexpr std::array<const char*, 3> kLightTypeNames{"directional", "point", "spot"};
+
+} // namespace
+
 void to_json(nlohmann::json& j, const Light& light) {
     j = nlohmann::json{
-        {"type", light.type == LightType::Point ? "point" : "directional"},
+        {"type", kLightTypeNames.at(static_cast<std::size_t>(light.type))},
         {"color", {light.color[0], light.color[1], light.color[2]}},
         {"intensity", light.intensity},
         {"range", light.range},
         {"cast_shadows", light.cast_shadows},
+        {"inner_angle_degrees", light.inner_angle_degrees},
+        {"outer_angle_degrees", light.outer_angle_degrees},
+        {"fog_strength", light.fog_strength},
     };
 }
 
@@ -84,11 +98,12 @@ std::expected<Light, std::string> light_from_json(const nlohmann::json& j) {
             return std::unexpected(std::string("\"type\" is not a string"));
         }
         const std::string& name = it->get_ref<const std::string&>();
-        if (name == "point") {
-            type = LightType::Point;
-        } else if (name != "directional") {
+        const auto index = std::ranges::distance(kLightTypeNames.begin(),
+                                                 std::ranges::find(kLightTypeNames, name));
+        if (index == std::ssize(kLightTypeNames)) {
             return std::unexpected("unknown light type \"" + name + "\"");
         }
+        type = static_cast<LightType>(index);
     }
     Light light = default_light(type);
 
@@ -122,8 +137,10 @@ std::expected<Light, std::string> light_from_json(const nlohmann::json& j) {
         if (!value) {
             return std::unexpected(value.error());
         }
-        if (type == LightType::Point && *value <= 0.0F) {
-            return std::unexpected(std::string("\"range\" is not positive for a point light"));
+        if (type != LightType::Directional && *value <= 0.0F) {
+            return std::unexpected("\"range\" is not positive for a " +
+                                   std::string(kLightTypeNames.at(static_cast<std::size_t>(type))) +
+                                   " light");
         }
         light.range = *value;
     }
@@ -132,6 +149,35 @@ std::expected<Light, std::string> light_from_json(const nlohmann::json& j) {
             return std::unexpected(std::string("\"cast_shadows\" is not a boolean"));
         }
         light.cast_shadows = it->get<bool>();
+    }
+    const auto read_number = [&j](const char* key, float& number) -> std::optional<std::string> {
+        if (const auto it = j.find(key); it != j.end()) {
+            const FloatResult value = finite_float(*it, key);
+            if (!value) {
+                return value.error();
+            }
+            if (*value < 0.0F) {
+                return std::string("\"") + key + "\" is negative";
+            }
+            number = *value;
+        }
+        return std::nullopt;
+    };
+    for (const auto& [key, number] : {std::pair{"inner_angle_degrees", &light.inner_angle_degrees},
+                                      std::pair{"outer_angle_degrees", &light.outer_angle_degrees},
+                                      std::pair{"fog_strength", &light.fog_strength}}) {
+        if (auto error = read_number(key, *number)) {
+            return std::unexpected(std::move(*error));
+        }
+    }
+    if (light.outer_angle_degrees <= 0.0F || light.outer_angle_degrees >= 180.0F) {
+        return std::unexpected(
+            std::string("\"outer_angle_degrees\" is not between 0 and 180 degrees"));
+    }
+    if (light.inner_angle_degrees > light.outer_angle_degrees) {
+        return std::unexpected(
+            std::format("\"inner_angle_degrees\" ({}) is above \"outer_angle_degrees\" ({})",
+                        light.inner_angle_degrees, light.outer_angle_degrees));
     }
     return light;
 }

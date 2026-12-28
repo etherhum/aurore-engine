@@ -5,6 +5,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -29,6 +30,7 @@ using aurore::editor::light_marker_model;
 using aurore::editor::MarkerGeometry;
 using aurore::editor::point_marker_geometry;
 using aurore::editor::SceneAssets;
+using aurore::editor::spot_marker_geometry;
 using aurore::rhi::BufferHandle;
 using aurore::scene_io::Scene;
 using aurore::scene_renderer::Draw;
@@ -94,6 +96,9 @@ constexpr BufferHandle kPointIndices{.id = 23};
 constexpr BufferHandle kArrowPositions{.id = 31};
 constexpr BufferHandle kArrowAttributes{.id = 32};
 constexpr BufferHandle kArrowIndices{.id = 33};
+constexpr BufferHandle kConePositions{.id = 41};
+constexpr BufferHandle kConeAttributes{.id = 42};
+constexpr BufferHandle kConeIndices{.id = 43};
 constexpr DrawMaterial kMaterial{.material_index = 5, .bindless_texture_index = 9};
 
 struct World {
@@ -116,6 +121,11 @@ struct World {
                                                .index_buffer = kArrowIndices,
                                                .index_count = 13,
                                                .attribute_buffer = kArrowAttributes});
+        assets.register_builtin_mesh(aurore::editor::builtin_spot_marker_id(),
+                                     MeshAsset{.vertex_buffer = kConePositions,
+                                               .index_buffer = kConeIndices,
+                                               .index_count = 17,
+                                               .attribute_buffer = kConeAttributes});
     }
     Entity add_light(const Light& light, const Transform& transform = {}) {
         const Entity entity = scene.registry().create();
@@ -162,6 +172,21 @@ TEST_CASE("The directional marker is an outward arrow of length 1 along -Z", "[e
     CHECK(tip_found);
 }
 
+TEST_CASE("The spot marker is an outward cone that opens along -Z from its tip",
+          "[editor][markers]") {
+    const MarkerGeometry& cone = spot_marker_geometry();
+    check_closed_outward_geometry(cone);
+    check_bounds_contain_vertices(cone);
+    CHECK(cone.bounds.max.z == Approx(0.0F).margin(1.0e-6F));
+    CHECK(cone.bounds.min.z < -0.5F);
+    CHECK(cone.bounds.min.z >= -1.0F);
+    for (std::uint32_t i = 0; i < cone.positions.size(); ++i) {
+        const Vec3 p = position(cone, i);
+        // As wide as it is far from the tip.
+        CHECK(glm::length(glm::vec2(p)) <= -p.z);
+    }
+}
+
 TEST_CASE("A marker is placed at the light and scales with its distance from the camera",
           "[editor][markers]") {
     const Mat4 world = glm::translate(Mat4{1.0F}, Vec3{1.0F, 2.0F, 3.0F});
@@ -182,14 +207,15 @@ TEST_CASE("A camera on top of a light never collapses its marker", "[editor][mar
     CHECK(model[0][0] == Approx(aurore::editor::kMinMarkerScale));
 }
 
-TEST_CASE("A directional marker's -Z follows the light's world -Z, ignoring scale and mirroring",
+TEST_CASE("A directional or spot marker's -Z follows the light's, ignoring scale and mirroring",
           "[editor][markers]") {
+    const LightType type = GENERATE(LightType::Directional, LightType::Spot);
     // A light turned a quarter turn about +Y points along -X; a big mirrored scale must neither
     // change the arrow's direction nor mirror (flip the winding of) the marker.
     const Mat4 rotation = glm::mat4_cast(glm::angleAxis(kHalfPi, Vec3{0.0F, 1.0F, 0.0F}));
     const Mat4 world = glm::translate(Mat4{1.0F}, Vec3{0.0F, 3.0F, 0.0F}) * rotation *
                        glm::scale(Mat4{1.0F}, Vec3{-4.0F, 4.0F, 4.0F});
-    const Mat4 model = light_marker_model(LightType::Directional, world, Vec3{0.0F, 3.0F, 10.0F});
+    const Mat4 model = light_marker_model(type, world, Vec3{0.0F, 3.0F, 10.0F});
 
     const Vec3 tip = Vec3(model * glm::vec4(0.0F, 0.0F, -1.0F, 1.0F));
     const Vec3 origin = Vec3(model * glm::vec4(0.0F, 0.0F, 0.0F, 1.0F));
@@ -224,13 +250,15 @@ TEST_CASE("Every light entity gets one unlit, shadowless draw carrying its id",
     point.color = {0.5F, 1.5F, 0.0F}; // above 1 and below the floor
     const Entity sun = world.add_light(aurore::world::default_light(LightType::Directional));
     const Entity lamp = world.add_light(point, Transform{.position = {2.0F, 0.0F, 0.0F}});
+    const Entity spot = world.add_light(aurore::world::default_light(LightType::Spot));
     // An entity without a Light has no marker.
     const Entity plain = world.scene.registry().create();
     world.scene.registry().emplace<Transform>(plain);
 
     world.collect();
 
-    REQUIRE(world.draws.size() == 2);
+    REQUIRE(world.draws.size() == 3);
+    const Draw* spot_draw = nullptr;
     const Draw* sun_draw = nullptr;
     const Draw* lamp_draw = nullptr;
     for (const Draw& draw : world.draws) {
@@ -238,10 +266,18 @@ TEST_CASE("Every light entity gets one unlit, shadowless draw carrying its id",
             sun_draw = &draw;
         } else if (draw.entity_index == lamp.index) {
             lamp_draw = &draw;
+        } else if (draw.entity_index == spot.index) {
+            spot_draw = &draw;
         }
     }
     REQUIRE(sun_draw != nullptr);
     REQUIRE(lamp_draw != nullptr);
+    REQUIRE(spot_draw != nullptr);
+    CHECK(spot_draw->entity_generation == spot.generation);
+    CHECK(spot_draw->position_buffer == kConePositions);
+    CHECK(spot_draw->attribute_buffer == kConeAttributes);
+    CHECK(spot_draw->index_buffer == kConeIndices);
+    CHECK(spot_draw->index_count == 17);
 
     CHECK(sun_draw->entity_generation == sun.generation);
     CHECK(sun_draw->position_buffer == kArrowPositions);
@@ -253,7 +289,7 @@ TEST_CASE("Every light entity gets one unlit, shadowless draw carrying its id",
     CHECK(lamp_draw->index_count == 11);
     CHECK(lamp_draw->model[3][0] == Approx(2.0F));
 
-    for (const Draw* draw : {sun_draw, lamp_draw}) {
+    for (const Draw* draw : {sun_draw, lamp_draw, spot_draw}) {
         CHECK((draw->flags & aurore::scene_renderer::kInstanceFlagUnlit) != 0U);
         CHECK_FALSE(draw->casts_shadow);
         CHECK(draw->first_index == 0);

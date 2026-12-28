@@ -40,6 +40,10 @@ struct ColliderPose {
 inline constexpr int kSphereCircleSegments = 48;
 inline constexpr int kBoxEdgeCount = 12;
 
+// A circle of kSphereCircleSegments segments in the plane of two perpendicular unit vectors.
+void append_circle(std::vector<WorldSegment>& out, const core::Vec3& center,
+                   const core::Vec3& axis_u, const core::Vec3& axis_v, float radius);
+
 // A box: its 12 edges. A sphere: three great circles (the local XY, YZ and ZX planes) of
 // kSphereCircleSegments segments each. The collider centre is offset in the entity's rotated
 // frame. A collider with a non-finite or non-positive dimension, or a non-finite centre or pose,

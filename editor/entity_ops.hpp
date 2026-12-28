@@ -100,12 +100,13 @@ bool destroy_subtree(scene_io::Scene& current_scene, ecs::Entity root);
 
 // The Transform a freshly created light of `type` starts with (ADR-0020 section 7: Create emplaces
 // Transform, Name and Light). A directional light points obliquely downward (its world -Z axis,
-// like lighting_demo's sun) and a point light sits off to one side above the ground, so a new
-// light neither lights nothing nor hides inside the demo hierarchy's cubes. The position of a
-// directional light does not change its light; it only places its marker, inside the default view.
+// like lighting_demo's sun), a point light sits off to one side above the ground and a spot hangs
+// above the ground on another side and points straight down, so a new light neither lights nothing
+// nor hides inside the demo hierarchy's cubes. The position of a directional light does not change
+// its light; it only places its marker, inside the default view.
 [[nodiscard]] world::Transform default_light_transform(world::LightType type);
 
-// The default Name of a new light of `type` ("Directional Light" / "Point Light").
+// The default Name of a new light of `type` ("Directional Light" / "Point Light" / "Spot Light").
 [[nodiscard]] std::string_view default_light_name(world::LightType type) noexcept;
 
 // A new entity with default_light_transform(type), default_light_name(type) and

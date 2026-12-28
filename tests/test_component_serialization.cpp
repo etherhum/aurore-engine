@@ -222,24 +222,29 @@ TEST_CASE("component_registry's Light save/load round-trips every parameter exac
                      .range = 7.0F,
                      .cast_shadows = true};
 
-    for (const Light& original : {sun, lamp}) {
+    const Light spot{.type = LightType::Spot,
+                     .color = {0.5F, 1.0F, 0.75F},
+                     .intensity = 800.0F,
+                     .range = 17.5F,
+                     .cast_shadows = false,
+                     .inner_angle_degrees = 12.25F,
+                     .outer_angle_degrees = 33.3F,
+                     .fog_strength = 2.5F};
+
+    for (const auto& [original, name] :
+         {std::pair{sun, "directional"}, std::pair{lamp, "point"}, std::pair{spot, "spot"}}) {
         aurore::ecs::Registry registry;
         const aurore::ecs::Entity e = registry.create();
         registry.emplace<Light>(e, original);
         REQUIRE(light_entry().has(registry, e));
 
         const nlohmann::json saved = light_entry().save(registry, e);
-        CHECK(saved.at("type").get<std::string>() ==
-              (original.type == LightType::Point ? "point" : "directional"));
+        CHECK(saved.at("type").get<std::string>() == name);
 
         Light loaded;
         // Through the text form a file takes, not just the in-memory json value.
         REQUIRE(loads_a_light(nlohmann::json::parse(saved.dump()), &loaded));
-        CHECK(loaded.type == original.type);
-        CHECK(loaded.color == original.color);
-        CHECK(loaded.intensity == original.intensity);
-        CHECK(loaded.range == original.range);
-        CHECK(loaded.cast_shadows == original.cast_shadows);
+        CHECK(loaded == original);
     }
 }
 
@@ -265,6 +270,9 @@ TEST_CASE("a Light entry with missing keys takes the type's defaults", "[scene][
     CHECK(loaded.cast_shadows == default_light(LightType::Point).cast_shadows);
     CHECK_FALSE(loaded.cast_shadows);
 
+    REQUIRE(loads_a_light(nlohmann::json{{"type", "spot"}}, &loaded));
+    CHECK(loaded == default_light(LightType::Spot));
+
     // A given key wins over the default; the others still default.
     REQUIRE(loads_a_light(nlohmann::json{{"type", "point"}, {"range", 5}}, &loaded));
     CHECK(loaded.range == 5.0F);
@@ -279,7 +287,16 @@ TEST_CASE("a Light entry with an unusable value loads no component and never thr
         nlohmann::json(nullptr),
         nlohmann::json("point"),
         nlohmann::json::array({1, 2, 3}),
-        nlohmann::json{{"type", "spot"}},
+        nlohmann::json{{"type", "area"}},
+        nlohmann::json{{"type", "spot"}, {"range", 0}},
+        nlohmann::json{{"type", "spot"}, {"inner_angle_degrees", 45.5}}, // the outer one is 45
+        nlohmann::json{{"type", "spot"}, {"outer_angle_degrees", 29}},   // the inner one is 30
+        nlohmann::json{{"type", "spot"}, {"inner_angle_degrees", -1}},
+        nlohmann::json{{"type", "spot"}, {"outer_angle_degrees", 180}},
+        nlohmann::json{{"type", "spot"}, {"inner_angle_degrees", 0}, {"outer_angle_degrees", 0}},
+        nlohmann::json{{"type", "spot"}, {"outer_angle_degrees", "wide"}},
+        nlohmann::json{{"type", "spot"}, {"fog_strength", -0.5}},
+        nlohmann::json{{"type", "point"}, {"fog_strength", inf}},
         nlohmann::json{{"type", "Point"}},
         nlohmann::json{{"type", 1}},
         nlohmann::json{{"color", {1, 2}}},
@@ -307,6 +324,18 @@ TEST_CASE("a Light entry with an unusable value loads no component and never thr
         CHECK_FALSE(aurore::world::light_from_json(value).has_value());
         CHECK_FALSE(aurore::world::light_from_json(value).error().empty());
     }
+}
+
+TEST_CASE("a spot whose inner angle is above the outer one is refused with both values",
+          "[scene][light]") {
+    const auto refused = aurore::world::light_from_json(
+        {{"type", "spot"}, {"inner_angle_degrees", 60}, {"outer_angle_degrees", 40}});
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == "\"inner_angle_degrees\" (60) is above \"outer_angle_degrees\" (40)");
+    // The same angle for both is a hard edge.
+    CHECK(aurore::world::light_from_json(
+              {{"type", "spot"}, {"inner_angle_degrees", 40}, {"outer_angle_degrees", 40}})
+              .has_value());
 }
 
 TEST_CASE("a Light entry accepts its boundary values", "[scene][light]") {

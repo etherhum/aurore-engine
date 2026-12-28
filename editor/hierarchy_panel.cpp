@@ -173,6 +173,10 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
     if (kit::button("##point", {.icon = kit::icon::kLight, .tooltip = "Create a point light"})) {
         actions.command = MenuCommand::CreatePointLight;
     }
+    kit::same_line();
+    if (kit::button("##spot", {.icon = kit::icon::kSpot, .tooltip = "Create a spot light"})) {
+        actions.command = MenuCommand::CreateSpotLight;
+    }
 
     const bool searching = g_search[0] != '\0';
     kit::next_width(searching ? -kit::line_height() * 2.0F : kit::available().x);

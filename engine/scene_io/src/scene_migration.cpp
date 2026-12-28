@@ -252,6 +252,34 @@ nlohmann::json migrate_scene_v8_to_v9(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v9_to_v10(nlohmann::json document) {
+    if (document_version(document) != 9) {
+        throw std::invalid_argument("scene migration: version 9 to 10 needs a version 9 document");
+    }
+    if (const auto entities = document.find("entities");
+        entities != document.end() && entities->is_array()) {
+        for (auto& entity : *entities) {
+            const auto components = entity.is_object() ? entity.find("components") : entity.end();
+            if (components == entity.end() || !components->is_object()) {
+                continue;
+            }
+            const auto light = components->find("Light");
+            if (light == components->end() || !light->is_object()) {
+                continue;
+            }
+            if (const auto type = light->find("type"); type != light->end() && *type == "spot") {
+                components->erase(light);
+                continue;
+            }
+            for (const char* key : {"inner_angle_degrees", "outer_angle_degrees", "fog_strength"}) {
+                light->erase(key);
+            }
+        }
+    }
+    document["version"] = 10;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -282,6 +310,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     }
     if (document_version(document) == 8) {
         document = migrate_scene_v8_to_v9(std::move(document));
+    }
+    if (document_version(document) == 9) {
+        document = migrate_scene_v9_to_v10(std::move(document));
     }
     return document;
 }

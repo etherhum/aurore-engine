@@ -13,7 +13,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
 
 ## Atomic tasks
 
-- [ ] T001 — Place, aim and save a spotlight.
+- [~] T001 — Place, aim and save a spotlight.
   Weight: heavy
   Host: any
   Depends on: none
@@ -22,7 +22,9 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Read: engine/world/include/aurore/world/components.hpp (Light), engine/world/src/fields.cpp, engine/scene_io/src/component_serialization.cpp, engine/scene_io/src/scene_migration.cpp, editor/light_marker.cpp, editor/collider_outline.hpp, editor/menu_bar.cpp, editor/entity_ops.cpp, editor/frame_selection.cpp.
   Acceptance: A spot is created, moved, turned and edited with one undo step per edit, alone and in a group. The outline follows the angles and the range, and the marker can be clicked. Save, load, duplicate, Play and Stop keep every value. An inner angle above the outer one cannot be entered, and a file with one is refused with its cause. Committed scenes of version 9 load with the same values.
   Validation: M with -L world, -L scene_io and -L editor, U, P.
-  Evidence: pending
+  Evidence: 2026-12-28, M2 Pro, `macos-debug` on this branch. 1,108 tests with the labels world, scene_io, editor and automation passed: every drag on a spot is at most one undo step, a group shares an edit, and the inner angle stops at the outer one. The eight committed scenes load from version 9 with the same values and are saved as version 10. `fog`, `clusters`, `courtyard` and `noon` change no pixel, with clean Metal validation.
+  In the live editor on a copy of `fog_scene`, five runs of create, edit, undo, redo, duplicate, Play, Stop, save and load kept every value, and an inner angle of 100 over an outer one of 80 was refused with its cause. The marker, the outline and the count line were read in captures of the window. One earlier run ended with a GPU timeout that did not come back (KI-0033).
+  Pending: a click on the marker, by the human. Not run: Windows, whose build CI checks.
   PR: pending
 
 - [ ] T002 — Light surfaces with a soft cone.

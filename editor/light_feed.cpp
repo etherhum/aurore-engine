@@ -33,21 +33,14 @@ struct Source {
         return false;
     }
 
-    core::Vec3 vector{};
-    if (light.type == world::LightType::Directional) {
-        // -Z of the world matrix, scale ignored (ADR-0020 section 5).
-        const core::Vec3 axis{source.world[2]};
-        const float length = glm::length(axis);
-        if (!std::isfinite(length) || length < 1.0e-12F) {
-            return false;
-        }
-        vector = -axis / length;
-    } else {
-        vector = core::Vec3{source.world[3]};
-    }
-    if (!std::isfinite(vector.x) || !std::isfinite(vector.y) || !std::isfinite(vector.z)) {
+    const std::optional<core::Vec3> direction = light_direction(source.world);
+    const core::Vec3 position{source.world[3]};
+    const bool directional = light.type == world::LightType::Directional;
+    if ((light.type != world::LightType::Point && !direction) ||
+        (!directional && !core::is_finite(position))) {
         return false;
     }
+    const core::Vec3 vector = directional ? *direction : position;
 
     out = lighting::LightData{};
     out.position_or_direction[0] = vector.x;
@@ -65,6 +58,15 @@ struct Source {
 }
 
 } // namespace
+
+std::optional<core::Vec3> light_direction(const core::Mat4& world) noexcept {
+    const core::Vec3 axis{world[2]};
+    const float length = glm::length(axis);
+    if (!std::isfinite(length) || length < 1.0e-12F) {
+        return std::nullopt;
+    }
+    return -axis / length;
+}
 
 void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
     out = LightFeed{};
@@ -91,6 +93,10 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
             ++out.unusable;
             continue;
         }
+        if (source.light.type == world::LightType::Spot) {
+            ++out.spot;
+            continue;
+        }
         if (source.light.type == world::LightType::Directional) {
             if (out.directional == 0) {
                 out.sun_casts_shadows = source.light.cast_shadows;
@@ -104,11 +110,11 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
 }
 
 std::string light_count_text(const LightSummary& summary) {
-    if (summary.directional == 0 && summary.point == 0) {
+    if (summary.directional == 0 && summary.point == 0 && summary.spot == 0) {
         return "No lights in the scene";
     }
     return "Lights: " + std::to_string(summary.directional) + " directional, " +
-           std::to_string(summary.point) + " point";
+           std::to_string(summary.point) + " point, " + std::to_string(summary.spot) + " spot";
 }
 
 std::string light_warning_text(const LightSummary& summary) {
@@ -126,6 +132,9 @@ std::string light_warning_text(const LightSummary& summary) {
     if (summary.ignored_point != 0) {
         add(std::to_string(summary.ignored_point) + " point light(s) ignored (at most " +
             std::to_string(lighting::kMaxLights - 1U) + " next to the sun)");
+    }
+    if (summary.spot != 0) {
+        add(std::to_string(summary.spot) + " spot light(s) light nothing yet");
     }
     if (summary.unusable != 0) {
         add(std::to_string(summary.unusable) + " light(s) skipped (invalid value or transform)");

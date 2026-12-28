@@ -8,9 +8,11 @@ constexpr FieldRange kNotNegative{.low = 0.0F};
 constexpr FieldRange kPositive{.low = 0.0F, .low_excluded = true};
 constexpr FieldRange kZeroToOne{.low = 0.0F, .high = 1.0F};
 
-constexpr std::array<FieldChoice, 2> kLightTypes{{
+// In the order of LightType.
+constexpr std::array<FieldChoice, 3> kLightTypes{{
     {.name = "directional", .label = "Directional"},
     {.name = "point", .label = "Point"},
+    {.name = "spot", .label = "Spot"},
 }};
 constexpr std::array<FieldChoice, 3> kMotionTypes{{
     {.name = "static", .label = "Static"},
@@ -20,11 +22,18 @@ constexpr std::array<FieldChoice, 3> kMotionTypes{{
 constexpr std::array<physics::MotionType, 3> kMotionValues{
     physics::MotionType::Static, physics::MotionType::Kinematic, physics::MotionType::Dynamic};
 
-constexpr bool is_point(const Light& light) {
-    return light.type == LightType::Point;
-}
 constexpr bool is_directional(const Light& light) {
     return light.type == LightType::Directional;
+}
+constexpr bool is_spot(const Light& light) {
+    return light.type == LightType::Spot;
+}
+// It has a position and a range.
+constexpr bool is_local(const Light& light) {
+    return !is_directional(light);
+}
+constexpr bool can_cast_shadows(const Light& light) {
+    return light.type != LightType::Point;
 }
 
 } // namespace
@@ -38,16 +47,17 @@ template <> std::span<const Field<Transform>> fields_of<Transform>() {
     return kFields;
 }
 
-// Physical units (ADR-0033 section 5): lux for a directional light, candela for a point light.
+// Physical units (ADR-0033 section 5): lux for a directional light, candela for the others.
 template <> std::span<const Field<Light>> fields_of<Light>() {
     static constexpr FieldRange kIntensities{.low = 0.0F, .high = kMaxLightIntensity};
-    static constexpr std::array<Field<Light>, 6> kFields{{
+    static constexpr FieldRange kConeAngles{.low = 0.0F, .high = 180.0F, .high_excluded = true};
+    static constexpr std::array<Field<Light>, 9> kFields{{
         {.name = "type",
          .label = "Type",
          .member =
              ChoiceMember<Light>{
                  .choices = kLightTypes,
-                 .get = [](const Light& light) { return std::size_t{is_point(light) ? 1U : 0U}; }}},
+                 .get = [](const Light& light) { return static_cast<std::size_t>(light.type); }}},
         {.name = "color",
          .label = "Color",
          .member = ColorMember<Light>{&Light::color},
@@ -69,7 +79,7 @@ template <> std::span<const Field<Light>> fields_of<Light>() {
          .unit = "cd",
          .valid = kNotNegative,
          .offered = kIntensities,
-         .shown = &is_point,
+         .shown = &is_local,
          .step = 1.0F,
          .relative_step = 0.005F,
          .decimals = 0},
@@ -78,14 +88,44 @@ template <> std::span<const Field<Light>> fields_of<Light>() {
          .member = &Light::range,
          .unit = "m",
          .valid = kPositive,
-         .offered = {.low = kMinPointLightRange, .high = kMaxPointLightRange},
-         .shown = &is_point,
+         .offered = {.low = kMinLightRange, .high = kMaxLightRange},
+         .shown = &is_local,
          .step = 0.05F,
          .decimals = 2},
+        {.name = "inner_angle_degrees",
+         .label = "Inner Angle",
+         .member = &Light::inner_angle_degrees,
+         .unit = "deg",
+         .help = "The cone of full brightness. The light fades from here to the outer angle.",
+         .valid = kConeAngles,
+         .offered = {.low = 0.0F, .high = kMaxSpotAngleDegrees},
+         .most = [](const Light& light) { return light.outer_angle_degrees; },
+         .shown = &is_spot,
+         .step = 0.25F,
+         .decimals = 1},
+        {.name = "outer_angle_degrees",
+         .label = "Outer Angle",
+         .member = &Light::outer_angle_degrees,
+         .unit = "deg",
+         .help = "The whole cone. Nothing outside it is lit.",
+         .valid = {.low = 0.0F, .high = 180.0F, .low_excluded = true, .high_excluded = true},
+         .offered = {.low = kMinSpotAngleDegrees, .high = kMaxSpotAngleDegrees},
+         .least = [](const Light& light) { return light.inner_angle_degrees; },
+         .shown = &is_spot,
+         .step = 0.25F,
+         .decimals = 1},
         {.name = "cast_shadows",
          .label = "Cast Shadows",
          .member = &Light::cast_shadows,
-         .shown = &is_directional},
+         .shown = &can_cast_shadows},
+        {.name = "fog_strength",
+         .label = "Fog Strength",
+         .member = &Light::fog_strength,
+         .help = "How much of this light the fog shows. Surfaces keep theirs.",
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxLightFogStrength},
+         .shown = &is_local,
+         .decimals = 2},
     }};
     return kFields;
 }

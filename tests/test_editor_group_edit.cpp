@@ -276,4 +276,14 @@ TEST_CASE("an edit of a field gives the others the changed number only", "[edito
     // An entity without the field: a directional light has no range.
     world::Light sun{.type = world::LightType::Directional};
     CHECK_FALSE(editor::has_field(field<world::Light>("range"), sun));
+    CHECK_FALSE(editor::has_field(field<world::Light>("fog_strength"), sun));
+
+    // The inner angle of one spot, shared with a narrower one, widens that one's cone.
+    world::Light wide = world::default_light(world::LightType::Spot);
+    wide.outer_angle_degrees = 90.0F;
+    wide.inner_angle_degrees = 60.0F;
+    world::Light narrow = world::default_light(world::LightType::Spot);
+    editor::share_field(field<world::Light>("inner_angle_degrees"), {.changed = 1U}, wide, narrow);
+    CHECK(narrow.inner_angle_degrees == 60.0F);
+    CHECK(narrow.outer_angle_degrees == 60.0F);
 }

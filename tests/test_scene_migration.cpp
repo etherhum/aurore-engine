@@ -146,7 +146,7 @@ TEST_CASE("the version 1 to 2 migration scales the intensities and adds the defa
     CHECK(v1 == version_1_document());
 }
 
-TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 9",
+TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 10",
           "[scene][migration]") {
     nlohmann::json v2 = scene_io::migrate_scene_v1_to_v2(version_1_document());
     CHECK_THROWS_AS(scene_io::migrate_scene_v1_to_v2(v2), std::invalid_argument);
@@ -159,20 +159,22 @@ TEST_CASE("the migration refuses a document that is not version 1, and the chain
     const nlohmann::json v7 = scene_io::migrate_scene_v6_to_v7(v6);
     const nlohmann::json v8 = scene_io::migrate_scene_v7_to_v8(v7);
     const nlohmann::json v9 = scene_io::migrate_scene_v8_to_v9(v8);
-    CHECK(scene_io::migrate_scene_document(v9) == v9);
-    CHECK(scene_io::migrate_scene_document(v8) == v9);
-    CHECK(scene_io::migrate_scene_document(v7) == v9);
-    CHECK(scene_io::migrate_scene_document(v6) == v9);
-    CHECK(scene_io::migrate_scene_document(v5) == v9);
-    CHECK(scene_io::migrate_scene_document(v4) == v9);
-    CHECK(scene_io::migrate_scene_document(v3) == v9);
-    CHECK(scene_io::migrate_scene_document(v2) == v9);
-    CHECK(scene_io::migrate_scene_document(version_1_document()) == v9);
-    CHECK(scene_io::kSceneFileVersion == 9);
+    const nlohmann::json v10 = scene_io::migrate_scene_v9_to_v10(v9);
+    CHECK(scene_io::migrate_scene_document(v10) == v10);
+    CHECK(scene_io::migrate_scene_document(v9) == v10);
+    CHECK(scene_io::migrate_scene_document(v8) == v10);
+    CHECK(scene_io::migrate_scene_document(v7) == v10);
+    CHECK(scene_io::migrate_scene_document(v6) == v10);
+    CHECK(scene_io::migrate_scene_document(v5) == v10);
+    CHECK(scene_io::migrate_scene_document(v4) == v10);
+    CHECK(scene_io::migrate_scene_document(v3) == v10);
+    CHECK(scene_io::migrate_scene_document(v2) == v10);
+    CHECK(scene_io::migrate_scene_document(version_1_document()) == v10);
+    CHECK(scene_io::kSceneFileVersion == 10);
 
     for (const nlohmann::json& bad :
          {nlohmann::json{{"version", 0}, {"entities", nlohmann::json::array()}},
-          nlohmann::json{{"version", 10}, {"entities", nlohmann::json::array()}},
+          nlohmann::json{{"version", 11}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", "1"}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", 1.5}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"entities", nlohmann::json::array()}}, nlohmann::json::array()}) {
@@ -231,7 +233,35 @@ TEST_CASE("a version 8 character runs as fast as it walked and reaches its speed
     CHECK(characters[2] == world::CharacterController{.walk_speed = 2.0F, .run_speed = 2.0F});
 }
 
-TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save as version 9",
+TEST_CASE("the lights of version 9 keep their values and take the defaults of the new ones",
+          "[scene][migration][light]") {
+    nlohmann::json v9 = {{"version", 9}, {"entities", nlohmann::json::array()}};
+    const auto add = [&](const nlohmann::json& light) {
+        const std::size_t id = v9["entities"].size();
+        v9["entities"].push_back(
+            {{"id", id},
+             {"guid", std::format("{:016x}", id + 1)},
+             {"parent_ref", nullptr},
+             {"components", {{"Transform", transform_json()}, {"Light", light}}}});
+    };
+    const nlohmann::json lamp = {{"type", "point"}, {"intensity", 12.5}, {"range", 4.0}};
+    // Keys that a version 9 reader ignored, also where a version 10 reader would refuse them.
+    nlohmann::json stray = lamp;
+    stray.update({{"inner_angle_degrees", 90}, {"outer_angle_degrees", 1}, {"fog_strength", 7}});
+    add(lamp);
+    add(stray);
+    add({{"type", "spot"}}); // refused by a version 9 reader: the entity had no light
+    add("not a light");
+
+    nlohmann::json expected = v9;
+    expected["version"] = 10;
+    expected["entities"][1]["components"]["Light"] = lamp;
+    expected["entities"][2]["components"].erase("Light");
+    CHECK(scene_io::migrate_scene_v9_to_v10(v9) == expected);
+    CHECK_THROWS_AS(scene_io::migrate_scene_v9_to_v10(expected), std::invalid_argument);
+}
+
+TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save as version 10",
           "[scene][migration][guid]") {
     const auto& directory = aurore::test::process_scratch_root();
     std::filesystem::create_directories(directory);
@@ -250,7 +280,7 @@ TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save
                                           {"components", {{"Transform", transform_json()}}}}}}};
         const auto migrated = scene_io::migrate_scene_document(legacy);
         CHECK(migrated == scene_io::migrate_scene_document(legacy));
-        REQUIRE(migrated.at("version") == 9);
+        REQUIRE(migrated.at("version") == scene_io::kSceneFileVersion);
         const auto& entities = migrated.at("entities");
         REQUIRE(entities.size() == 2);
         CHECK(entities.at(0).at("guid") != entities.at(1).at("guid"));
@@ -261,7 +291,7 @@ TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save
         CHECK(read_json(path) == legacy);
         REQUIRE(loaded.save(copy));
         const auto saved = read_json(copy);
-        CHECK(saved.at("version") == 9);
+        CHECK(saved.at("version") == scene_io::kSceneFileVersion);
         REQUIRE(saved.at("entities").size() == 2);
         for (const auto& entity : entities) {
             const auto id = entity.at("id").get<std::size_t>();
