@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M23
 - Feature: 0025-spotlights
-- Task: 0025:T005
+- Task: 0025:T006
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0025-t005-spot-shadow-coverage
-- Integration base: c08ebcda72b540f4f7a62025994c462986ed2d61
+- Phase: implementation
+- Branch: feature/0025-t006-spotlight-scene
+- Integration base: 2950e2f16581e242277d32e7e56b58159d38952c
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0025:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t005-spot-shadow-coverage`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0025:T006 (Build the night scene and set the look) [Host: mac] on branch `feature/0025-t006-spotlight-scene`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0025:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t005-spot-shadow-coverage`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0025:T006 (Build the night scene and set the look) [Host: mac] on branch `feature/0025-t006-spotlight-scene`.

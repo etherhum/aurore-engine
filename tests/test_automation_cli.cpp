@@ -420,7 +420,7 @@ TEST_CASE("A golden update on a Mac writes its own set only", "[cli][golden]") {
 
     const auto updated = repository.run({image}, {"golden", "update"});
     CHECK(updated.code == 0);
-    CHECK(updated.reply.at("updated").size() == 19);
+    CHECK(updated.reply.at("updated").size() == 22);
     CHECK(content(golden / "metal/noon.png") == content(FakeRepository::image("noon")));
     CHECK(content(golden / "metal/fog.png") == content(FakeRepository::image("noon")));
     CHECK(content(golden / "noon.png") == content(FakeRepository::image("sunset")));
@@ -449,6 +449,28 @@ TEST_CASE("A golden case with Play holds its input and captures the frame after 
     CHECK(scenario.at(7) == json{{"frame", 7}, {"capture", true}, {"heatmap", false}});
 
     suite["noon"]["play"] = {{{"frames", -1}}};
+    std::ofstream(file) << suite.dump();
+    CHECK(repository.noon("noon").code == 2);
+}
+
+TEST_CASE("A golden case without Play captures frame 8 or its own", "[cli][golden]") {
+    const FakeRepository repository;
+    const auto file = repository.root / "tests/golden/suite.json";
+    auto suite = json::parse(content(file));
+    repository.references("noon", "noon");
+    const auto captured = [&] {
+        const auto shown = repository.noon("noon");
+        CHECK(shown.code == 0);
+        const auto scenario = json::parse(content(
+            repository.root / shown.reply.at("output").get<std::string>() / "noon/scenario.json"));
+        CHECK(scenario.size() == 2);
+        return scenario.back().at("frame").get<int>();
+    };
+    CHECK(captured() == 8);
+    suite["noon"]["frame"] = 120;
+    std::ofstream(file) << suite.dump();
+    CHECK(captured() == 120);
+    suite["noon"]["frame"] = 0;
     std::ofstream(file) << suite.dump();
     CHECK(repository.noon("noon").code == 2);
 }

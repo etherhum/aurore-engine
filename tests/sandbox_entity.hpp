@@ -13,6 +13,7 @@ enum class SandboxFamily : std::uint64_t {
     Course = 0x434f555200000000ULL,
     Starter = 0x5354415200000000ULL,
     Terrain = 0x5445525200000000ULL,
+    Spotlight = 0x53504f5400000000ULL,
 };
 
 [[nodiscard]] inline ecs::Entity add_sandbox_entity(ecs::Registry& registry, SandboxFamily family) {

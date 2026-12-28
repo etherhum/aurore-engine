@@ -83,7 +83,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Limits: the plants' shadows from spots hold still in the wind, and a plant beyond its draw distance still casts one. Not run: frame times (T006), Vulkan on a GPU (T007); Windows, the project's tidy targets and the sanitizers are left to CI.
   PR: https://github.com/etherhum/aurore-engine/pull/115
 
-- [ ] T006 — Build the night scene and set the look.
+- [~] T006 — Build the night scene and set the look.
   Weight: heavy
   Host: mac
   Depends on: T005
