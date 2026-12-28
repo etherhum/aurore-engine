@@ -55,7 +55,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   A cone of 5 degrees seen from 20 m is one or two cells wide: a soft line, faint at strength 1, that begins a little below the light and shows small steps when it lies across the view. At rest it does not flicker (0.8 of 255 from frame to frame on average, 12 at worst). A cone of 20 degrees that moves at 6 m/s nearly loses its beam (about a seventh of its brightness is left, with a faint trail); a quarter of a second after it stops half is back, after a second nearly all of it. The light on the ground follows at once. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/113
 
-- [ ] T004 — Cast shadows on surfaces.
+- [~] T004 — Cast shadows on surfaces.
   Weight: heavy
   Host: mac
   Depends on: T003
@@ -64,7 +64,9 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Read: engine/scene_renderer/src/features/shadow_feature.cpp, engine/scene_renderer/src/features/cover_feature.cpp, engine/scene_renderer/src/features/frame_view.hpp, engine/scene_renderer/src/scene_logic.cpp (cull_draws, plan_terrain), shaders/frame_block.slang, KI-0005.
   Acceptance: A pillar and the character cast a shadow from a spot, without stripes and without a gap at their feet, for cones from 10 to 150 degrees. With five spots that ask for one, four have it, the fifth lights without it and the editor names it. Moving the camera does not make the choice flicker. A frame without a shadowed spot has no new pass, and the nineteen cases change no pixel.
   Validation: M with -L scene_renderer, -L gpu_layouts and -L editor, MG, U, P.
-  Evidence: pending
+  Evidence: 2026-12-28, M2 Pro, `macos-debug` on this branch. The tests with the labels scene_renderer, gpu_layouts, editor and shader_system passed. They cover the choice of the four lights and its steadiness, the whole cone inside the map from 1 to 170 degrees, no self-shadow at 2,800 random slopes, one pass per map, none without a shadowed spot, and the names of the lights without a map. `golden compare`: nineteen cases passed, seventeen byte for byte as before this task. Grass is a new image in every run, also before (142 to 144 pixels from its reference), and foliage is the image of T002 (2 pixels).
+  Captures in the editor: the pillar, the character and the terrain cast a shadow that begins at the foot, at 10, 45, 90 and 150 degrees, also under a grazing light and beside the sun. With five spots the log names `Beam 5`; along the row it changes once, to `Beam 1`, and a camera that rocks by half a meter does not change it again. Metal's shader validation reported nothing.
+  Limits: under a cone of 150 degrees an inner corner shows faint teeth a few centimeters high (KI-0005), and a bias against them opened a gap at the heel. The maps are 1024 texels at every quality, plants cast nothing into them, and the beam in the fog still passes through a pillar: T005. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: pending
 
 - [ ] T005 — Complete the shadows: fog, plants and cost.

@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M23
 - Feature: 0025-spotlights
-- Task: 0025:T003
+- Task: 0025:T004
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0025-t003-fog-beam
-- Integration base: 9cc65a0bf4b8d5a7d598a73f05d6982036c1f280
+- Phase: implementation
+- Branch: feature/0025-t004-spot-shadows
+- Integration base: 317a808405de9c90ac3db431579c936a17b5f38c
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0025:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t003-fog-beam`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0025:T004 (Cast shadows on surfaces) [Host: mac] on branch `feature/0025-t004-spot-shadows`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0025:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t003-fog-beam`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0025:T004 (Cast shadows on surfaces) [Host: mac] on branch `feature/0025-t004-spot-shadows`.
