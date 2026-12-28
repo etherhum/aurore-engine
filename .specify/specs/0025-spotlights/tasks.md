@@ -83,7 +83,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Limits: the plants' shadows from spots hold still in the wind, and a plant beyond its draw distance still casts one. Not run: frame times (T006), Vulkan on a GPU (T007); Windows, the project's tidy targets and the sanitizers are left to CI.
   PR: https://github.com/etherhum/aurore-engine/pull/115
 
-- [~] T006 — Build the night scene and set the look.
+- [x] T006 — Build the night scene and set the look.
   Weight: heavy
   Host: mac
   Depends on: T005
@@ -92,8 +92,10 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Read: tests/golden/suite.json, docs/performance/mac-frame-times.md (Method), projects/Sandbox/Assets/README.md, plan.md "Human demo".
   Acceptance: The human accepts the scene in motion and the three references, and sees the frame times. Two runs give the same pixels. The demo runs as written.
   Validation: M with -L cli, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-29 at 4bb31d58 on the M2 Pro (Metal, API validation on); later commits change a comment and documents. The human was asked to accept the scene, the three references and the frame times, with the demo command, and answered "Accept and deliver" (2026-12-29). macos-debug, 1,017 of 1,017 tests with -L cli, lighting, scene_io, world and character. Golden: the three new cases gave the same pixels in three runs, and 16 of the 19 older ones change none: grass 145, grass_low 125 and particles_rain 3 pixels, within their limits.
+  Frame times on macos-release, 1920x1080, High: 2.3 ms with no spot, 2.4 and 2.5 with 4 without and with shadows, 2.7 and 2.8 with 16; [mac-frame-times.md](../../../docs/performance/mac-frame-times.md). The working values stay. The demo command was run and the editor opened the scene; the demo's edits were not replayed step by step.
+  Limits: the Windows references wait for T007. A dark scene with fog opens grey for a second and a half (KI-0034, older than this task), so the new still cases capture frame 150. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
+  PR: https://github.com/etherhum/aurore-engine/pull/116
 
 - [ ] T007 — Prove it on Windows.
   Weight: heavy
