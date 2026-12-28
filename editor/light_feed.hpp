@@ -64,7 +64,7 @@ struct LightSummary {
     bool clusters_overflow = false;     // more lights overlap in a place than it can have
     std::uint32_t unusable = 0;
     // The labels of the spots in view that ask for a shadow and have none, the nearest first.
-    std::vector<std::string> without_shadow;
+    std::vector<std::string> without_shadow{};
 };
 
 // "No lights in the scene" when there is no usable light, else a count line such as
