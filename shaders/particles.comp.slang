@@ -3,8 +3,8 @@
 // image. Rain and snow stop at the map from above (Decision 3): what is below the highest surface is
 // not drawn, and a drop that has just crossed it leaves a splash there. The colour is the light it scatters
 // to the camera, pre-exposed, behind the fog and the haze in front of it: albedo * (the sun, shadowed
-// by the scene and the clouds, and the point lights and spots of its cluster, each times the Henyey-Greenstein
-// phase, plus the mean radiance around it).
+// by the scene and the clouds, and the point lights and spots of its cluster, the spots shadowed by
+// their maps with SPOT_SHADOWS = 1, each times the Henyey-Greenstein phase, plus the mean radiance around it).
 import layouts.frame;
 import layouts.lighting;
 #include "atmosphere_common.slang"
@@ -17,6 +17,14 @@ import layouts.lighting;
 #include "wind.slang"
 #include "cover.slang"
 #include "particle_motion.slang"
+
+// Permutation (particles.comp.slang.json): 1 in a frame that has the spots' shadow maps.
+#ifndef SPOT_SHADOWS
+#define SPOT_SHADOWS 0
+#endif
+#if SPOT_SHADOWS
+#include "spot_shadow.slang"
+#endif
 
 struct PassResources {
     StructuredBuffer<ParticleParams> params; // one record
@@ -73,9 +81,16 @@ float3 scattered_light(ParticleParams params, ParticleKind kind, float3 position
         const ClusterLightRange range = frame.cluster_ranges[fog_cluster_index(
             uv, view_depth, params.near_plane, params.cluster_range)];
         for (uint i = 0; i < range.count; ++i) {
+            const LightData lamp = frame.lights[frame.light_indices[range.offset + i]];
             // Not the fog strength: a drop is a small surface.
-            light += punctual_light_scattering(frame.lights[frame.light_indices[range.offset + i]],
-                                               kind.anisotropy, position, direction);
+            float3 arriving =
+                punctual_light_scattering(lamp, kind.anisotropy, position, direction);
+#if SPOT_SHADOWS
+            if (lamp.shadow_index != kNoLightShadow) {
+                arriving *= spot_shadow_visibility_in_air(lamp, position);
+            }
+#endif
+            light += arriving;
         }
     }
     return kind.albedo * light;

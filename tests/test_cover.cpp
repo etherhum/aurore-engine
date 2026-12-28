@@ -334,10 +334,10 @@ TEST_CASE("the plants' buffer grows once for the map from above", "[scene_render
     f.input.camera.position.x += 10.0F;
     CHECK(f.run(renderer) == 1);
     CHECK_FALSE(renderer.frame_stats().vegetation_uploaded);
-    CHECK(log.count("The map from above has no plants") == 1);
+    CHECK(log.count("The map from above and the spots' shadows have no plants") == 1);
 
     std::vector<std::uint32_t> bases;
-    CHECK(build_vegetation_buffer(f.vegetation, bases, true).total_size ==
+    CHECK(build_vegetation_buffer(f.vegetation, bases, 1).total_size ==
           build_vegetation_buffer(f.vegetation, bases).total_size + sizeof(InstanceData));
 }
 

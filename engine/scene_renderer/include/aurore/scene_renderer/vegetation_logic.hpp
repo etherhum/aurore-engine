@@ -49,6 +49,7 @@ inline constexpr double kWindPeriodSeconds = 4096.0;
 using gpu_layouts::kVegetationViewCount;
 static_assert(kVegetationViewCount == 1 + shadows::kCascadeCount);
 // The same with the map from above, in a frame that draws it: the last view.
+using gpu_layouts::kVegetationExtraViewCount;
 using gpu_layouts::kVegetationMaxViewCount;
 // The fraction of a plant type's draw distance over which it fades out (ADR-0037 section 3).
 inline constexpr float kVegetationFadeFraction = 0.1F;
@@ -219,11 +220,11 @@ struct VegetationBufferLayout {
 
 // The layout and initial bytes of `input` (precondition: vegetation_input_error is empty). The
 // instances are sorted by plant type (stable), each draw's slot range holds as many slots as its
-// type has instances, and `slot_bases` receives one slot base per draw. `above` leaves room for the
-// instances of the map from above.
+// type has instances, and `slot_bases` receives one slot base per draw. `extra_views` leaves room
+// for the instances of as many views after the cascades: the map from above and the spots'.
 [[nodiscard]] VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
                                                              std::vector<std::uint32_t>& slot_bases,
-                                                             bool above = false);
+                                                             std::uint32_t extra_views = 0);
 
 // The record for one frame: the main view's view-projection, the cascades' (empty = no shadow
 // views), the camera position, the layout of the current buffer and the wind (the input's wind,
@@ -241,6 +242,11 @@ make_vegetation_params(const VegetationInput& input, const VegetationBufferLayou
 // it holds does not depend on the camera or the time.
 void add_view_from_above(VegetationParams& params, const core::Mat4& view_projection,
                          float texel_size, const VegetationQuality& quality = {}) noexcept;
+
+// Adds the map of a spot, `map_size` texels a side, after the map from above if there is one, and
+// returns its view. It takes every caster inside its planes, likewise at rest.
+std::uint32_t add_spot_view(VegetationParams& params, const core::Mat4& view_projection,
+                            std::uint32_t map_size, const VegetationQuality& quality = {}) noexcept;
 
 // The wind clock of `time_seconds` (any origin): wrapped into [0, kWindPeriodSeconds); a
 // non-finite time is 0.
@@ -293,8 +299,9 @@ struct WindState {
 [[nodiscard]] bool sphere_outside_view(const core::Mat4& view_projection, core::Vec3 center,
                                        float radius, bool depth_planes) noexcept;
 
-// The culling decision of one plant for one view (0 = the main view, which has depth planes; the
-// map from above only looks at the sphere):
+// The culling decision of one plant for one view (0 = the main view, which has depth planes, as the
+// spots' maps have; the map from above only looks at the sphere, and a spot's does not look at the
+// distance):
 // within its type's draw distance of the camera, a shadow caster when view > 0, and its sphere
 // (radius x scale around its position) not outside the view.
 [[nodiscard]] bool vegetation_visible(const VegetationParams& params,
@@ -303,8 +310,8 @@ struct WindState {
                                       std::uint32_t view) noexcept;
 
 // The error, in the plant's space at scale 1, that a version of `draw` may have in `view`: in the
-// main view a number of pixels at the nearest point of the part's sphere, in a cascade a number of
-// its texels.
+// main view a number of pixels at the nearest point of the part's sphere, in a spot's map likewise
+// a number of texels, in a cascade a number of its texels.
 [[nodiscard]] float plant_version_limit(const VegetationParams& params,
                                         const VegetationDrawRecord& draw,
                                         const VegetationInstance& instance,

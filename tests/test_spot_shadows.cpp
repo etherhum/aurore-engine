@@ -1,13 +1,16 @@
-// 0025:T004 (ADR-0058 Decision 6): which spots have a shadow map, what a map shows, and that a lit
-// surface stays out of its own shadow for any cone.
+// 0025:T004 and T005 (ADR-0058 Decision 6): which spots have a shadow map, what a map shows and
+// when it is drawn again, and that a lit surface stays out of its own shadow for any cone.
 
 #include <aurore/core/camera.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/scene_renderer/scene_renderer.hpp>
 #include <aurore/scene_renderer/spot_shadow_logic.hpp>
+#include <aurore/scene_renderer/vegetation_logic.hpp>
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -18,7 +21,13 @@
 #include <glm/vec4.hpp>
 #include <limits>
 #include <random>
+#include <string>
 #include <vector>
+
+#include "counting_device.hpp"
+#include "frame_block.hpp"
+#include "log_capture.hpp"
+#include "view_graph.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -229,8 +238,7 @@ TEST_CASE("the shadow of a spot starts close to the foot of what casts it",
     const auto height = [](float outer) {
         const lighting::LightData light = spot({0.0F, 5.0F, 0.0F}, {1.0F, -1.0F, 0.0F}, outer);
         const float along = 5.0F * std::sqrt(2.0F);
-        return spot_shadow_offset(make_spot_shadow(light, kSpotShadowMapSize), along,
-                                  -std::sqrt(0.5F));
+        return spot_shadow_offset(make_spot_shadow(light, 1024), along, -std::sqrt(0.5F));
     };
     CHECK(height(10.0F) < 0.005F);
     CHECK(height(45.0F) < 0.02F);
@@ -260,4 +268,272 @@ TEST_CASE("cull_draws keeps for each spot the casters inside its map",
                                                       0U, kCameraView});
     CHECK(culling.shadow_drawn == 1);
     CHECK(culling.shadow_culled == 2);
+}
+
+namespace {
+
+// A spot 6 m over the ground that shines on a box, a plant and a chunk of terrain, and a box behind
+// it that it does not reach.
+struct Yard {
+    test::CountingDevice device;
+    std::vector<lighting::LightData> lights{spot({0.0F, 6.0F, 0.0F}, {0.0F, -1.0F, 0.0F}, 60.0F)};
+    std::vector<SpotShadowRequest> requests{{.light = 0, .key = 7}};
+    std::vector<Draw> draws{box({0.0F, 1.0F, 0.0F}), box({0.0F, 1.0F, 30.0F})};
+    std::vector<VegetationTypeInput> types{{.draw_distance = 3.0F, .draw_count = 1}};
+    std::vector<VegetationDrawInput> parts{{.position_buffer = {.id = 101},
+                                            .attribute_buffer = {.id = 102},
+                                            .index_buffer = {.id = 103},
+                                            .index_count = 6,
+                                            .radius = 1.0F}};
+    std::vector<VegetationInstance> plants{{.position = {1.0F, 0.0F, 0.0F}}};
+    VegetationInput vegetation;
+    std::vector<TerrainChunk> chunks{TerrainChunk{}};
+    TerrainInput terrain;
+    std::vector<gpu_layouts::MaterialParams> materials{1};
+    FrameInput input;
+
+    Yard() {
+        device.enable_frames(true);
+        std::uint64_t id = 301;
+        for (TerrainLodMesh& lod : chunks[0].lods) {
+            lod = {.vertex_buffer = {.id = id++}, .attribute_buffer = {.id = id++}};
+        }
+        chunks[0].bounds_min = {-8.0F, -1.0F, -8.0F};
+        chunks[0].bounds_max = {8.0F, 0.0F, 8.0F};
+        terrain.chunks = chunks;
+        for (std::size_t lod = 0; lod < kTerrainLodLevels; ++lod) {
+            terrain.index_buffers.at(lod) = {.id = 401 + lod};
+            terrain.index_counts.at(lod) = 96;
+        }
+        vegetation = {.types = types, .draws = parts, .instances = plants, .revision = 1};
+        input.camera.position = {0.0F, 2.0F, 9.0F};
+        input.render_width = 64;
+        input.render_height = 64;
+        input.lights = lights;
+        input.spot_shadows = requests;
+        input.draws = draws;
+        input.materials = materials;
+        input.terrain = &terrain;
+        input.vegetation = &vegetation;
+    }
+
+    static Draw box(core::Vec3 place) {
+        Draw draw;
+        draw.position_buffer = {.id = 201};
+        draw.attribute_buffer = {.id = 202};
+        draw.index_buffer = {.id = 203};
+        draw.index_count = 36;
+        draw.bounds = {.min = core::Vec3{-0.5F}, .max = core::Vec3{0.5F}, .valid = true};
+        draw.model = glm::translate(core::Mat4{1.0F}, place);
+        return draw;
+    }
+    static SceneRendererDesc desc() {
+        SceneRendererDesc desc;
+        desc.color_format = rhi::Format::R8G8B8A8_SRGB;
+        desc.light_culling = true;
+        return desc;
+    }
+    // Records a frame and returns the maps that it draws, the cleared ones too.
+    std::vector<std::string> run(SceneRenderer& renderer) {
+        test::ViewGraph graph(device);
+        renderer.begin_frame(input);
+        REQUIRE(device.render_frame([&](rhi::CommandList& cmd) { graph.record(renderer, cmd); }));
+        std::vector<std::string> maps;
+        for (const rhi::GpuPassTiming& timing : device.last_frame().timings) {
+            if (timing.name.starts_with("Spot shadow")) {
+                maps.push_back(timing.name);
+            }
+        }
+        return maps;
+    }
+};
+
+const std::vector<std::string> kFirstMap{"Spot shadow 0"};
+
+} // namespace
+
+TEST_CASE("the map of a spot is drawn again only when its light or what it shines on changes",
+          "[scene_renderer][shadows]") {
+    Yard yard;
+    SceneRenderer renderer(yard.device, Yard::desc());
+    CHECK(yard.run(renderer).size() == kSpotShadowCount); // a new map: every layer
+    CHECK(renderer.frame_stats().spot_shadows_drawn == 1);
+
+    // Time, wind, the camera, the light's own strength and what is beside the cone change nothing,
+    // and the surfaces go on reading the map.
+    yard.input.time_seconds = 3.0;
+    yard.vegetation.wind_velocity = {8.0F, 0.0F, 0.0F};
+    yard.input.camera.position = {4.0F, 3.0F, 7.0F};
+    yard.lights[0].intensity = 2.0F;
+    yard.draws[1] = Yard::box({3.0F, 1.0F, 30.0F});
+    CHECK(yard.run(renderer).empty());
+    CHECK(renderer.frame_stats().spot_shadows == 1);
+    CHECK(renderer.frame_stats().spot_shadows_drawn == 0);
+
+    SECTION("the light moves") {
+        yard.lights[0].position_or_direction[0] = 0.5F;
+    }
+    SECTION("the cone widens") {
+        const lighting::SpotCone cone = lighting::spot_cone(30.0F, 70.0F);
+        yard.lights[0].cone_scale = cone.scale;
+        yard.lights[0].cone_offset = cone.offset;
+    }
+    SECTION("an object in the light moves") {
+        yard.draws[0] = Yard::box({0.1F, 1.0F, 0.0F});
+    }
+    SECTION("an object comes into the light") {
+        yard.draws[1] = Yard::box({1.0F, 1.0F, 1.0F});
+    }
+    SECTION("an object goes away") {
+        yard.input.draws = {};
+    }
+    SECTION("the plants change") {
+        ++yard.vegetation.revision;
+    }
+    SECTION("the ground changes") {
+        yard.chunks[0].lods[0].vertex_buffer = {.id = 999};
+    }
+    SECTION("the ground stops casting shadows") {
+        yard.terrain.casts_shadow = false;
+    }
+    SECTION("a cut-out material changes") {
+        yard.draws[0].alpha_masked = true;
+        CHECK(yard.run(renderer) == kFirstMap);
+        yard.materials[0].alpha_cutoff = 0.9F;
+    }
+    CHECK(yard.run(renderer) == kFirstMap);
+    CHECK(yard.run(renderer).empty());
+}
+
+TEST_CASE("a character that moves in the light of a spot has the map drawn again, and no other",
+          "[scene_renderer][shadows][animation]") {
+    Yard yard;
+    yard.lights.push_back(spot({0.0F, 6.0F, -12.0F}, {0.0F, -1.0F, 0.0F}, 60.0F));
+    yard.requests.push_back({.light = 1, .key = 8});
+    yard.input.lights = yard.lights;
+    yard.input.spot_shadows = yard.requests;
+    std::array joints{core::Mat4{1.0F}};
+    const auto stream = [&] {
+        return yard.device.create_buffer({.size = 4096, .usage = rhi::BufferUsage::StorageBuffer});
+    };
+    const std::array skinned{SkinnedMesh{.key = 1,
+                                         .position_buffer = stream(),
+                                         .attribute_buffer = stream(),
+                                         .weight_buffer = stream(),
+                                         .vertex_count = 24,
+                                         .joints = joints}};
+    yard.draws[0].skinned = 0;
+    yard.input.skinned = skinned;
+    SceneRenderer renderer(yard.device, Yard::desc());
+    CHECK(yard.run(renderer).size() == kSpotShadowCount);
+    CHECK(renderer.frame_stats().spot_shadows_drawn == 2);
+    CHECK(yard.run(renderer).empty());
+    for (int frame = 1; frame <= 3; ++frame) { // every frame, unlike the map from above
+        joints[0][3].y = static_cast<float>(frame);
+        CHECK(yard.run(renderer) == kFirstMap);
+    }
+    CHECK(yard.run(renderer).empty());
+}
+
+TEST_CASE("a camera that changes the shape of the terrain in the light has the map drawn again",
+          "[scene_renderer][shadows][terrain]") {
+    Yard yard;
+    // A chunk is at level 0 up to 2.25 times its diagonal of 22.6 m, and begins to move toward
+    // level 1 at three quarters of that way.
+    yard.input.camera.far_plane = 1000.0F;
+    SceneRenderer renderer(yard.device, Yard::desc());
+    static_cast<void>(yard.run(renderer));
+    yard.input.camera.position.z = 14.0F;
+    CHECK(yard.run(renderer).empty());
+    for (const float away : {40.0F, 41.0F, 80.0F}) { // it moves, on, and at level 1
+        yard.input.camera.position.z = away;
+        CHECK(yard.run(renderer) == kFirstMap);
+        CHECK(yard.run(renderer).empty());
+    }
+}
+
+TEST_CASE("the maps of the spots have the size of the quality",
+          "[scene_renderer][shadows][quality]") {
+    Yard yard;
+    SceneRenderer renderer(yard.device, Yard::desc());
+    static_cast<void>(yard.run(renderer));
+    for (const auto& [level, size] :
+         {std::pair{QualityLevel::Low, 512U}, std::pair{QualityLevel::Medium, 1024U},
+          std::pair{QualityLevel::High, 1024U}, std::pair{QualityLevel::Ultra, 2048U}}) {
+        CAPTURE(quality_level_name(level));
+        const QualityProfile profile = quality_profile(level);
+        REQUIRE_FALSE(renderer.set_quality(profile).has_value());
+        CHECK_FALSE(yard.run(renderer).empty());
+        CHECK(yard.run(renderer).empty());
+        const test::FrameBlock block(yard.device, renderer);
+        const auto* const map = yard.device.image_desc(block.values().sampled("spot_shadow_map"));
+        REQUIRE(map != nullptr);
+        CHECK(map->width == size);
+        CHECK(spot_shadow_map_bytes(profile.shadows) == std::uint64_t{size} * size * 4 * 4);
+    }
+}
+
+TEST_CASE("the plants cast their shadow from a spot at any distance from the camera",
+          "[scene_renderer][shadows][vegetation]") {
+    Yard yard;
+    SceneRenderer renderer(yard.device, Yard::desc());
+    static_cast<void>(yard.run(renderer));
+    const VegetationParams params = test::SceneBlock(yard.device, renderer).vegetation();
+    REQUIRE(params.first_spot_view == params.view_count - 1);
+    CHECK(params.above_view == 0);
+    VegetationTypeRecord type{};
+    type.draw_distance = 3.0F;
+    type.cast_shadows = 1;
+    type.radius = 0.5F;
+    const auto seen = [&](core::Vec3 place) {
+        return vegetation_visible(params, type, {.position = {place.x, place.y, place.z}},
+                                  params.first_spot_view);
+    };
+    CHECK(seen({1.0F, 0.0F, 0.0F}));
+    CHECK_FALSE(vegetation_visible(params, type, yard.plants[0], 0)); // too far for the camera
+    CHECK_FALSE(seen({9.0F, 0.0F, 0.0F}));                            // beside the cone
+    CHECK_FALSE(seen({0.0F, 8.0F, 0.0F}));                            // behind the light
+    CHECK_FALSE(seen({0.0F, -20.0F, 0.0F}));                          // past its range
+    type.cast_shadows = 0;
+    CHECK_FALSE(seen({1.0F, 0.0F, 0.0F}));
+
+    // The error of a simplified part is a number of texels at its nearest place: 5 m from the
+    // light.
+    VegetationDrawRecord record{};
+    record.sphere[3] = 1.0F;
+    const SpotShadowData shadow = make_spot_shadow(yard.lights[0], 1024);
+    CHECK(plant_version_limit(params, record, yard.plants[0], params.first_spot_view) ==
+          Approx(VegetationQuality{}.shadow_version_error_texels * shadow.texel_size * 5.0F));
+
+    // A frame that does not draw the map culls nothing for it.
+    static_cast<void>(yard.run(renderer));
+    const VegetationParams at_rest = test::SceneBlock(yard.device, renderer).vegetation();
+    CHECK(at_rest.first_spot_view == 0);
+    CHECK(at_rest.view_count == params.view_count - 1);
+}
+
+TEST_CASE("the plants' buffer grows for the maps of the spots, and a device may refuse it",
+          "[scene_renderer][shadows][vegetation]") {
+    Yard yard;
+    SceneRenderer renderer(yard.device, Yard::desc());
+    yard.input.spot_shadows = {};
+    static_cast<void>(yard.run(renderer));
+    yard.input.spot_shadows = yard.requests;
+    static_cast<void>(yard.run(renderer));
+    CHECK(renderer.frame_stats().vegetation_uploaded);
+    yard.lights[0].position_or_direction[0] = 0.5F;
+    CHECK(yard.run(renderer) == kFirstMap);
+    CHECK_FALSE(renderer.frame_stats().vegetation_uploaded);
+
+    // Without memory for it the plants stay in the scene and the box casts its shadow; one try.
+    ++yard.vegetation.revision;
+    yard.device.fail_creation_at(yard.device.buffers_created() + 1);
+    const test::LogCapture log("SceneRenderer");
+    CHECK(yard.run(renderer) == kFirstMap);
+    CHECK(renderer.frame_stats().vegetation_instances == 1);
+    CHECK(test::SceneBlock(yard.device, renderer).vegetation().first_spot_view == 0);
+    yard.lights[0].position_or_direction[0] = 0.0F;
+    CHECK(yard.run(renderer) == kFirstMap);
+    CHECK_FALSE(renderer.frame_stats().vegetation_uploaded);
+    CHECK(log.count("the spots' shadows have no plants") == 1);
 }

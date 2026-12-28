@@ -412,6 +412,27 @@ DrawCulling cull_draws(std::span<const Draw> draws, const core::Camera& camera,
     return culling;
 }
 
+float terrain_lod_distance(const TerrainInput& terrain, const TerrainQuality& quality) noexcept {
+    return terrain_lod_base_distance(terrain.chunks) * std::max(quality.lod_distance_scale, 1.0F);
+}
+
+TerrainChunkLevel terrain_chunk_level(const TerrainChunk& chunk, const core::Vec3& translation,
+                                      const core::Vec3& camera, float lod_distance,
+                                      const TerrainQuality& quality) noexcept {
+    const core::Vec3 world_min = chunk.bounds_min + translation;
+    const core::Vec3 world_max = chunk.bounds_max + translation;
+    TerrainChunkLevel level;
+    level.lod =
+        std::max(std::min(quality.finest_lod, kTerrainLodLevels - 1),
+                 select_terrain_lod(distance_to_box(camera, world_min, world_max), lod_distance));
+    const float farthest =
+        glm::length(glm::max(glm::abs(camera - world_min), glm::abs(camera - world_max)));
+    // The coarsest level has none to move toward.
+    level.morphs = level.lod + 1 < kTerrainLodLevels &&
+                   farthest > terrain_morph_range(level.lod, lod_distance).start;
+    return level;
+}
+
 TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
                          std::span<const shadows::ShadowCascadeData> cascades,
                          std::uint32_t first_instance, const TerrainQuality& quality,
@@ -420,9 +441,7 @@ TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera
     if (!is_drawable(terrain)) {
         return plan;
     }
-    const float base =
-        terrain_lod_base_distance(terrain.chunks) * std::max(quality.lod_distance_scale, 1.0F);
-    const std::uint32_t finest_lod = std::min(quality.finest_lod, kTerrainLodLevels - 1);
+    const float base = terrain_lod_distance(terrain, quality);
     const core::Mat4 model = glm::translate(core::Mat4{1.0F}, terrain.translation);
     const core::Mat4 view_projection = camera.view_projection();
     std::vector<core::Mat4> cascade_matrices;
@@ -435,9 +454,8 @@ TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera
         const TerrainChunk& chunk = terrain.chunks[index];
         const core::Vec3 world_min = chunk.bounds_min + terrain.translation;
         const core::Vec3 world_max = chunk.bounds_max + terrain.translation;
-        const std::uint32_t lod = std::max(
-            finest_lod,
-            select_terrain_lod(distance_to_box(camera.position, world_min, world_max), base));
+        const std::uint32_t lod =
+            terrain_chunk_level(chunk, terrain.translation, camera.position, base, quality).lod;
 
         Draw draw{};
         draw.model = model;

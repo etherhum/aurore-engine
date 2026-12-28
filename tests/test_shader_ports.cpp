@@ -1078,6 +1078,12 @@ TEST_CASE("the full-screen passes, the fog injection and the cloud march read th
         const auto compiled = compile_with(file, stage, scratch, {});
         REQUIRE_FALSE(compiled.bytes.empty());
         check_frame_block(compiled.reflection);
+        if (stage == ShaderStage::Compute && std::string_view(file) != "cloud_march.comp.slang") {
+            const auto shadowed = compile_with(
+                file, stage, (std::string(scratch) + "_spots").c_str(), {{"SPOT_SHADOWS", "1"}});
+            REQUIRE_FALSE(shadowed.bytes.empty());
+            check_frame_block(shadowed.reflection);
+        }
         if (std::string_view(file) == "post_process.frag.slang") {
             check_block(compiled.reflection, "pass",
                         {{"scene_color", BindingKind::SampledTexture},

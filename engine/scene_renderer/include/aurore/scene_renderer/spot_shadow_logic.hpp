@@ -18,9 +18,6 @@ namespace aurore::scene_renderer {
 
 using gpu_layouts::SpotShadowData;
 
-// The side of a map in texels.
-inline constexpr std::uint32_t kSpotShadowMapSize = 1024;
-
 // A spot of FrameInput::lights that asks for a shadow.
 struct SpotShadowRequest {
     std::uint32_t light = 0; // its index there

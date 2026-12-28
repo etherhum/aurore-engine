@@ -110,10 +110,21 @@ TEST_CASE("the GPU chooses the same version of each plant as the C++ twin",
 
         VegetationInput input{.types = types, .draws = draws, .instances = {}, .entity_index = 77};
         std::vector<std::uint32_t> slot_bases;
-        VegetationBufferLayout layout = build_vegetation_buffer(input, slot_bases);
+        VegetationBufferLayout layout = build_vegetation_buffer(input, slot_bases, 2);
         const auto params_of = [&] {
-            return make_vegetation_params(input, layout, camera.view_projection(), cascades,
-                                          camera.position, 0.0, quality, 1080);
+            VegetationParams params =
+                make_vegetation_params(input, layout, camera.view_projection(), cascades,
+                                       camera.position, 0.0, quality, 1080);
+            // Two lamps over the plants, one that shines down and one across them.
+            for (const auto& [place, target] :
+                 {std::pair{core::Vec3{5.0F, 14.0F, -20.0F}, core::Vec3{6.0F, 0.0F, -22.0F}},
+                  std::pair{core::Vec3{-10.0F, 3.0F, 0.0F}, core::Vec3{15.0F, 0.0F, -40.0F}}}) {
+                add_spot_view(params,
+                              glm::perspective(1.2F, 1.0F, 0.05F, 40.0F) *
+                                  glm::lookAt(place, target, {1.0F, 0.0F, 0.0F}),
+                              1024, quality);
+            }
+            return params;
         };
         const auto record_at = [&](std::uint32_t d) {
             VegetationDrawRecord record{};
@@ -144,12 +155,12 @@ TEST_CASE("the GPU chooses the same version of each plant as the C++ twin",
         }
         input.instances = instances;
         REQUIRE(vegetation_input_error(input).empty());
-        layout = build_vegetation_buffer(input, slot_bases);
+        layout = build_vegetation_buffer(input, slot_bases, 2);
         const VegetationParams params = params_of();
 
         // What the twin draws: the arguments of every version, then the words of the lone plants.
         const auto draw_count = static_cast<std::uint32_t>(draws.size());
-        std::vector<std::uint32_t> arguments(std::size_t{kVegetationViewCount} * draw_count *
+        std::vector<std::uint32_t> arguments(std::size_t{params.view_count} * draw_count *
                                              kVegetationVersionCount * 5);
         const auto argument = [&](std::uint32_t view, std::uint32_t draw, std::uint32_t version) {
             return &arguments
@@ -173,7 +184,7 @@ TEST_CASE("the GPU chooses the same version of each plant as the C++ twin",
             const float fade =
                 vegetation_fade(glm::length(glm::make_vec3(plant.position) - camera.position),
                                 type.draw_distance * quality.distance_scale);
-            for (std::uint32_t view = 0; view < kVegetationViewCount; ++view) {
+            for (std::uint32_t view = 0; view < params.view_count; ++view) {
                 if (!vegetation_visible(params, type, plant, view)) {
                     continue;
                 }
@@ -183,6 +194,7 @@ TEST_CASE("the GPU chooses the same version of each plant as the C++ twin",
                 ++argument(view, t, choice.version)[1];
                 ++chosen.at(choice.version);
                 const bool fades = choice.outgoing != choice.version;
+                const float bends = view < params.first_spot_view ? 0.5F : 0.0F;
                 if (fades) {
                     ++argument(view, t, choice.outgoing)[1];
                     ++fading;
@@ -192,15 +204,15 @@ TEST_CASE("the GPU chooses the same version of each plant as the C++ twin",
                     std::uint64_t at = vegetation_output_offset(layout, view, slot_bases[t]);
                     if (fades) {
                         written.add(at, input.entity_index,
-                                    pack_foliage_word(fade, 0.5F, choice.weight, true));
+                                    pack_foliage_word(fade, bends, choice.weight, true));
                         at += sizeof(InstanceData);
                     }
                     written.add(at, input.entity_index,
-                                pack_foliage_word(fade, 0.5F, choice.weight));
+                                pack_foliage_word(fade, bends, choice.weight));
                 }
             }
         }
-        for (std::uint32_t view = 0; view < kVegetationViewCount; ++view) {
+        for (std::uint32_t view = 0; view < params.view_count; ++view) {
             for (std::uint32_t d = 0; d < draw_count; ++d) {
                 const VegetationDrawRecord record = record_at(d);
                 std::uint32_t first = 0;
@@ -254,7 +266,7 @@ ParameterBlock<PassResources> pass;
                 const gpu_layouts::VegetationCullPushConstants push{.mode = mode};
                 cmd.push_constants(cull, &push, sizeof(push));
                 const std::uint32_t threads = mode % 2 == 0
-                                                  ? kVegetationViewCount * draw_count
+                                                  ? params.view_count * draw_count
                                                   : static_cast<std::uint32_t>(instances.size());
                 cmd.dispatch((threads + kVegetationGroupSize - 1) / kVegetationGroupSize, 1, 1);
                 wait();

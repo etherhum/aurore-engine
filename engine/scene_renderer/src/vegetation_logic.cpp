@@ -176,7 +176,8 @@ std::string vegetation_input_error(const VegetationInput& input) {
 }
 
 VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
-                                               std::vector<std::uint32_t>& slot_bases, bool above) {
+                                               std::vector<std::uint32_t>& slot_bases,
+                                               std::uint32_t extra_views) {
     const auto type_count = static_cast<std::uint32_t>(input.types.size());
     const auto draw_count = static_cast<std::uint32_t>(input.draws.size());
 
@@ -217,7 +218,7 @@ VegetationBufferLayout build_vegetation_buffer(const VegetationInput& input,
     layout.slots_per_view = slots;
     layout.total_size =
         layout.output_offset +
-        (std::uint64_t{kVegetationOutputSlots + (above ? 1U : 0U)} * slots * sizeof(InstanceData));
+        (std::uint64_t{kVegetationOutputSlots + extra_views} * slots * sizeof(InstanceData));
 
     std::vector<std::byte>& bytes = layout.initial_bytes;
     bytes.assign(layout.output_offset, std::byte{0});
@@ -315,6 +316,22 @@ void add_view_from_above(VegetationParams& params, const core::Mat4& view_projec
     std::memcpy(params.view_projection[params.above_view].columns, glm::value_ptr(view_projection),
                 sizeof(params.view_projection[0].columns));
     params.version_above_limit = quality.shadow_version_error_texels * texel_size;
+}
+
+std::uint32_t add_spot_view(VegetationParams& params, const core::Mat4& view_projection,
+                            std::uint32_t map_size, const VegetationQuality& quality) noexcept {
+    const std::uint32_t view = params.view_count++;
+    if (params.first_spot_view == 0) {
+        params.first_spot_view = view;
+    }
+    std::memcpy(params.view_projection[view].columns, glm::value_ptr(view_projection),
+                sizeof(params.view_projection[0].columns));
+    // The x row's length is the projection's scale: the map is 2 / scale metres wide at 1 m.
+    const float scale = glm::length(
+        core::Vec3{view_projection[0][0], view_projection[1][0], view_projection[2][0]});
+    params.version_spot_limits[view - params.first_spot_view] =
+        quality.shadow_version_error_texels * 2.0F / (scale * static_cast<float>(map_size));
+    return view;
 }
 
 float wind_time_seconds(double time_seconds) noexcept {
@@ -456,6 +473,14 @@ bool sphere_outside_view(const core::Mat4& view_projection, core::Vec3 center, f
     return false;
 }
 
+namespace {
+
+[[nodiscard]] bool is_spot_view(const VegetationParams& params, std::uint32_t view) noexcept {
+    return params.first_spot_view != 0 && view >= params.first_spot_view;
+}
+
+} // namespace
+
 bool vegetation_visible(const VegetationParams& params, const VegetationTypeRecord& type,
                         const VegetationInstance& instance, std::uint32_t view) noexcept {
     const bool above = view > 0 && view == params.above_view;
@@ -465,12 +490,14 @@ bool vegetation_visible(const VegetationParams& params, const VegetationTypeReco
     const core::Vec3 position{instance.position[0], instance.position[1], instance.position[2]};
     const core::Vec3 camera{params.camera_position[0], params.camera_position[1],
                             params.camera_position[2]};
-    if (!above &&
+    const bool spot = is_spot_view(params, view);
+    if (!above && !spot &&
         !(glm::length(position - camera) < type.draw_distance * params.plant_distance_scale)) {
         return false;
     }
     const core::Mat4 view_projection = glm::make_mat4(&params.view_projection[view].columns[0][0]);
-    return !sphere_outside_view(view_projection, position, type.radius * instance.scale, view == 0);
+    return !sphere_outside_view(view_projection, position, type.radius * instance.scale,
+                                view == 0 || spot);
 }
 
 float plant_version_limit(const VegetationParams& params, const VegetationDrawRecord& draw,
@@ -478,7 +505,8 @@ float plant_version_limit(const VegetationParams& params, const VegetationDrawRe
     if (view > 0 && view == params.above_view) {
         return params.version_above_limit / instance.scale;
     }
-    if (view > 0) {
+    const bool spot = is_spot_view(params, view);
+    if (view > 0 && !spot) {
         return params.version_shadow_limits[view - 1] / instance.scale;
     }
     const core::Mat4 plant = vegetation_instance_model(instance, core::Mat4{1.0F});
@@ -486,9 +514,14 @@ float plant_version_limit(const VegetationParams& params, const VegetationDrawRe
                             glm::vec4{draw.sphere[0], draw.sphere[1], draw.sphere[2], 1.0F}};
     const core::Vec3 camera{params.camera_position[0], params.camera_position[1],
                             params.camera_position[2]};
-    const float nearest =
-        std::max(glm::length(center - camera) - (draw.sphere[3] * instance.scale), 0.0F);
-    return params.version_limit * nearest / instance.scale;
+    const auto& matrix = params.view_projection[view].columns;
+    const float away =
+        spot ? glm::dot(core::Vec3{matrix[0][3], matrix[1][3], matrix[2][3]}, center) + matrix[3][3]
+             : glm::length(center - camera);
+    const float nearest = std::max(away - (draw.sphere[3] * instance.scale), 0.0F);
+    return (spot ? params.version_spot_limits[view - params.first_spot_view]
+                 : params.version_limit) *
+           nearest / instance.scale;
 }
 
 PlantVersionChoice choose_plant_version(const VegetationDrawRecord& draw, float limit,

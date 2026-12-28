@@ -69,7 +69,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Limits: under a cone of 150 degrees an inner corner shows faint teeth a few centimeters high (KI-0005), and a bias against them opened a gap at the heel. The maps are 1024 texels at every quality, plants cast nothing into them, and the beam in the fog still passes through a pillar: T005. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/114
 
-- [ ] T005 — Complete the shadows: fog, plants and cost.
+- [~] T005 — Complete the shadows: fog, plants and cost.
   Weight: heavy
   Host: mac
   Depends on: T004

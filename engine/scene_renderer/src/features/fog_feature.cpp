@@ -12,6 +12,8 @@
 #include <string_view>
 #include <utility>
 
+#include "mesh_pipelines.hpp"
+
 namespace aurore::scene_renderer {
 
 namespace rg = render_graph;
@@ -41,13 +43,18 @@ FogFeature::FogFeature(rhi::Device& device, shader_system::ShaderLibrary& shader
     if (!enabled) {
         return;
     }
-    const auto create = [&](std::string_view shader, std::uint32_t push_constant_size) {
+    const auto create = [&](std::string_view shader, std::uint32_t push_constant_size,
+                            const shader_system::ShaderDefines& defines = {}) {
         rhi::ComputePipelineDesc desc{};
-        desc.compute_shader = shaders.load(shader);
+        desc.compute_shader = shaders.load(shader, defines);
         desc.push_constant_size = push_constant_size;
         return OwnedPipeline(device, device.create_compute_pipeline(desc));
     };
-    inject_pipeline_ = create("fog_inject.comp", sizeof(gpu_layouts::FogInjectPushConstants));
+    for (std::size_t spots = 0; spots < inject_pipelines_.size(); ++spots) {
+        inject_pipelines_.at(spots) =
+            create("fog_inject.comp", sizeof(gpu_layouts::FogInjectPushConstants),
+                   {{"SPOT_SHADOWS", spots == 0 ? "0" : "1"}});
+    }
     integrate_pipeline_ =
         create("fog_integrate.comp", sizeof(gpu_layouts::FogIntegratePushConstants));
 }
@@ -129,7 +136,7 @@ lighting::FogParams FogFeature::prepare(FrameView& frame, const FrameInput& inpu
     const bool near_clouds =
         clouds != nullptr && lighting::clouds_within(*clouds, frame.camera.position.y,
                                                      settings->volumetric_distance + kCloudMargin);
-    if (!(fog || near_clouds) || !inject_pipeline_.get().valid()) {
+    if (!(fog || near_clouds) || !inject_pipelines_[0].get().valid()) {
         // The volumes are kept for a later frame of the same size, but this one breaks the history.
         history_key_.reset();
         return {};
@@ -180,19 +187,21 @@ void FogFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, Fra
     textures.fog_volume = volumes_.integrated.import_into(graph, "integrated fog");
 
     const bool point_lights = textures.cluster_ranges.valid();
+    const bool spot_shadows = point_lights && reads_spot_shadows(frame);
     const bool clouds = frame.near_clouds && textures.cloud_map.valid();
     rg::PassDesc injection{
         .name = "Fog injection",
         .kind = rg::PassKind::Compute,
         .images = {{.image = textures.shadow_map, .usage = rg::Usage::ComputeRead},
                    {.image = injected, .usage = rg::Usage::ComputeWrite}},
-        .execute = [this, &graph, &frame, point_lights, clouds, map = textures.cloud_map,
-                    shape = textures.cloud_shape,
+        .execute = [this, &graph, &frame, point_lights, spot_shadows, clouds,
+                    map = textures.cloud_map, shape = textures.cloud_shape,
                     detail = textures.cloud_detail](rhi::CommandList& cmd) {
             // The clouds are lit by the atmosphere's lookups.
             const bool lit = clouds && frame.sky_view_written;
             record_injection(cmd, frame,
                              {.point_lights = point_lights,
+                              .spot_shadows = spot_shadows,
                               .clouds = lit,
                               .cloud_map = lit ? graph.image(map) : frame.black_image,
                               .cloud_shape = lit ? graph.image(shape) : frame.black_volume,
@@ -203,6 +212,10 @@ void FogFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, Fra
                                                  textures.cloud_detail, textures.transmittance}) {
             injection.images.push_back({.image = image, .usage = rg::Usage::ComputeRead});
         }
+    }
+    if (spot_shadows) {
+        injection.images.push_back(
+            {.image = textures.spot_shadow_map, .usage = rg::Usage::ComputeRead});
     }
     if (textures.cloud_shadow.valid()) {
         injection.images.push_back(
@@ -238,7 +251,7 @@ void FogFeature::record_injection(rhi::CommandList& cmd, const FrameView& frame,
                                   const InjectionInputs& inputs) {
     const std::uint32_t target_index = history_index_ ^ 1U;
     const bool use_history = frame.stats.fog_history_used;
-    const rhi::PipelineHandle pipeline = inject_pipeline_.get();
+    const rhi::PipelineHandle pipeline = inject_pipelines_.at(inputs.spot_shadows ? 1 : 0).get();
     try {
         cmd.bind_pipeline(pipeline);
         cmd.bind_group(pipeline, "frame", frame.frame_block);

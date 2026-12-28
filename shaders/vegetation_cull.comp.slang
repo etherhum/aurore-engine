@@ -17,7 +17,8 @@
 //
 // A plant is visible in a view within its type's draw distance from the camera, as a shadow caster
 // only in a cascade, with its bounding sphere inside the view's x/y planes and, for the main view,
-// its depth planes. The map from above takes every plant inside its x/y planes, at rest.
+// its depth planes. The map from above takes every plant inside its x/y planes, and the map of a
+// spot every caster inside its planes, whatever the distance from the camera and at rest.
 
 import layouts.vegetation;
 
@@ -177,7 +178,7 @@ void make_ranges(VegetationParams params, uint view, uint draw) {
 
     const float distance = length(position - params.camera_position.xyz);
     const bool near = distance < draw_distance;
-    if (!near && params.above_view == 0) {
+    if (!near && params.above_view == 0 && params.first_spot_view == 0) {
         return;
     }
     const float fade = fade_of(distance, draw_distance, params.camera_position.w);
@@ -191,25 +192,32 @@ void make_ranges(VegetationParams params, uint view, uint draw) {
     const float4 plant3 = float4(position, 1.0);
 
     for (uint view = 0; view < params.view_count; ++view) {
-        // The map from above (scene_renderer::add_view_from_above).
+        // The map from above and the spots' (scene_renderer::add_view_from_above, add_spot_view).
         const bool above = view != 0 && view == params.above_view;
-        if (!above && (!near || (view != 0 && cast_shadows == 0))) {
+        const bool spot = params.first_spot_view != 0 && view >= params.first_spot_view;
+        const bool at_rest = above || spot;
+        if ((!at_rest && !near) || (view != 0 && !above && cast_shadows == 0)) {
             continue;
         }
-        if (sphere_outside(params.view_projection[view], position, radius * scale, view == 0)) {
+        if (sphere_outside(params.view_projection[view], position, radius * scale,
+                           view == 0 || spot)) {
             continue;
         }
         for (uint d = first_draw; d < first_draw + draw_count; ++d) {
             const uint record = params.draws_offset + d * kVegetationDrawSize;
             // scene_renderer::plant_version_limit.
             float limit;
-            if (view == 0) {
+            if (view == 0 || spot) {
                 const float4 sphere = asfloat(pass.vegetation.Load4(record + kDrawSphere));
                 const float3 center =
                     (plant0 * sphere.x + plant1 * sphere.y + plant2 * sphere.z + plant3).xyz;
-                const float nearest =
-                    max(length(center - params.camera_position.xyz) - sphere.w * scale, 0.0);
-                limit = params.version_limit * nearest / scale;
+                const float away =
+                    spot ? dot(view_row(params.view_projection[view], 3), float4(center, 1.0))
+                         : length(center - params.camera_position.xyz);
+                const float nearest = max(away - sphere.w * scale, 0.0);
+                limit = (spot ? params.version_spot_limits[view - params.first_spot_view]
+                              : params.version_limit) *
+                        nearest / scale;
             } else if (above) {
                 limit = params.version_above_limit / scale;
             } else {
@@ -244,7 +252,7 @@ void make_ranges(VegetationParams params, uint view, uint draw) {
                     output + 80,
                     uint4(params.entity_index, params.entity_generation,
                           kInstanceFlagFoliage | params.instance_flags,
-                          foliage_word(fade, above ? 0.0 : flexibility, choice.weight, i == 1)));
+                          foliage_word(fade, at_rest ? 0.0 : flexibility, choice.weight, i == 1)));
             }
         }
     }
