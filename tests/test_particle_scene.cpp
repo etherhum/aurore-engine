@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "../editor/builtin_assets.hpp"
+#include "sandbox_character.hpp"
 #include "sandbox_entity.hpp"
 
 using aurore::core::AssetId;
@@ -173,6 +174,13 @@ void build_particle_scene(Scene& scene) {
     }
     add_box(registry, "Shelter Roof", {kShelter.x, top + 0.06F, kShelter.z},
             {kShelterHalfSide + 0.2F, 0.06F, kShelterHalfSide + 0.2F}, kSteel);
+
+    // 0054:T008: the mannequin in place of the boxes, which go last so that each GUID is new.
+    aurore::test::add_mannequin(scene, named(registry, "Player"),
+                                aurore::test::SandboxFamily::Terrain);
+    for (const char* box : {"Torso", "Head", "Visor"}) {
+        registry.destroy(named(registry, box));
+    }
 }
 
 // The bytes of a file, of a text without its CRs (Scene::save writes CRLF on Windows).
@@ -253,6 +261,11 @@ TEST_CASE("The committed particle scene has a forest, a shelter and every kind o
 
     Registry& registry = scene.registry();
     CHECK(registry.valid(named(registry, "Shelter Roof")));
+    const Entity player = named(registry, "Player");
+    CHECK(registry.get<aurore::world::CharacterController>(player) ==
+          aurore::test::mannequin_controller());
+    CHECK(registry.get<aurore::world::Animator>(player) == aurore::test::mannequin_clips());
+    CHECK_FALSE(registry.valid(named(registry, "Torso")));
     const Vegetation& vegetation = registry.get<Vegetation>(named(registry, "Vegetation"));
     const auto near = std::ranges::count_if(vegetation.instances, [&](const PlantInstance& plant) {
         return vegetation.plant_types[plant.plant_type].tree &&

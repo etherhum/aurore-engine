@@ -31,6 +31,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Backend-neutral rendering interface, implemented on Vulkan and on Metal 4
 - Sparse-set ECS, versioned JSON scenes and persistent asset identifiers
 - Jolt physics, a character controller, a follow camera and an input action system
+- Skinned characters that idle, walk, run, jump and fall
 - Job system and budgeted streaming of assets to the GPU
 
 **Editor**
@@ -40,7 +41,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Play and Stop inside the editor
 - Scriptable from the command line and through an MCP server, with replayable scenarios and image comparisons
 
-Animation, audio and spotlights are not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
+Audio and spotlights are not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
 
 ## Platforms
 

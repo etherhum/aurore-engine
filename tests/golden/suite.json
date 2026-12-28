@@ -104,5 +104,42 @@
       {"name":"camera.set","args":{"target":[-3.5,0.8,-6],"distance":6,"yaw":0.5,"pitch":0.15}},
       {"name":"weather.choose","args":{"state":"Snow"}}
     ]
+  },
+  "character_idle": {
+    "scene": "particle_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "metal": {"max_changed": 50, "max_error": 8}, "windows_pending": "0054:T009",
+    "commands": [],
+    "play": [
+      {"frames": 45}
+    ]
+  },
+  "character_walk": {
+    "scene": "character_course", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "windows_pending": "0054:T009",
+    "commands": [],
+    "play": [
+      {"frames": 10},
+      {"frames": 68, "input": {"move": [1, 0]}}
+    ]
+  },
+  "character_run": {
+    "scene": "particle_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "metal": {"max_changed": 50, "max_error": 8}, "windows_pending": "0054:T009",
+    "commands": [],
+    "play": [
+      {"frames": 10},
+      {"frames": 48, "input": {"move": [1, 0], "run": true}}
+    ]
+  },
+  "character_jump": {
+    "scene": "character_course", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "windows_pending": "0054:T009",
+    "commands": [],
+    "play": [
+      {"frames": 10},
+      {"frames": 30, "input": {"move": [1, 0], "run": true}},
+      {"frames": 1, "input": {"move": [1, 0], "run": true, "jump": true}},
+      {"frames": 11, "input": {"move": [1, 0], "run": true}}
+    ]
   }
 }

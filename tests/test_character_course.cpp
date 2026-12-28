@@ -38,6 +38,7 @@
 #include "../editor/builtin_assets.hpp"
 #include "../editor/play_session.hpp"
 #include "../editor/selection_state.hpp"
+#include "sandbox_character.hpp"
 #include "sandbox_entity.hpp"
 
 using aurore::core::AssetId;
@@ -190,7 +191,7 @@ void build_course(Scene& scene) {
     registry.emplace<Name>(sun, Name{.value = "Sun"});
     registry.emplace<Light>(sun, aurore::world::default_light(LightType::Directional));
 
-    // The player: the component's defaults.
+    // The player; its body follows at the end.
     const Entity player =
         aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Course);
     registry.emplace<Transform>(player, Transform{.position = kPlayerStart});
@@ -222,6 +223,9 @@ void build_course(Scene& scene) {
     registry.emplace<Transform>(camera, Transform{.position = {0.0F, 3.0F, 7.0F}});
     registry.emplace<Name>(camera, Name{.value = "Follow Camera"});
     registry.emplace<aurore::world::Camera>(camera, aurore::world::Camera{});
+
+    // 0054:T008: the mannequin, after the others so that their records are unchanged.
+    aurore::test::add_mannequin(scene, player, aurore::test::SandboxFamily::Course);
 }
 
 std::filesystem::path course_path() {
@@ -240,6 +244,13 @@ Entity named(Registry& registry, const std::string& name) {
 
 void no_prepare(Scene& /*scene*/) {}
 
+// The distances below are for a player of 5 m/s that reaches its speed at once.
+void load_with_default_player(Scene& scene) {
+    REQUIRE(scene.load(course_path()));
+    Registry& registry = scene.registry();
+    registry.get<CharacterController>(named(registry, "Player")) = CharacterController{};
+}
+
 // The committed course in Play, with helpers to place the player and drive it tick by tick.
 struct CoursePlay {
     std::unique_ptr<Scene> scene = std::make_unique<Scene>();
@@ -248,7 +259,7 @@ struct CoursePlay {
     Entity player = kNullEntity;
 
     CoursePlay() {
-        REQUIRE(scene->load(course_path()));
+        load_with_default_player(*scene);
         REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
         player = session.character_entity();
         REQUIRE(player != kNullEntity);
@@ -299,7 +310,8 @@ TEST_CASE("The committed course loads with one usable character and static boxes
 
     const Entity player = named(registry, "Player");
     REQUIRE(player != kNullEntity);
-    CHECK(registry.get<CharacterController>(player) == CharacterController{});
+    CHECK(registry.get<CharacterController>(player) == aurore::test::mannequin_controller());
+    CHECK(registry.get<aurore::world::Animator>(player) == aurore::test::mannequin_clips());
     CHECK(registry.get<Transform>(player).position == kPlayerStart);
     CHECK(aurore::world::classify_character(registry, player).has_value()); // eligible
 
@@ -310,9 +322,16 @@ TEST_CASE("The committed course loads with one usable character and static boxes
         ++characters;
     }
     CHECK(characters == 1);
-    // Every box draws the built-in cube and is a physics body; only the crate moves.
+    // Every box draws the built-in cube and is a physics body; only the crate moves. The two parts
+    // of the player's model are the rest.
     std::size_t boxes = 0;
+    std::size_t parts = 0;
     for (auto [entity, renderer] : aurore::ecs::View<MeshRenderer>(registry)) {
+        if (renderer.mesh == aurore::test::mannequin_id()) {
+            CHECK(registry.get<aurore::world::Parent>(entity).parent == player);
+            ++parts;
+            continue;
+        }
         CHECK(renderer.mesh == aurore::editor::builtin_cube_id());
         CHECK(aurore::world::classify_physics_body(registry, entity).has_value());
         const bool crate = entity == named(registry, "Crate");
@@ -320,6 +339,7 @@ TEST_CASE("The committed course loads with one usable character and static boxes
         ++boxes;
     }
     CHECK(boxes == 14);
+    CHECK(parts == 2);
     CHECK(named(registry, "Sun") != kNullEntity);
     // The one follow camera (0032), with the component's defaults, chosen by Play.
     const Entity camera = named(registry, "Follow Camera");
@@ -383,7 +403,6 @@ TEST_CASE("On the course steps, slopes and stairs show no fall, and the ledge do
     const Entity character = named(authored, "Player");
     authored.get<CharacterController>(character).walk_speed = speed;
     authored.get<CharacterController>(character).acceleration = 12.0F;
-    authored.emplace<aurore::world::Animator>(character, aurore::world::Animator{});
     // Ten stairs of 0.2 m, up and down again, where the tunnel is.
     for (const char* const name : {"Tunnel Left Wall", "Tunnel Right Wall", "Tunnel Roof"}) {
         authored.destroy(named(authored, name));
@@ -467,7 +486,7 @@ TEST_CASE("On the course the character pushes the crate", "[character][course]")
 TEST_CASE("The view's yaw at Play start turns the course's walking direction",
           "[character][course]") {
     auto scene = std::make_unique<Scene>();
-    REQUIRE(scene->load(course_path()));
+    load_with_default_player(*scene);
     SelectionState selection;
     PlaySession session;
     // A view looking along +X (from the -X side) makes forward +X.

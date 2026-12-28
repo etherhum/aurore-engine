@@ -264,16 +264,18 @@ public:
         fs::copy_file(golden / "suite.json", root / "tests/golden/suite.json");
         fs::copy_file(AURORE_CLI, root / "aurore");
         const auto editor = root / "aurore_editor";
-        std::ofstream(editor) << R"(#!/bin/sh
+        std::ofstream(editor) << R"sh(#!/bin/sh
 echo "a line that must not reach the JSON"
 [ -n "$FAKE_SIGNAL" ] && kill -"$FAKE_SIGNAL" $$
 printf '%s\n' "$@" > arguments.txt
 while [ $# -gt 0 ]; do
-    [ "$1" = --out ] && [ -n "$FAKE_IMAGE" ] && cp "$FAKE_IMAGE" "$2/frame-00008.png"
+    [ "$1" = --out ] && [ -n "$FAKE_IMAGE" ] &&
+        cp "$FAKE_IMAGE" "$2/$(printf 'frame-%05d.png' \
+            "$(sed -n 's/.*"frame": \([0-9]*\).*/\1/p' "$2/scenario.json" | tail -n 1)")"
     shift
 done
 exit "${FAKE_EXIT:-0}"
-)";
+)sh";
         fs::permissions(editor, fs::perms::owner_all);
     }
 
@@ -407,11 +409,37 @@ TEST_CASE("A golden update on a Mac writes its own set only", "[cli][golden]") {
 
     const auto updated = repository.run({image}, {"golden", "update"});
     CHECK(updated.code == 0);
-    CHECK(updated.reply.at("updated").size() == 15);
+    CHECK(updated.reply.at("updated").size() == 19);
     CHECK(content(golden / "metal/noon.png") == content(FakeRepository::image("noon")));
     CHECK(content(golden / "metal/fog.png") == content(FakeRepository::image("noon")));
     CHECK(content(golden / "noon.png") == content(FakeRepository::image("sunset")));
     CHECK_FALSE(fs::exists(golden / "fog.png"));
+}
+
+TEST_CASE("A golden case with Play holds its input and captures the frame after it",
+          "[cli][golden]") {
+    const FakeRepository repository;
+    const auto file = repository.root / "tests/golden/suite.json";
+    auto suite = json::parse(content(file));
+    const json jump = {{"jump", true}};
+    suite["noon"]["windows_pending"] = "a task";
+    suite["noon"]["play"] = {{{"frames", 2}}, {{"frames", 3}, {"input", jump}}};
+    std::ofstream(file) << suite.dump();
+    repository.references("noon", "noon");
+    const auto played = repository.noon("noon");
+    CHECK(played.code == 0);
+    const auto scenario = json::parse(content(
+        repository.root / played.reply.at("output").get<std::string>() / "noon/scenario.json"));
+    REQUIRE(scenario.size() == 8);
+    CHECK(scenario.at(1).at("commands") == json::array({{{"name", "play.play"}}}));
+    CHECK(scenario.at(3).at("input").empty());
+    CHECK(scenario.at(4).at("input") == jump);
+    CHECK(scenario.at(6).at("input") == jump);
+    CHECK(scenario.at(7) == json{{"frame", 7}, {"capture", true}, {"heatmap", false}});
+
+    suite["noon"]["play"] = {{{"frames", -1}}};
+    std::ofstream(file) << suite.dump();
+    CHECK(repository.noon("noon").code == 2);
 }
 
 TEST_CASE("A killed process leaves an endpoint that is reported as unavailable",
