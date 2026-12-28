@@ -223,6 +223,35 @@ nlohmann::json migrate_scene_v7_to_v8(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v8_to_v9(nlohmann::json document) {
+    if (document_version(document) != 8) {
+        throw std::invalid_argument("scene migration: version 8 to 9 needs a version 8 document");
+    }
+    erase_component(document, "Animator");
+    if (const auto entities = document.find("entities");
+        entities != document.end() && entities->is_array()) {
+        for (auto& entity : *entities) {
+            const auto components = entity.is_object() ? entity.find("components") : entity.end();
+            if (components == entity.end() || !components->is_object()) {
+                continue;
+            }
+            const auto character = components->find("CharacterController");
+            if (character == components->end() || !character->is_object()) {
+                continue;
+            }
+            // The walking speed of a version 8 character that does not name one.
+            constexpr float kVersion8WalkSpeed = 5.0F;
+            const auto walk = character->find("walk_speed");
+            nlohmann::json speed =
+                walk != character->end() ? *walk : nlohmann::json(kVersion8WalkSpeed);
+            (*character)["run_speed"] = std::move(speed);
+            (*character)["acceleration"] = 0.0F;
+        }
+    }
+    document["version"] = 9;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -250,6 +279,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     }
     if (document_version(document) == 7) {
         document = migrate_scene_v7_to_v8(std::move(document));
+    }
+    if (document_version(document) == 8) {
+        document = migrate_scene_v8_to_v9(std::move(document));
     }
     return document;
 }

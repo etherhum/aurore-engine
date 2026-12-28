@@ -170,6 +170,14 @@ void write_setting(scene_io::Scene& scene, const world::WindSettings& value) {
     return entities;
 }
 
+[[nodiscard]] std::size_t animator_bytes(const std::optional<world::Animator>& animator) noexcept {
+    std::size_t bytes = 0;
+    for (const world::AnimatorRole& role : world::kAnimatorRoles) {
+        bytes += animator.has_value() ? ((*animator).*role.clip).size() : 0;
+    }
+    return bytes;
+}
+
 [[nodiscard]] std::size_t snapshot_bytes(const EntitySnapshot& snapshot) {
     std::size_t bytes = sizeof(EntitySnapshot) + snapshot.components.dump().size();
     for (const EntitySnapshot& child : snapshot.children) {
@@ -268,6 +276,9 @@ PhysicsState capture_physics(const ecs::Registry& registry, ecs::Entity entity) 
     if (registry.has<world::Camera>(entity)) {
         state.camera = registry.get<world::Camera>(entity);
     }
+    if (registry.has<world::Animator>(entity)) {
+        state.animator = registry.get<world::Animator>(entity);
+    }
     return state;
 }
 
@@ -276,6 +287,7 @@ void apply_physics(ecs::Registry& registry, ecs::Entity entity, const PhysicsSta
     write_optional(registry, entity, state.collider);
     write_optional(registry, entity, state.character_controller);
     write_optional(registry, entity, state.camera);
+    write_optional(registry, entity, state.animator);
 }
 
 bool same_physics(const PhysicsState& a, const PhysicsState& b) noexcept {
@@ -283,7 +295,8 @@ bool same_physics(const PhysicsState& a, const PhysicsState& b) noexcept {
         a.rigid_body.has_value() == b.rigid_body.has_value() &&
         (!a.rigid_body.has_value() || same_rigid_body(*a.rigid_body, *b.rigid_body));
     return bodies_equal && a.collider == b.collider &&
-           a.character_controller == b.character_controller && a.camera == b.camera;
+           a.character_controller == b.character_controller && a.camera == b.camera &&
+           a.animator == b.animator;
 }
 
 world::Terrain terrain_settings(const world::Terrain& terrain) {
@@ -920,6 +933,9 @@ void EditHistory::push(Entry entry) {
             },
             [](const SettingEdit<std::optional<world::Weather>>& edit) -> std::size_t {
                 return weather_bytes(edit.before) + weather_bytes(edit.after);
+            },
+            [](const PhysicsEdit& edit) -> std::size_t {
+                return animator_bytes(edit.before.animator) + animator_bytes(edit.after.animator);
             },
             [](const TerrainEdit& edit) -> std::size_t {
                 return terrain_bytes(edit.before) + terrain_bytes(edit.after) +

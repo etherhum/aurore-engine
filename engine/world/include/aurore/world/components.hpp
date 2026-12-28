@@ -51,21 +51,24 @@ struct Collider {
 // The player character of an entity (ADR-0028 section 4): an upright capsule whose feet are at the
 // entity's origin, in meters, and its movement values. Play spawns one character from it
 // (simulation::CharacterSystem); an entity with it is not also a physics body. Valid values
-// (valid_character_controller): finite, radius > 0, height >= 2 * radius, walk_speed in
-// [0, kMaxCharacterWalkSpeed], jump_height >= 0, max_slope_degrees in (0, 90), step_height >= 0.
+// (valid_character_controller): finite, radius > 0, height >= 2 * radius, both speeds in
+// [0, kMaxCharacterSpeed], acceleration >= 0, jump_height >= 0, max_slope_degrees in (0, 90),
+// step_height >= 0.
 struct CharacterController {
     float radius = 0.3F;
     float height = 1.8F; // total, the feet at the entity's origin
     float walk_speed = 5.0F;
+    float run_speed = 5.0F;    // while the action `run` is held (ADR-0057 Decision 6)
+    float acceleration = 0.0F; // m/s^2 on the ground; 0 reaches the speed at once
     float jump_height = 1.0F;
     float max_slope_degrees = 45.0F;
     float step_height = 0.3F;
     friend bool operator==(const CharacterController&, const CharacterController&) = default;
 };
 
-// The highest authored walking speed, meters per second (ADR-0028 section 5: no wall is passed
-// through up to it).
-inline constexpr float kMaxCharacterWalkSpeed = 20.0F;
+// The highest authored speed, walking or running, meters per second (ADR-0028 section 5: no wall is
+// passed through up to it).
+inline constexpr float kMaxCharacterSpeed = 20.0F;
 
 // The Play follow camera's settings (ADR-0029 section 1). The entity's Transform does not place
 // the camera: in Play it orbits the character (simulation's camera system, 0032:T002), so the

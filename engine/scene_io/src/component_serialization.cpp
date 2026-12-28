@@ -335,6 +335,8 @@ void to_json(nlohmann::json& j, const CharacterController& controller) {
         {"radius", controller.radius},
         {"height", controller.height},
         {"walk_speed", controller.walk_speed},
+        {"run_speed", controller.run_speed},
+        {"acceleration", controller.acceleration},
         {"jump_height", controller.jump_height},
         {"max_slope_degrees", controller.max_slope_degrees},
         {"step_height", controller.step_height},
@@ -347,10 +349,12 @@ character_controller_from_json(const nlohmann::json& j) {
         return std::unexpected(std::string("not an object"));
     }
     CharacterController controller{};
-    const std::array<std::pair<const char*, float*>, 6> fields{{
+    const std::array<std::pair<const char*, float*>, 8> fields{{
         {"radius", &controller.radius},
         {"height", &controller.height},
         {"walk_speed", &controller.walk_speed},
+        {"run_speed", &controller.run_speed},
+        {"acceleration", &controller.acceleration},
         {"jump_height", &controller.jump_height},
         {"max_slope_degrees", &controller.max_slope_degrees},
         {"step_height", &controller.step_height},
@@ -370,9 +374,15 @@ character_controller_from_json(const nlohmann::json& j) {
     if (controller.height < 2.0F * controller.radius) {
         return std::unexpected(std::string("\"height\" is less than twice the radius"));
     }
-    if (controller.walk_speed < 0.0F || controller.walk_speed > kMaxCharacterWalkSpeed) {
-        return std::unexpected("\"walk_speed\" is outside [0, " +
-                               std::to_string(static_cast<int>(kMaxCharacterWalkSpeed)) + "]");
+    for (const auto& [key, speed] : {std::pair{"walk_speed", controller.walk_speed},
+                                     std::pair{"run_speed", controller.run_speed}}) {
+        if (speed < 0.0F || speed > kMaxCharacterSpeed) {
+            return std::unexpected(std::string("\"") + key + "\" is outside [0, " +
+                                   std::to_string(static_cast<int>(kMaxCharacterSpeed)) + "]");
+        }
+    }
+    if (controller.acceleration < 0.0F) {
+        return std::unexpected(std::string("\"acceleration\" is negative"));
     }
     if (controller.jump_height < 0.0F) {
         return std::unexpected(std::string("\"jump_height\" is negative"));
@@ -384,6 +394,29 @@ character_controller_from_json(const nlohmann::json& j) {
         return std::unexpected(std::string("\"step_height\" is negative"));
     }
     return controller;
+}
+
+void to_json(nlohmann::json& j, const Animator& animator) {
+    j = nlohmann::json::object();
+    for (const AnimatorRole& role : kAnimatorRoles) {
+        j[role.name] = animator.*role.clip;
+    }
+}
+
+std::expected<Animator, std::string> animator_from_json(const nlohmann::json& j) {
+    if (!j.is_object()) {
+        return std::unexpected(std::string("not an object"));
+    }
+    Animator animator;
+    for (const AnimatorRole& role : kAnimatorRoles) {
+        if (const auto it = j.find(role.name); it != j.end()) {
+            if (!it->is_string()) {
+                return std::unexpected(std::string("\"") + role.name + "\" is not a string");
+            }
+            animator.*role.clip = it->get<std::string>();
+        }
+    }
+    return animator;
 }
 
 void to_json(nlohmann::json& j, const Camera& camera) {
@@ -573,7 +606,8 @@ ComponentTypeEntry name_entry() {
 // an unresolved id is kept and re-saved), RigidBody and Collider (ADR-0025 section 2; no runtime
 // body id), CharacterController (ADR-0028 section 4), Camera (ADR-0029 section 1), Terrain (scene
 // version 4, ADR-0035 section 5) and Vegetation (scene version 5, ADR-0037 section 7). Terrain and
-// Vegetation carry their binary data in memory; Scene::save/load move it to and from sidecars.
+// Vegetation carry their binary data in memory; Scene::save/load move it to and from sidecars. Then
+// Animator (scene version 9, ADR-0057 Decision 3).
 ComponentTypeEntry light_entry() {
     return tolerant_entry<world::Light, &world::light_from_json>("Light", "a light");
 }
@@ -610,6 +644,10 @@ ComponentTypeEntry vegetation_entry() {
                                                                            "vegetation");
 }
 
+ComponentTypeEntry animator_entry() {
+    return tolerant_entry<world::Animator, &world::animator_from_json>("Animator", "an animator");
+}
+
 } // namespace
 
 const std::vector<ComponentTypeEntry>& component_registry() {
@@ -617,7 +655,7 @@ const std::vector<ComponentTypeEntry>& component_registry() {
         transform_entry(), mesh_renderer_entry(),        name_entry(),
         light_entry(),     material_ref_entry(),         rigid_body_entry(),
         collider_entry(),  character_controller_entry(), camera_entry(),
-        terrain_entry(),   vegetation_entry(),
+        terrain_entry(),   vegetation_entry(),           animator_entry(),
     };
     return registry;
 }

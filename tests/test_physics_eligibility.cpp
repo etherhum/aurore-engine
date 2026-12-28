@@ -273,7 +273,11 @@ TEST_CASE("character controller validity boundaries", "[physics_eligibility][cha
     CHECK(valid_character_controller(CharacterController{.radius = 0.5F, .height = 1.0F}));
     CHECK(valid_character_controller(CharacterController{.walk_speed = 0.0F}));
     CHECK(valid_character_controller(
-        CharacterController{.walk_speed = aurore::world::kMaxCharacterWalkSpeed}));
+        CharacterController{.walk_speed = aurore::world::kMaxCharacterSpeed}));
+    CHECK(valid_character_controller(
+        CharacterController{.run_speed = aurore::world::kMaxCharacterSpeed}));
+    CHECK(valid_character_controller(CharacterController{.run_speed = 0.0F}));
+    CHECK(valid_character_controller(CharacterController{.acceleration = 1000.0F}));
     CHECK(valid_character_controller(CharacterController{.jump_height = 0.0F}));
     CHECK(valid_character_controller(CharacterController{.step_height = 0.0F}));
     CHECK(valid_character_controller(CharacterController{.max_slope_degrees = 89.9F}));
@@ -284,6 +288,11 @@ TEST_CASE("character controller validity boundaries", "[physics_eligibility][cha
     CHECK_FALSE(valid_character_controller(CharacterController{.height = infinity}));
     CHECK_FALSE(valid_character_controller(CharacterController{.walk_speed = -0.1F}));
     CHECK_FALSE(valid_character_controller(CharacterController{.walk_speed = 20.01F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.run_speed = -0.1F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.run_speed = 20.01F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.run_speed = nan_value}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.acceleration = -0.1F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.acceleration = infinity}));
     CHECK_FALSE(valid_character_controller(CharacterController{.jump_height = -0.1F}));
     CHECK_FALSE(valid_character_controller(CharacterController{.max_slope_degrees = 0.0F}));
     CHECK_FALSE(valid_character_controller(CharacterController{.max_slope_degrees = 90.0F}));

@@ -34,7 +34,8 @@ struct SkinnedModel {
 skinned_model(const ecs::Registry& registry, const SceneAssets& assets, ecs::Entity entity);
 
 // The clips that the editor shows outside Play (0054:T002). It is state of the editor: never saved
-// and without undo. All of it ends with Play, another selection or another scene.
+// and without undo. All of it ends with Play, another selection or another scene. A model without
+// one holds the idle of its Animator.
 class AnimationPreview {
 public:
     struct Shown {
@@ -51,7 +52,7 @@ public:
         shown_.clear();
     }
 
-    // The clip on show of the model that stands on `entity`, nullptr at rest.
+    // The clip on show of the model that stands on `entity`, nullptr without one.
     [[nodiscard]] const Shown* find(ecs::Entity entity) const noexcept;
     // Its time in the clip, which lasts `duration`.
     [[nodiscard]] float time_of(const Shown& shown, float duration) const noexcept;
@@ -61,7 +62,8 @@ public:
     void hold(const SkinnedModel& model, std::string_view clip, float time);
     void rest(ecs::Entity entity);
 
-    // The poses now. A model or a clip that is gone has none.
+    // The poses now: the clips on show, and the first frame of the idle of every other model that
+    // has an Animator. A model or a clip that is gone has none.
     [[nodiscard]] std::vector<PosedModel> poses(const ecs::Registry& registry,
                                                 const SceneAssets& assets) const;
 

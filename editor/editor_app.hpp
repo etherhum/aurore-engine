@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "animation_preview.hpp"
+#include "animator_authoring.hpp"
 #include "asset_browser_panel.hpp"
 #include "asset_preview.hpp"
 #include "automation_commands.hpp"
@@ -219,6 +220,7 @@ private:
     AnimationPreview animation_preview_;
     // It, brought up to the selection, the scene and the clock of now.
     [[nodiscard]] AnimationPreview& current_animation_preview();
+    MissingClips missing_clips_;
     ToolState tools_;
     EnvironmentState environment_state_;
     PlaySession play_session_;

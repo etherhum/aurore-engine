@@ -53,7 +53,7 @@ Status: APPROVED
   `golden compare`, fifteen cases passed: foliage 2, grass 144, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical, only the known import warnings. Not run: the second comparison with shader validation, Windows.
   PR: https://github.com/etherhum/aurore-engine/pull/102
 
-- [ ] T004 — Save the animator and the new speeds.
+- [~] T004 — Save the animator and the new speeds.
   Weight: heavy
   Host: any
   Depends on: T003

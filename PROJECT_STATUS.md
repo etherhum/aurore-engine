@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M51
 - Feature: 0054-skeletal-animation
-- Task: 0054:T003
+- Task: 0054:T004
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0054-t003-fit-scene
-- Integration base: 6c177950f8df5d1ec9228faa35100a97150c3d7f
+- Phase: implementation
+- Branch: feature/0054-t004-save-animator
+- Integration base: c5b1d60250ed0f39d15548808910d4d73153660e
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0054:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0054-t003-fit-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0054:T004 (Save the animator and the new speeds) [Host: any] on branch `feature/0054-t004-save-animator`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0054:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0054-t003-fit-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0054:T004 (Save the animator and the new speeds) [Host: any] on branch `feature/0054-t004-save-animator`.

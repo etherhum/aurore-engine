@@ -127,7 +127,8 @@ template <> std::span<const Field<RigidBody>> fields_of<RigidBody>() {
 
 template <> std::span<const Field<CharacterController>> fields_of<CharacterController>() {
     using Owner = CharacterController;
-    static constexpr std::array<Field<Owner>, 6> kFields{{
+    static constexpr FieldRange kSpeed{.low = 0.0F, .high = kMaxCharacterSpeed};
+    static constexpr std::array<Field<Owner>, 8> kFields{{
         {.name = "radius",
          .label = "Radius",
          .member = &Owner::radius,
@@ -145,9 +146,25 @@ template <> std::span<const Field<CharacterController>> fields_of<CharacterContr
          .label = "Walk Speed",
          .member = &Owner::walk_speed,
          .unit = "m/s",
-         .valid = {.low = 0.0F, .high = kMaxCharacterWalkSpeed},
-         .offered = {.low = 0.0F, .high = kMaxCharacterWalkSpeed},
+         .valid = kSpeed,
+         .offered = kSpeed,
          .decimals = 2},
+        {.name = "run_speed",
+         .label = "Run Speed",
+         .member = &Owner::run_speed,
+         .unit = "m/s",
+         .valid = kSpeed,
+         .offered = kSpeed,
+         .decimals = 2},
+        {.name = "acceleration",
+         .label = "Acceleration",
+         .member = &Owner::acceleration,
+         .unit = "m/s2",
+         .help = "How fast it reaches its speed on the ground (0: at once).",
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxCharacterAcceleration},
+         .step = 0.05F,
+         .decimals = 1},
         {.name = "jump_height",
          .label = "Jump Height",
          .member = &Owner::jump_height,
