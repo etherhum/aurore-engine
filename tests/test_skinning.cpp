@@ -54,7 +54,9 @@ public:
 struct Scene {
     test::CountingDevice device;
     SceneRenderer renderer{device,
-                           {.color_format = rhi::Format::R8G8B8A8_SRGB, .light_culling = true}};
+                           {.shader_directory = {},
+                            .color_format = rhi::Format::R8G8B8A8_SRGB,
+                            .light_culling = true}};
     test::ViewGraph view{device};
     std::array<core::Mat4, 2> joints{core::Mat4{1.0F}, core::Mat4{1.0F}};
     Draw draw;

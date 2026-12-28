@@ -53,7 +53,8 @@ void draw_animation_section(const ecs::Registry& registry, std::span<const ecs::
                           ? std::ranges::find(clips, shown->clip, &animation::Clip::name)
                           : clips.end();
     const bool playing = shown != nullptr && shown->playing;
-    float time = clip != clips.end() ? preview.time_of(*shown, clip->duration) : 0.0F;
+    float time =
+        shown != nullptr && clip != clips.end() ? preview.time_of(*shown, clip->duration) : 0.0F;
 
     if (const kit::Scope list =
             kit::combo("Preview", clip != clips.end() ? std::string_view(clip->name) : kAtRest)) {

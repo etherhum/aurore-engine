@@ -88,6 +88,7 @@ rhi::BufferHandle SkinningFeature::upload_joints() {
     if (joints_.size() > joint_capacity_) {
         const std::size_t capacity = std::max(joints_.size(), joint_capacity_ * 2);
         std::vector<OwnedBuffer> created;
+        created.reserve(device_.frames_in_flight());
         for (std::uint32_t slot = 0; slot < device_.frames_in_flight(); ++slot) {
             created.emplace_back(device_,
                                  device_.create_buffer({.size = capacity * sizeof(SkinningJoint),

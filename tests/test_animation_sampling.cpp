@@ -16,8 +16,10 @@ namespace {
 // A root and, one metre above it, a tip.
 Skeleton two_joints() {
     Skeleton skeleton;
-    skeleton.joints.push_back({.name = "Root"});
-    skeleton.joints.push_back({.name = "Tip", .parent = 0});
+    skeleton.joints.resize(2);
+    skeleton.joints[0].name = "Root";
+    skeleton.joints[1].name = "Tip";
+    skeleton.joints[1].parent = 0;
     skeleton.joints[1].rest.translation = {0.0F, 1.0F, 0.0F};
     skeleton.joints[1].inverse_bind =
         glm::translate(core::Mat4{1.0F}, core::Vec3{0.0F, -1.0F, 0.0F});
@@ -37,7 +39,8 @@ float degrees_apart(const glm::quat& a, const glm::quat& b) {
 TEST_CASE("a step track holds each key and a linear one goes straight between them",
           "[animation]") {
     const Skeleton skeleton = two_joints();
-    Clip clip{.name = "Move", .duration = 3.0F};
+    Clip clip;
+    clip.duration = 3.0F;
     Track<core::Vec3> track{.joint = 1,
                             .interpolation = Interpolation::Step,
                             .times = {1.0F, 3.0F},
@@ -58,7 +61,8 @@ TEST_CASE("a step track holds each key and a linear one goes straight between th
 
 TEST_CASE("a rotation takes the short way and stays a unit quaternion", "[animation]") {
     const Skeleton skeleton = two_joints();
-    Clip clip{.name = "Turn", .duration = 1.0F};
+    Clip clip;
+    clip.duration = 1.0F;
     // The second key is the same rotation as 90 degrees, with the opposite sign.
     clip.rotations = {
         {.joint = 0, .times = {0.0F, 1.0F}, .values = {about_z(0.0F), -about_z(90.0F)}}};
@@ -79,7 +83,8 @@ TEST_CASE("a rotation takes the short way and stays a unit quaternion", "[animat
 
 TEST_CASE("a cubic spline follows its tangents, which are per second", "[animation]") {
     const Skeleton skeleton = two_joints();
-    Clip clip{.name = "Curve", .duration = 2.0F};
+    Clip clip;
+    clip.duration = 2.0F;
     // x = t^2 over two seconds: the slope is 0 at the start and 4 at the end.
     const core::Vec3 zero{0.0F};
     clip.translations = {
