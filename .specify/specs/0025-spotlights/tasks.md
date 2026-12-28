@@ -41,7 +41,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Captures with the sun off: floor, wall, terrain, grass, plants and the mannequin are lit inside the cone only, and the edge is sharp when the angles meet. In the heat map a cone of 15 degrees covers a small patch, a point light of its range nearly the view. The warnings for 64 lights and for more than 32 in a place appear, and a Debug frame stays at 8.4 ms with 63 lights. Metal validation is clean. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/112
 
-- [ ] T003 — Show the beam in the fog.
+- [x] T003 — Show the beam in the fog.
   Weight: heavy
   Host: mac
   Depends on: T002
@@ -50,8 +50,10 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Read: shaders/fog_inject.comp.slang, shaders/particles.comp.slang (scattered_light), engine/lighting/src/fog.cpp (fog_point_light_radiance), tests/test_fog.cpp, tests/test_particles.cpp.
   Acceptance: The beam in the fog has the edge of the light on the ground. A fog strength of 0 removes the beam and leaves the ground as bright, and 1 changes no point light. Rain and dust light up inside the cone only. What a thin or a fast beam looks like is recorded.
   Validation: M with -L lighting and -L scene_renderer, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-28, M2 Pro, `macos-debug` on this branch. 439 tests with the labels lighting, scene_renderer, gpu_layouts and shader_system passed. A spot's share of the light in the fog is the falloff of the surfaces at every angle, a strength of 0 gives nothing, and 1 leaves a point light as it was. On the GPU the light in the fog is that of the twin at 4,096 places.
+  `golden compare`, nineteen cases passed: grass 142, grass_low 125 and particles_rain 3 pixels, the others identical. `fog`, `clusters`, `particles_rain` and `particles_calm` passed again with Metal's shader validation. Captures at night: the beam ends in the pool on the ground, soft or sharp with it. Strength 0 leaves the pool and no beam, 3 a brighter beam. With the fog strength at 0, rain and dust show inside the cone only. The logs hold known import warnings only.
+  A cone of 5 degrees seen from 20 m is one or two cells wide: a soft line, faint at strength 1, that begins a little below the light and shows small steps when it lies across the view. At rest it does not flicker (0.8 of 255 from frame to frame on average, 12 at worst). A cone of 20 degrees that moves at 6 m/s nearly loses its beam (about a seventh of its brightness is left, with a faint trail); a quarter of a second after it stops half is back, after a second nearly all of it. The light on the ground follows at once. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
+  PR: https://github.com/etherhum/aurore-engine/pull/113
 
 - [ ] T004 — Cast shadows on surfaces.
   Weight: heavy

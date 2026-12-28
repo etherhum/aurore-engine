@@ -871,25 +871,24 @@ TEST_CASE("a point light scatters in the fog with its candela, falloff and the p
 
     // Looking at the lamp through the point: the forward peak.
     const glm::vec3 toward{0.0F, 0.0F, -1.0F};
-    const glm::vec3 peak = lighting::fog_point_light_radiance(params, lamp, position, toward);
+    const glm::vec3 peak = lighting::fog_light_radiance(params, lamp, position, toward);
     const float expected = 800.0F * lighting::point_light_attenuation(5.0F, 12.0F) *
                            lighting::henyey_greenstein_phase(0.6F, 1.0F);
     CHECK(peak.x == Approx(expected));
     CHECK(peak.y == Approx(0.5F * expected));
     CHECK(peak.z == Approx(0.25F * expected));
     // Looking away from it: the backward phase, much dimmer for g > 0.
-    const glm::vec3 back = lighting::fog_point_light_radiance(params, lamp, position, -toward);
+    const glm::vec3 back = lighting::fog_light_radiance(params, lamp, position, -toward);
     CHECK(back.x == Approx(800.0F * lighting::point_light_attenuation(5.0F, 12.0F) *
                            lighting::henyey_greenstein_phase(0.6F, -1.0F)));
     CHECK(back.x < 0.1F * peak.x);
     // Out of range, or not a point light: nothing.
     lighting::LightData far_lamp = lamp;
     far_lamp.position_or_direction[2] = -20.0F;
-    CHECK(lighting::fog_point_light_radiance(params, far_lamp, position, toward) ==
-          glm::vec3(0.0F));
+    CHECK(lighting::fog_light_radiance(params, far_lamp, position, toward) == glm::vec3(0.0F));
     lighting::LightData sun = lamp;
     sun.type = static_cast<std::uint32_t>(lighting::LightType::Directional);
-    CHECK(lighting::fog_point_light_radiance(params, sun, position, toward) == glm::vec3(0.0F));
+    CHECK(lighting::fog_light_radiance(params, sun, position, toward) == glm::vec3(0.0F));
 
     // The medium adds it to the incident radiance, scattered by albedo * extinction.
     const glm::vec3 up{0.0F, 1.0F, 0.0F};
@@ -905,6 +904,56 @@ TEST_CASE("a point light scatters in the fog with its candela, falloff and the p
     CHECK(with.scattered_radiance.y == Approx(scattered.y));
     CHECK(with.scattered_radiance.z == Approx(scattered.z));
 }
+TEST_CASE("a spot's beam in the fog has the edge of its light and its own strength",
+          "[lighting][fog]") {
+    const FogParams params =
+        lighting::make_fog_params(FogSettings{.density = 0.1F, .anisotropy = 0.4F});
+    lighting::LightData spot{}; // at 8 m, shining down
+    spot.type = static_cast<std::uint32_t>(lighting::LightType::Spot);
+    spot.position_or_direction[1] = 8.0F;
+    spot.direction[1] = -1.0F;
+    spot.range = 20.0F;
+    spot.color[0] = spot.color[1] = spot.color[2] = 1.0F;
+    spot.intensity = 500.0F;
+    const lighting::SpotCone cone = lighting::spot_cone(20.0F, 40.0F);
+    spot.cone_scale = cone.scale;
+    spot.cone_offset = cone.offset;
+    lighting::LightData lamp = spot;
+    lamp.type = static_cast<std::uint32_t>(lighting::LightType::Point);
+
+    const glm::vec3 view{0.0F, 0.0F, -1.0F};
+    for (const float degrees : {0.0F, 9.0F, 12.0F, 15.0F, 19.0F, 21.0F, 60.0F, 180.0F}) {
+        INFO(degrees << " degrees from the axis");
+        const float angle = glm::radians(degrees);
+        const glm::vec3 place{5.0F * std::sin(angle), 8.0F - (5.0F * std::cos(angle)), 0.0F};
+        const float beam = lighting::fog_light_radiance(params, spot, place, view).x;
+        const float glow = lighting::fog_light_radiance(params, lamp, place, view).x;
+        const glm::vec3 toward_light{-std::sin(angle), std::cos(angle), 0.0F};
+        // The share of a point light is the falloff that the surfaces have.
+        CHECK(beam ==
+              Approx(glow * lighting::spot_light_falloff(spot, toward_light)).margin(1e-5 * glow));
+        CHECK((beam > 0.0F) == (degrees < 20.0F));
+        if (degrees < 10.0F) {
+            CHECK(beam == Approx(glow));
+        }
+    }
+
+    // The strength scales the fog's light, of both types, and not what a particle takes.
+    const glm::vec3 below{0.0F, 3.0F, 0.0F};
+    for (lighting::LightData light : {spot, lamp}) {
+        const glm::vec3 whole = lighting::fog_light_radiance(params, light, below, view);
+        const glm::vec3 particle =
+            lighting::punctual_light_scattering(light, params.anisotropy, below, view);
+        CHECK(whole == particle);
+        light.fog_strength = 0.0F;
+        CHECK(lighting::fog_light_radiance(params, light, below, view) == glm::vec3(0.0F));
+        light.fog_strength = 2.5F;
+        CHECK(lighting::fog_light_radiance(params, light, below, view).x == Approx(2.5F * whole.x));
+        CHECK(lighting::punctual_light_scattering(light, params.anisotropy, below, view) ==
+              particle);
+    }
+}
+
 TEST_CASE("a camera's view rays do not depend on where it is", "[lighting][fog]") {
     aurore::core::Camera camera;
     camera.position = {0.0F, 0.0F, 0.0F};

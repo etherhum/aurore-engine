@@ -3,7 +3,7 @@
 // image. Rain and snow stop at the map from above (Decision 3): what is below the highest surface is
 // not drawn, and a drop that has just crossed it leaves a splash there. The colour is the light it scatters
 // to the camera, pre-exposed, behind the fog and the haze in front of it: albedo * (the sun, shadowed
-// by the scene and the clouds, and the point lights of its cluster, each times the Henyey-Greenstein
+// by the scene and the clouds, and the point lights and spots of its cluster, each times the Henyey-Greenstein
 // phase, plus the mean radiance around it).
 import layouts.frame;
 import layouts.lighting;
@@ -73,17 +73,9 @@ float3 scattered_light(ParticleParams params, ParticleKind kind, float3 position
         const ClusterLightRange range = frame.cluster_ranges[fog_cluster_index(
             uv, view_depth, params.near_plane, params.cluster_range)];
         for (uint i = 0; i < range.count; ++i) {
-            const LightData point_light = frame.lights[frame.light_indices[range.offset + i]];
-            // Spots light the air with 0025:T003.
-            if (point_light.type != kLightTypePoint) {
-                continue;
-            }
-            const float3 to_light = point_light.position_or_direction - position;
-            const float distance = length(to_light);
-            light += point_light.color *
-                     (point_light.intensity * point_light_attenuation(distance, point_light.range) *
-                      henyey_greenstein_phase(kind.anisotropy,
-                                              dot(direction, to_light / max(distance, 1e-4))));
+            // Not the fog strength: a drop is a small surface.
+            light += punctual_light_scattering(frame.lights[frame.light_indices[range.offset + i]],
+                                               kind.anisotropy, position, direction);
         }
     }
     return kind.albedo * light;

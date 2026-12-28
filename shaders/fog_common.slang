@@ -62,6 +62,23 @@ float henyey_greenstein_phase(float g, float cos_theta) {
     return (1.0 - g2) / (4.0 * kFogPi * denominator * sqrt(denominator));
 }
 
+// punctual_light_scattering: what a point light or a spot brings to `position`, seen along
+// `view_direction`, through the phase of what floats there: the fog, a drop or a grain of dust.
+float3 punctual_light_scattering(LightData light, float anisotropy, float3 position,
+                                 float3 view_direction) {
+    const float3 to_light = light.position_or_direction - position;
+    const float distance = length(to_light);
+    const float3 toward_light = to_light / max(distance, 1e-4);
+    return light.color * (light.intensity * punctual_light_attenuation(light, toward_light, distance) *
+                          henyey_greenstein_phase(anisotropy, dot(view_direction, toward_light)));
+}
+
+// fog_light_radiance: the same in the fog, which shows as much of the light as its fog strength says.
+float3 fog_light_radiance(FogParams params, LightData light, float3 position, float3 view_direction) {
+    return punctual_light_scattering(light, params.anisotropy, position, view_direction) *
+           light.fog_strength;
+}
+
 // fog_slice_distance / fog_slice_coordinate: the exponential depth mapping of the volume.
 float fog_slice_distance(FogParams params, float w) {
     const float near = params.near_distance;

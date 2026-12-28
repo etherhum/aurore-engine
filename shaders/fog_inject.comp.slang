@@ -6,9 +6,9 @@
 // fog's extinction (a), modulated by the animated tiling noise, and the radiance it scatters toward
 // the camera (rgb): albedo * extinction * (the sun's illuminance, shadowed by one comparison sample
 // of the cascaded shadow map, times the Henyey-Greenstein phase, plus the sky's mean radiance
-// through the isotropic phase, plus, when the frame's clusters are valid, the point lights of the
-// froxel's cluster cell, unshadowed, with the same phase, 0036:T002b). Pre-exposed like the lit shaders' radiance (ADR-0034 section 2
-// amendment): rgb is multiplied by the scene's exposure, so RGBA16F holds it. With a usable history
+// through the isotropic phase, plus, when the frame's clusters are valid, the point lights and
+// spots of the froxel's cluster cell, unshadowed, with the same phase and their fog strength,
+// 0036:T002b, 0025:T003). Pre-exposed like the lit shaders' radiance (ADR-0034 section 2 amendment): rgb is multiplied by the scene's exposure, so RGBA16F holds it. With a usable history
 // (kFogInjectHistory) the result is blended with the previous frame's injected volume, sampled where
 // the froxel's centre lies in the previous camera's volume (lighting::fog_reproject), with
 // lighting::kFogHistoryWeight for the new frame; a froxel that reprojects outside keeps the new
@@ -95,13 +95,13 @@ float sun_visibility(float3 position) {
     }
     float3 points = float3(0.0, 0.0, 0.0); // for the clouds
     if ((pc.flags & kFogInjectPointLights) != 0u) {
-        // The point lights of the froxel's cluster cell (lighting::fog_cluster_index, the cell the
-        // lit shader reads at the same screen position and depth), unshadowed, in candela
-        // (lighting::fog_point_light_radiance).
+        // The point lights and spots of the froxel's cluster cell (lighting::fog_cluster_index, the
+        // cell the lit shader reads at the same screen position and depth), unshadowed, in candela
+        // (lighting::fog_light_radiance).
         const float2 uv = (float2(id.xy) + 0.5) / float2(width, height);
         const float view_z = dot(position - pc.camera_position.xyz, normalize(pc.ray_centre.xyz));
         // Beyond the clusters' range (far_plane, SceneRenderer's cluster_range, ADR-0036 section 4)
-        // no point light reaches the froxel, as in the lit shader.
+        // no such light reaches the froxel, as in the lit shader.
         ClusterLightRange range =
             frame.cluster_ranges[fog_cluster_index(uv, view_z, pc.near_plane, pc.far_plane)];
         if (view_z > pc.far_plane) {
@@ -109,16 +109,7 @@ float sun_visibility(float3 position) {
         }
         for (uint i = 0; i < range.count; ++i) {
             const LightData light = frame.lights[frame.light_indices[range.offset + i]];
-            if (light.type != kLightTypePoint) {
-                continue;
-            }
-            const float3 to_light = light.position_or_direction - position;
-            const float distance = length(to_light);
-            const float3 toward_light = to_light / max(distance, 1e-4);
-            const float3 arriving =
-                light.color * (light.intensity * point_light_attenuation(distance, light.range) *
-                               henyey_greenstein_phase(params.anisotropy,
-                                                       dot(direction, toward_light)));
+            const float3 arriving = fog_light_radiance(params, light, position, direction);
             incident += arriving;
             points += arriving;
         }
@@ -128,7 +119,7 @@ float sun_visibility(float3 position) {
 
     if ((pc.flags & kFogInjectClouds) != 0u) {
         // The clouds of cloud_march.comp.slang, whose rays start where the volume ends, with the
-        // scene's shadows and the point lights besides.
+        // scene's shadows and the point lights and spots besides.
         const AtmosphereParams air = frame.atmosphere[0];
         CloudImages images;
         images.params = pass.clouds[0];

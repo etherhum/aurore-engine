@@ -684,8 +684,8 @@ int main() {
                                 ambient,
                                 lighting::fog_density_modulation(fog_params, position,
                                                                  noise_offset),
-                                with_lamp ? lighting::fog_point_light_radiance(fog_params, lamp,
-                                                                               position, direction)
+                                with_lamp ? lighting::fog_light_radiance(fog_params, lamp, position,
+                                                                         direction)
                                           : glm::vec3(0.0F));
                             medium.scattered_radiance *= exposure;
                             media.push_back(medium);

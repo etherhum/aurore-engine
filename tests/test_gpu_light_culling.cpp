@@ -3,6 +3,7 @@
 
 #include <aurore/core/camera.hpp>
 #include <aurore/lighting/cluster_config.hpp>
+#include <aurore/lighting/fog.hpp>
 #include <aurore/lighting/light_culling.hpp>
 #include <aurore/rhi/bind_group.hpp>
 #include <aurore/rhi/device.hpp>
@@ -58,6 +59,7 @@ TEST_CASE("the GPU lists the lights of each cluster as the twin does",
             const SpotCone cone = spot_cone(outer * unit(random), outer);
             light.cone_scale = cone.scale;
             light.cone_offset = cone.offset;
+            light.fog_strength = 3.0F * unit(random);
             lights.push_back(light);
         }
 
@@ -129,8 +131,10 @@ ParameterBlock<PassResources> pass;
         }));
         CHECK(bench.difference(found, expected) == "none");
 
-        // The falloff at places around the lights.
+        // The falloff at places around the lights, and what they bring to the fog there.
+        const FogParams fog = make_fog_params(FogSettings{.density = 0.1F, .anisotropy = 0.6F});
         std::vector<glm::vec4> places; // the place, and what the twin says
+        std::vector<float> scattered;
         for (std::uint32_t i = 0; i < 4096; ++i) {
             const LightData& light = lights[1 + (i % (lights.size() - 1))];
             const glm::vec3 position{light.position_or_direction[0], light.position_or_direction[1],
@@ -144,13 +148,17 @@ ParameterBlock<PassResources> pass;
             const float distance = glm::length(to_light);
             places.emplace_back(place, punctual_light_attenuation(
                                            light, to_light / std::max(distance, 1e-4F), distance));
+            scattered.push_back(
+                fog_light_radiance(fog, light, place, glm::normalize(place - camera.position)).x);
         }
         const rhi::PipelineHandle shine =
-            bench.compute_pipeline("#include \"" AURORE_SHADERS_DIR "/punctual_light.slang\"\n"
+            bench.compute_pipeline("#include \"" AURORE_SHADERS_DIR "/fog_common.slang\"\n"
                                    R"(
 struct PassResources {
     StructuredBuffer<LightData> lights;
     StructuredBuffer<float4> places;
+    StructuredBuffer<float> scattered;
+    StructuredBuffer<FogParams> fog;
     RWStructuredBuffer<uint> wrong;
 };
 ParameterBlock<PassResources> pass;
@@ -163,20 +171,32 @@ ParameterBlock<PassResources> pass;
     // The rounding of a narrow cone's cosine is what its falloff can be off by.
     const float allowed = 2e-6 + 1e-6 * light.cone_scale / (distance * distance + 1.0);
     pass.wrong[id.x] = abs(found - place.w) <= allowed ? 0 : 1;
+    const float3 camera = float3(2.0, 3.0, 9.0);
+    const float in_fog =
+        fog_light_radiance(pass.fog[0], light, place.xyz, normalize(place.xyz - camera)).x;
+    // The phase is at most 0.8 and the strength 3.
+    if (abs(in_fog - pass.scattered[id.x]) > 3.0 * allowed + 1e-4 * in_fog) {
+        pass.wrong[id.x] |= 2;
+    }
 }
 )");
         const rhi::BufferHandle where = bench.buffer(bytes(places));
+        const rhi::BufferHandle in_fog = bench.buffer(bytes(scattered));
+        const rhi::BufferHandle fog_record = bench.buffer(std::as_bytes(std::span(&fog, 1)));
         const rhi::BufferHandle wrong = bench.buffer(places.size() * sizeof(std::uint32_t));
         REQUIRE(device.run_compute_job([&](rhi::CommandList& cmd) {
             cmd.bind_pipeline(shine);
             cmd.bind_group(shine, "pass",
                            {{"lights", BufferRange{.buffer = records}},
                             {"places", BufferRange{.buffer = where}},
+                            {"scattered", BufferRange{.buffer = in_fog}},
+                            {"fog", BufferRange{.buffer = fog_record}},
                             {"wrong", BufferRange{.buffer = wrong}}});
             cmd.dispatch(static_cast<std::uint32_t>(places.size() / 64), 1, 1);
         }));
         CHECK(bench.difference(wrong, std::vector<std::uint32_t>(places.size(), 0)) == "none");
-        for (const rhi::BufferHandle buffer : {records, ranges, indices, found, where, wrong}) {
+        for (const rhi::BufferHandle buffer :
+             {records, ranges, indices, found, where, in_fog, fog_record, wrong}) {
             device.destroy_buffer(buffer);
         }
     }
