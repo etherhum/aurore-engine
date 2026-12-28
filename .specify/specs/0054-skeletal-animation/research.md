@@ -59,3 +59,18 @@ The human chose the first row on 2026-12-28 (D1). The version downloaded that da
 - **The clips' own speeds are unknown** until the file is here. If the jog is far from 5 m/s, the scenes that get the character take a running speed that suits the clip.
 - **The jump clip starts with a crouch**, but the controller leaves the ground at once. The clip must start at its take-off.
 - **Metal repeats** the vegetation scenes only within a limit (KI-0029), and `particle_scene.json` has trees. A case in the character course, without plants, should repeat exactly.
+
+## On Windows (T009)
+
+2026-12-28, RX 7900 XTX, Windows 11, `msvc-release`, 1920x1080, High, in Play. Median GPU time of a frame in ms over 301 frames, with the mannequin and without its two meshes, two runs each.
+A temporary patch logged the times and presented without waiting for the display. The GPU clock was not fixed.
+
+| Scene | With | Without |
+| --- | --- | --- |
+| `particle_scene.json`, at rest | 3.16, 3.17 | 3.14, 3.19 |
+| `particle_scene.json`, walking and running | 3.17, 3.15 | 3.14, 3.11 |
+| `character_course.json`, walking and running | 0.264, 0.263 | 0.260, 0.259 |
+
+- **The character** costs 0.04 ms at most, about as much as two runs differ in the forest. Its compute pass takes 0.003 to 0.004 ms.
+- The Mac's times are in [mac-frame-times.md](../../../docs/performance/mac-frame-times.md#the-animated-character).
+- **Worst FLIP tile** of the Windows images against the Mac set (limit 0.075): `character_idle` 0.059, `character_jump` 0.028, `character_walk` 0.027, `character_run` 0.221. The last one is [KI-0032](../../../docs/known-issues.md): the physics of the two hosts puts the character about 1 mm apart.

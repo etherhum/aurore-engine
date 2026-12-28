@@ -107,7 +107,7 @@
   },
   "character_idle": {
     "scene": "particle_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "metal": {"max_changed": 50, "max_error": 8}, "windows_pending": "0054:T009",
+    "metal": {"max_changed": 50, "max_error": 8},
     "commands": [],
     "play": [
       {"frames": 45}
@@ -115,7 +115,6 @@
   },
   "character_walk": {
     "scene": "character_course", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "windows_pending": "0054:T009",
     "commands": [],
     "play": [
       {"frames": 10},
@@ -124,7 +123,7 @@
   },
   "character_run": {
     "scene": "particle_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "metal": {"max_changed": 50, "max_error": 8}, "windows_pending": "0054:T009",
+    "metal": {"max_changed": 50, "max_error": 8}, "hosts_differ": "KI-0032",
     "commands": [],
     "play": [
       {"frames": 10},
@@ -133,7 +132,6 @@
   },
   "character_jump": {
     "scene": "character_course", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "windows_pending": "0054:T009",
     "commands": [],
     "play": [
       {"frames": 10},

@@ -121,7 +121,7 @@ Status: APPROVED
   Frame times at 1920x1080, High, with and without the character: forest 15.9 and 15.7 ms at rest, 16.5 and 15.9 ms in motion; course 3.1 and 2.8 ms (mac-frame-times.md). Not run: Vulkan on Windows (T009), clang-tidy and the sanitizers (CI).
   PR: https://github.com/etherhum/aurore-engine/pull/107
 
-- [ ] T009 — Prove it on Windows.
+- [x] T009 — Prove it on Windows.
   Weight: heavy
   Host: windows
   Depends on: T008
@@ -130,6 +130,10 @@ Status: APPROVED
   Read: ADR-0052, tests/golden/suite.json.
   Acceptance: The cases without the character change no pixel. The others stay under the FLIP limit and the human accepts them. Vulkan validation is clean.
   Validation: G, P.
+  Evidence: 2026-12-28, `16dc3d73`, RX 7900 XTX, Windows 11, msvc-debug: the fifteen earlier cases change no pixel. The four new ones repeat every byte; worst FLIP tile against the Mac set: idle 0.059, jump 0.028, walk 0.027, run 0.221. The maintainer saw them beside the Mac ones: "Accept all four". The hidden [gpu] cases (46, 2 and 2) and the 16 `[cli]` cases pass, clang-format is clean, and no log has a Vulkan validation message. The first runs had four cases at a time, each in its own editor.
+  `character_run` misses the limit because Jolt puts the character about 1 mm aside on uneven ground; with the start moved by 1.3 mm the tile is 0.063. The maintainer chose "Accept the drift" over Jolt's cross-platform mode and over another scene: KI-0032, and `hosts_differ` in suite.json. Live, on a copy: a clip preview, an edit of the Animator with undo and redo, save and load, Play and Stop gave the expected images.
+  Times at High with and without the character: forest 3.17 and 3.16 ms at rest, 3.16 and 3.12 in motion, course 0.264 and 0.260 (research.md). Not run: `hosts_differ` on a Mac GPU (T010; its test runs in CI), clang-tidy and the sanitizers (CI).
+  PR: https://github.com/etherhum/aurore-engine/pull/108
 
 - [ ] T010 — Converge M51.
   Weight: heavy
