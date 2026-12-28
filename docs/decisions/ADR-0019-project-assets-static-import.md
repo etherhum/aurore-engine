@@ -170,3 +170,7 @@ Approved in [ADR-0022](ADR-0022-asset-browser-placement.md) section 1 (0023:T000
 ## Amendment (2026-11-28): the `environment` asset kind
 
 Approved in [ADR-0023](ADR-0023-hdr-skylight.md) section 2 (0024:T000); implemented by 0024:T002. `AssetKind` gains `Environment` (sidecar `"kind": "environment"`, importer name `environment_hdr` version 1, source `*.hdr`); an older binary reports the sidecar as an `UnknownKind` catalog diagnostic and skips it; no asset-side settings file. The source is decoded to 32-bit float RGB (`decode_hdr_image`); the refusals and the 65504 clamp are in ADR-0023 section 1.
+
+## Amendment (2026-12-28): skins and animations
+
+[ADR-0057](ADR-0057-skeletal-animation.md) Decisions 1 and 2 amend section 3, as implemented in 0054:T001. A file with one skin imports with its skeleton, weights and named clips, which stay part of the one mesh asset. Its bones are not entities: the model is one entity, with a child for each part that has its own material. Still refused, each with its cause: morph targets, several skins, a drawn mesh without weights beside one that has them, more than 256 joints, and animations in a file without a skin. Static files import as before.

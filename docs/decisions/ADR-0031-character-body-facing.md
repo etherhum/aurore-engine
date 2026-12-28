@@ -52,3 +52,7 @@ Revisit a humanoid model, skinning and a pose when animation (Phase 14) lands; a
 - Facing (T002, PR#205): `kCharacterTurnRateDegreesPerSecond` (720) and the pure `character_facing(current, direction, max_step_radians)` in `aurore_simulation`; `CharacterSystem::after_tick` writes the position, then the facing; the exact half-turn goes counter-clockwise.
 - Editor (T003, PR#206): no editor source change; the Play session tests prove the body follows the blended root through `DisplayWorld`, Pause/Step keep the tick yaw, Stop restores root and body bit for bit, and the body never changes the follow camera's boom.
 - Live (T004, PR#207): the full matrix on the starter scene with keyboard and mouse; the smooth turning, mouse look and orbit rest on the human's observation ("everything works"); the gamepad is a T000 waiver. A close camera clipping into the body was not seen; the revisit criterion stays.
+
+## Amendment (2026-12-28, ADR-0057)
+
+[ADR-0057](ADR-0057-skeletal-animation.md) replaces the body of section 1 in `particle_scene.json` with an animated mannequin and gives one to `character_course.json`, which had no body (0054:T008). The other scenes keep the blocky figure. The facing of section 3 is unchanged.

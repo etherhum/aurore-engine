@@ -44,7 +44,7 @@ Clip choices, fades, limits and speeds are working values that T008 sets.
 
 ## Human demo
 
-A Release editor on the particle scene. Press Play: the character breathes at rest. Walk with W, then hold Shift to run: the steps grow longer and faster, and the feet stay on the ground. Space jumps, and walking off an edge falls. Its shadow moves with it, and in the storm it turns dark and shiny.
+A Release editor on the particle scene. Press Play: the character breathes at rest. Walk with W, then hold Shift to run: the steps grow longer and faster, and the feet stay on the ground. Space jumps, and walking off an edge falls. Its shadow moves with it. In the storm, after some 40 s, its body gets shinier and a little darker, and the ground under it stays dry. Escape releases the mouse, and once more stops: the character stands where it was.
 
 ```bash
 scripts/dev.sh build --preset macos-release
@@ -53,3 +53,35 @@ scripts/dev.sh build --preset macos-release
 ```bash
 scripts/dev.sh editor --preset macos-release --scene Assets/Scenes/particle_scene.json
 ```
+
+## Convergence (T010)
+
+The code of M51 was read against R1 to R10, this plan and ADR-0057. No behaviour is missing, and no code changed. ADR-0019 and ADR-0031 did not name their amendment by ADR-0057, the architecture map had no row for M51, and the demo promised a darker wet body than the material gives. All are corrected.
+
+| Requirement | Evidence |
+| --- | --- |
+| R1 | T001: skin, weights and named clips from fixtures and the committed file; 29 broken or unsupported files refused with their cause; static models unchanged |
+| R2 | T005, T006, T008: idle, walk and run by the real speed, no jump of the pose; the look accepted by the human |
+| R3 | T007: take-off without a crouch, a fall that repeats, landings at rest and at the run; no fall on steps, slopes and stairs |
+| R4 | T006: a foot on the ground moves 1.0 cm at the walk, 0.5 cm at the run and at most 2.0 cm between |
+| R5 | T003, T010: shadow, culling, picking, fog and the map from above follow the pose; in the storm the body is wet and shelters the ground under it |
+| R6 | T002, T004, T009: clips and preview in the Inspector; undo, redo, duplicate, save, load, Play and Stop |
+| R7 | T006, T008 to T010: two runs of the same input give the same poses, and the four cases with a character the same pixels on each host |
+| R8 | T001, T008: the CC0 mannequin with its source and licence, in both scenes |
+| R9 | T008, T009: frame times on both hosts, shown to the human, no goal |
+| R10 | T009, T010: the fifteen earlier cases keep their image on both hosts (on the Mac within KI-0029), validation clean |
+
+Limits:
+
+- **Between the hosts** a running character ends about 1 mm apart on uneven ground (KI-0032).
+- **Feet do not follow the ground.** On a slope one foot sinks in and the other floats, because the clips are made for flat ground. This needs inverse kinematics, which is out of scope. Between walk and run the feet sink up to 5 cm lower than at the walk.
+- **One moving character:** only the one that Play controls walks. Every other `Animator` plays its idle.
+- **Without an idle clip** a character outside Play shows the pose in which its mesh is stored.
+- **Not tried by hand:** a drag of the character from the browser, a click on it in the live window, and a real gamepad on Windows. Tests cover the code behind them.
+
+For the next milestones:
+
+- **A model that looks along +Z**, as glTF files do, needs a half-turn of its parts under the player, who walks along -Z. The mannequin has it in both scenes.
+- **The map from above** is drawn in each frame in which a character moves: 0.4 ms in the forest on the M2 Pro. Several moving characters share that cost.
+- **Several characters** each have a dispatch of their own, and 48 bytes per vertex.
+- **Temporal anti-aliasing** needs the moved positions of the frame before, which nothing keeps.
