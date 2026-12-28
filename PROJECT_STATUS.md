@@ -18,7 +18,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Branch: feature/0025-t001-spot
 - Integration base: 61f1eb68be2cb36794a230283ed0415092a07465
 - Checkpoint: HEAD
-- Blocked by: none
+- Blocked by: a click on the spot's marker in the live editor, by the human
 - Resume: Run `/next`: continue 0025:T001 (Place, aim and save a spotlight) [Host: any] on branch `feature/0025-t001-spot`.
 
 ## Program and pending decisions
