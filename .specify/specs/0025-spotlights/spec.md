@@ -1,41 +1,48 @@
-# Spec: 0025 - Unshadowed spotlights (M23 / Phase 8c)
+# Spec: 0025 - Spotlights (M23 / Phase 8c-spotlights)
 
-Status: DRAFT (2026-12-01; full status history in Git)
+Status: APPROVED (2026-12-28)
 
-## Purpose and ownership
+## Objective and decision batch
 
-Let the editor author and render **unshadowed spotlights**: a light with a position, a direction, a range, an inner and an outer cone angle and a smooth falloff, lit and culled in the Renderer tab through the existing clustered pipeline, authored in the editor (create, edit, undo) and persisted with the scene. This is the eighth executable bundle of the approved scene-authoring/visual-quality sequence (essentials, import, lit rendering, materials, browser, HDR skylight, spotlights, collision authoring, reference scene). It builds on the delivered [0021 editor lit scene rendering](../0021-editor-lit-scene-rendering/spec.md) (directional and point lights, clustered culling, the sun's cascaded shadow, the Viewport and Renderer tabs), [0022](../0022-textured-pbr-material-assets/spec.md) and [0024 HDR skylight](../0024-hdr-skylight/spec.md) (the image-based ambient that the lights add to).
+- **Objective (human, verbatim, 2026-12-28):** "Resume M23 spotlights now, before M25: cone lights I can place and edit in the editor, with soft edges, visible in the fog. Update the old 0025-spotlights draft to today's engine."
+- **Restated:** a cone light can be created, aimed, edited and saved in the editor, lights what is inside its cone with a soft edge, and shows its beam in the fog.
+- **Research:** [research.md](research.md); planner slices: none.
+- **Replaces** the draft of 2026-12-01, whose tasks T000 to T005 never ran. Git keeps it. This batch does the work of its T000.
+- **Out of scope:** shadows of point lights, light textures and IES profiles, area lights, lights read from glTF files, more than 63 lights beside the sun.
 
-[ROADMAP](../../../ROADMAP.md) owns the priority; [MILESTONES](../../../MILESTONES.md) owns stage order and dependencies; [PROJECT_STATUS](../../../PROJECT_STATUS.md) owns the selected checkpoint; [FEATURES](../../../FEATURES.md) owns F2501. This spec owns requirements, [plan](plan.md) owns execution/design boundaries, [tasks](tasks.md) owns atomic state/evidence and [research](research.md) owns the source facts and the unselected options. Existing accepted contracts stay unless a specifically approved amendment changes them: [ADR-0020](../../../docs/decisions/ADR-0020-editor-lit-scene-rendering.md) (the light model: lights are components on Transform entities, 64-light cap, `lights[0]` is the sun, the culling pass handles point lights only, one shadowed view), [ADR-0009](../../../docs/decisions/ADR-0009-scene-serialization-hierarchy.md) (scene schema version 1, additive optional keys), [ADR-0023](../../../docs/decisions/ADR-0023-hdr-skylight.md) (the colour path radiance -> environment intensity -> lights -> ACES -> sRGB write, the preview isolation), [ADR-0003](../../../docs/decisions/ADR-0003-renderer-rhi-abstraction.md) (public RHI changes are a gate) and KI-0003/0004/0017/0018.
+### Decisions
 
-## Product approval source
+| ID | Question | Options | Recommendation | Answer (verbatim, date) |
+|---|---|---|---|---|
+| D1 | Do spotlights cast shadows? | (a) yes, up to four at a time, on surfaces and in the fog; (b) not in this milestone | (a): without them a beam goes through walls, which the fog makes obvious | "Yes, up to four (Recommended)" (2026-12-28) |
+| D2 | How is the soft edge set? | (a) an outer and an inner angle; (b) one angle and a softness in percent | (a): as in glTF, Unity and Filament | "Outer and inner angle (Recommended)" (2026-12-28) |
+| D3 | What does the intensity mean? | (a) candela, as for point lights; (b) lumens, spread over the cone | (a): one unit for both, and a wider cone does not dim the middle | "Candela, like points (Recommended)" (2026-12-28) |
+| D4 | How is the cone edited in the view? | (a) an outline of the selected light, numbers in the Inspector; (b) the same, with handles on the outline to drag | (a): handles are a new kind of tool and can follow | "Outline + Inspector (Recommended)" (2026-12-28) |
+| D5 | Does each light have its own strength in the fog? | (a) yes, for spots and points, 1 by default; (b) no, the fog alone decides | (a): a beam can then stand out without thicker fog everywhere | "Yes, spots and points (Recommended)" (2026-12-28) |
+| D6 | How are the new values saved? | (a) scene version 10 with a migration; (b) a new type in version 9 | (a): an older build refuses the file instead of losing its spots | "Scene version 10 (Recommended)" (2026-12-28) |
 
-ADR-0016 and the MILESTONES approved queue (2026-10-13) approve this stage's product scope: spotlight position, direction, range, inner/outer cone falloff, shading and culling, editor authoring and persistence, **unshadowed first**; optional spot shadows and point shadows are separate unscheduled follow-ons and must not be silently bundled or reported as implemented. ADR-0016 item 7 states that a spotlight GPU layout needs its own human approval. Technical designs were not approved by this product scope; 0025:T000 researches them and the human approves them before T001+.
+### Bundle
+
+- **ADR:** [0058](../../../docs/decisions/ADR-0058-spotlights.md) (ACCEPTED 2026-12-28).
+- **Milestone:** M23, one feature 0025-spotlights (F2501). [Plan and demo](plan.md#human-demo), [tasks](tasks.md).
+- **First task for `/next`:** 0025:T001.
+- **Still needs the human:** the look, the references and the frame times in T006, the Windows PC in T007.
+
+### Execution rule
+
+`/next` executes this bundle without further gates. It stops and asks on a material change to a decision above, a destructive or
+irreversible action, a new dependency or public format change outside the batch, a GPU/UI check that needs the human, or two
+failed diagnosis-and-fix cycles.
 
 ## Requirements
 
-- **R1 - Spot light model and authoring.** A spotlight exists as an authored light with a position (the entity's world translation), a direction, a range, an inner and an outer cone angle and a falloff, plus the existing colour and intensity. The user creates one from the editor (the Create menu and the Hierarchy buttons that create directional and point lights today) and edits its fields in the Inspector, each edit one undoable step, with the existing drag coalescing. Where the direction comes from (the entity's -Z axis as the directional light's today, or an authored field), the angle units and limits, the falloff law and whether intensity keeps its present meaning are T000 decisions.
-- **R2 - Persistence and compatibility.** A scene with spotlights saves and reloads with identical fields (floats bit for bit as the existing light round trip); a scene without spotlights loads unchanged; a malformed value is a diagnostic, not a crash. The scene schema stays version 1 unless the human approves otherwise (ADR-0009). How an older binary treats a spot entry (today the loader refuses any light type other than `directional` and `point`), and how a new `type` or a separate component is spelled, are T000 decisions.
-- **R3 - Shading.** In the Renderer tab a spot lights only the surfaces inside its cone and range, with a smooth falloff between the inner and the outer angle and to the range, on every lit permutation that has lights; the result adds to the directional light and the image-based ambient and goes through the unchanged colour path (ACES, no new exposure control unless the human approves one). It casts no shadow: `cast_shadows` has no effect on a spot and the editor says so (no silent spot shadow, no claim of one).
-- **R4 - Culling and caps.** The clustered culling includes spots with a conservative bound, so a spot lights exactly the clusters its cone and range reach and never drops a lit cluster; the 64-light cap is shared with the point lights and the 32-per-cluster limit and its silent drop keep a defined, diagnosed behaviour; a CPU reference of the cluster test checks the GPU contract (there is none for the point lights today).
-- **R5 - GPU ABI and layouts.** Any change to `LightData` (48 bytes today, no free field for a direction and cone data), the culling shader, the fragment shader and their hand-duplicated constants is made once, mirrored in C++, Slang and the RHI constants, pinned by layout and reflection tests, applied to every permutation and sample that has lights, and needs the human's approval (ADR-0016 item 7, ADR-0003). The 128-byte push constants stay unchanged (KI-0004).
-- **R6 - Existing contracts stay intact.** Directional and point lights and their authoring, the sun's cascaded shadow (one shadowed view), picking through the entity-id target, selection, undo history caps, the Viewport (unlit) and Renderer (lit) tabs, the preview isolation (previews upload no lights and run no culling), the environment lighting and background (M22), materials, the browser and placement, the lit samples and the no-spot fallback keep working. The KI-0018 light-feed items (a negative-scale direction, the feed collected before panel edits, the unreset warning text, unvalidated out-of-range loader values) are revisited because this stage changes the light feed.
-- **R7 - Editor visualisation.** The editor shows where a spot is and which way it points, and its cone (a marker, a cone or a gizmo), with the existing marker rules (pickable, unlit, distance-scaled); the exact form is a T000 decision.
-- **R8 - Spot shadows are out of scope.** Spot shadows and point shadows stay unscheduled follow-ons. The stage neither implements nor claims them; the one-shadowed-view and device-global light-state limits stay.
-- **R9 - Behavioral and live acceptance.** CPU-testable parts (the light model, serialization, the light feed and packing, the cluster test against a reference, history entries, failure and cap paths) are tested as behaviour, and the real editor runs on real Vulkan hardware with validation on: create a spot, aim it, change its cones, range and colour, undo/redo, save, restart, reload and see the same lighting and culling, the lit samples and every tab still working, with full logs inspected. Compilation, a window launch alone or screenshots without logs are not acceptance. Record only measurements actually performed.
-- **R10 - Gated one-task execution and convergence.** T000 researches and obtains explicit human architecture approval; T001-T003 implement only what T000 approved; T004 proves live acceptance; T005 converges and prepares the next reservation in the ROADMAP order (M25 unless the human reorders) as a documentation-only handoff. Every `/next` executes one task (or an approved/light batch under ADR-0015), including T000 even when approval is received in the same session. No implementation occurs in T000; verified native delivery precedes successor readiness.
-
-## Architecture approval boundary
-
-T000 must present, per decision area, the viable options against the then-current source, a recommendation, rejected alternatives, consequences, costs as unmeasured hypotheses and revisit criteria, and the human must approve each material choice before T001+. Decision areas (the research file holds the source facts and the unselected options): (1) the light model and the scene format (a `Spot` type of the existing component versus a separate component, the stored fields, the direction source, the angle units, the older-binary behaviour, the schema impact); (2) the GPU light ABI (growing `LightData`, reusing its pad, or a second array) and every mirror of it; (3) the shading law (the cone smoothing, the distance attenuation, the intensity units, the energy against the point light); (4) the culling bound and the CPU reference, the caps and the diagnostics; (5) the editor surface (Create, Inspector, history, the marker or cone visualisation, gizmos, frame selection, the light feed and its KI-0018 items); (6) the interaction with the environment ambient, the tone map and the exposure question that M22 left open; (7) the shadow boundary (`cast_shadows` on a spot, the UI wording, what a later spot-shadow stage would need); (8) validation and measurement (the CPU contract, the live protocol, the regression policy, the culling and shading cost scenarios).
-
-## Bounded non-goals
-
-- No spot or point shadows (R8), no IES profiles, light cookies or textures, no area lights, no volumetrics, no light baking, no second shadowed view and no change to the sun's cascades.
-- No change to the HDR environment (M22), the materials or the browser beyond what R6 requires; no mandatory autoexposure or exposure control unless T000 gets an approval.
-- No collision authoring (M24, delivered before this stage) and no reference scene (M25).
-- No implementation, prototype or code change in T000 or in this preparation.
-
-## Feature exit criteria
-
-R1-R8 work end-to-end through the designs approved in T000; R9 behavioral/live GUI/full-log acceptance with durable evidence and an applicable quality pass; full Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all six ordered tasks (T000-T005) have verified native delivery. Observable exit (MILESTONES M23): editor spot illumination and culling match the authored cones and reload correctly; optional spot shadows are not silently bundled or reported implemented.
+- **R1. Author.** A spotlight is created from the menu, the Hierarchy and a command. It is moved and turned with the gizmos, and its colour, intensity, range, angles, shadow and fog strength are edited in the Inspector, with undo.
+- **R2. See it in the editor.** Its marker shows where it is and where it points, and can be clicked. The selected light shows its cone.
+- **R3. Save.** Save, load, duplicate, Play and Stop keep every value. Older scenes load unchanged. A broken value is reported with its cause.
+- **R4. Light.** It lights only what is inside its cone and range, with a soft edge between the two angles, on every lit surface: meshes, terrain, plants, grass and characters.
+- **R5. Fog.** Its beam is visible in the fog, with the same edge. Rain, snow and dust light up inside it and not beside it.
+- **R6. Shadows.** Up to four spotlights at a time cast shadows on surfaces and in the fog. When more ask for one, the editor says which have none.
+- **R7. Culling.** No cluster that a cone reaches is missed, and a narrow cone does not fill the clusters of its whole range. Lights over a limit are reported.
+- **R8. Content.** One committed night scene with fog shows a narrow beam, a wide soft light and a shadow, with golden cases.
+- **R9. Time.** Frame times on both hosts are recorded and shown to the human, without a goal.
+- **R10. Nothing lost.** Scenes without a spotlight keep their image and cost on both hosts, with clean Vulkan and Metal validation.

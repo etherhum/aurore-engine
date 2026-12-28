@@ -58,3 +58,7 @@ The human asked for M37 by `/objective` after M36. Its design is [ADR-0056](ADR-
 ## Amendment (2026-12-28): Phase 14 comes before M25 and M23
 
 The human asked for skeletal animation by `/objective` after M37: "This puts Phase 14 before M25 and M23, so amend the order of ADR-0032." Decision 4 no longer holds for its first milestone, M51, whose design is [ADR-0057](ADR-0057-skeletal-animation.md). M25 and M23 stay deferred and follow it when the human resumes them.
+
+## Amendment (2026-12-28): M23 comes before M25
+
+The human asked for spotlights by `/objective` after M51: "Resume M23 spotlights now, before M25". Decision 3 no longer holds. The design of M23 is [ADR-0058](ADR-0058-spotlights.md). M25 stays deferred.
