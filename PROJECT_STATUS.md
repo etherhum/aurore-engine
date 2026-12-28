@@ -16,7 +16,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Execution host: mac
 - Phase: implementation
 - Branch: feature/0025-t003-fog-beam
-- Integration base: 51100327ca26b6d4009a9c91683dcb12ea4ccc6a
+- Integration base: 9cc65a0bf4b8d5a7d598a73f05d6982036c1f280
 - Checkpoint: HEAD
 - Blocked by: none
 - Resume: Run `/next`: continue 0025:T003 (Show the beam in the fog) [Host: mac] on branch `feature/0025-t003-fog-beam`.
