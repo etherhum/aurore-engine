@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0054-skeletal-animation
 - Task: 0054:T003
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0054-t003-fit-scene
 - Integration base: 6c177950f8df5d1ec9228faa35100a97150c3d7f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0054:T003 (Fit it into the scene) [Host: mac] on branch `feature/0054-t003-fit-scene`.
+- Resume: Run `/next`: deliver 0054:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0054-t003-fit-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0054:T003 (Fit it into the scene) [Host: mac] on branch `feature/0054-t003-fit-scene`.
+**Only allowed action:** `/next` — deliver 0054:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0054-t003-fit-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
