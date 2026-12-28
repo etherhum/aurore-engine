@@ -1,3 +1,5 @@
+#include <aurore/animation/character_motion.hpp>
+#include <aurore/animation/sampling.hpp>
 #include <aurore/assets/project.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/scene_io/scene.hpp>
@@ -41,7 +43,12 @@ struct Course {
     EditHistory history;
     PlaySession session;
     ecs::Entity player;
-    world::Animator animator{.idle = "Idle_Loop", .walk = "Walk_Loop", .run = "Jog_Fwd_Loop"};
+    world::Animator animator{.idle = "Idle_Loop",
+                             .walk = "Walk_Loop",
+                             .run = "Jog_Fwd_Loop",
+                             .jump = "Jump_Start",
+                             .fall = "Jump_Loop",
+                             .land = "Jump_Land"};
 
     Course() {
         test::write_project(project.root, "Course");
@@ -60,7 +67,7 @@ struct Course {
         add_box({0.0F, -0.5F, 0.0F}, {50.0F, 0.5F, 50.0F});
         add_box({0.0F, 2.0F, -4.0F}, {50.0F, 2.0F, 1.0F});
         session.set_clip_source([this](const ecs::Registry& played, ecs::Entity entity) {
-            return locomotion_clips(played, assets, entity);
+            return character_clips(played, assets, entity);
         });
     }
     void add_box(const core::Vec3& position, const core::Vec3& half) {
@@ -79,8 +86,11 @@ struct Course {
     void advance(double seconds, const input::ActionState& actions = {}) {
         REQUIRE(session.advance(scene, selection, seconds, actions).error.empty());
     }
+    [[nodiscard]] animation::CharacterMotion motion() const {
+        return session.animations().of(session.character_entity()).current;
+    }
     [[nodiscard]] animation::LocomotionState state() const {
-        return session.animations().state(session.character_entity(), session.display_alpha());
+        return motion().ground;
     }
     [[nodiscard]] std::vector<PosedModel> poses() const {
         return play_poses(scene->registry(), assets, session.animations(), session.display_alpha());
@@ -121,6 +131,30 @@ TEST_CASE("the character runs by its real speed and stops at a wall",
     CHECK(course.state().idle != at_wall.idle);
 }
 
+TEST_CASE("the character jumps, falls and lands in Play", "[editor][animation][content]") {
+    using animation::Motion;
+    Course course;
+    course.play();
+    const auto tick = [&](const input::ActionState& actions) {
+        course.advance(kTick, actions);
+        return course.motion().latest();
+    };
+    const input::ActionState jump{
+        .move = {}, .look = {}, .jump = {.held = true, .pressed = true, .released = false}};
+    for (int settle = 0; settle < 10; ++settle) {
+        CHECK(tick({}) == Motion::Ground);
+    }
+    CHECK(tick(jump) == Motion::Jump); // at once
+    std::vector<Motion> shown;
+    for (int after = 0; after < 180; ++after) {
+        if (const Motion now = tick({}); shown.empty() || shown.back() != now) {
+            shown.push_back(now);
+        }
+    }
+    CHECK(shown == std::vector{Motion::Jump, Motion::Land, Motion::Ground});
+    CHECK(course.motion().count == 1);
+}
+
 TEST_CASE("two runs of the same input give the same poses", "[editor][animation][content]") {
     Course course;
     const auto run = [&] {
@@ -147,24 +181,30 @@ TEST_CASE("Pause and Step hold the exact tick, and Stop leaves the authored char
         course.advance(0.011, kRun);
     }
     course.session.pause();
-    const auto tick = [&] {
-        return course.session.animations().state(course.session.character_entity(), 1.0F);
+    const animation::CharacterMotion paused = course.motion();
+    // The picture is that of the tick, not one between two.
+    const auto exact = [&] {
+        const auto clips = *character_clips(course.scene->registry(), course.assets,
+                                            course.session.character_entity());
+        const animation::Skeleton& skeleton =
+            *course.assets.find_animation(course.poses().at(0).mesh).skeleton;
+        return course.poses().at(0).joints ==
+               animation::skin_matrices(
+                   skeleton, animation::character_pose(skeleton, clips, course.motion()));
     };
-    const animation::LocomotionState paused = tick();
-    CHECK(course.state() == paused);
+    CHECK(exact());
     course.advance(1.0, kRun);
-    CHECK(course.state() == paused);
+    CHECK(course.motion() == paused);
 
     CHECK(course.session.step_once(course.scene, course.selection, kRun).stepped);
-    const animation::LocomotionState stepped = course.state();
-    CHECK(stepped == tick());
-    CHECK(stepped.cycle != paused.cycle);
+    CHECK(course.motion().ground.cycle != paused.ground.cycle);
+    CHECK(exact());
 
     REQUIRE(course.session.stop(course.scene, course.selection));
     CHECK(course.scene->registry().get<world::Animator>(course.player) == course.animator);
     CHECK(course.scene->registry().get<world::Transform>(course.player).position ==
           core::Vec3{0.0F});
-    CHECK(course.session.animations().state(course.player, 1.0F) == animation::LocomotionState{});
+    CHECK(course.session.animations().of(course.player).current == animation::CharacterMotion{});
 }
 
 TEST_CASE("a role without a clip plays that of its fallback", "[editor][animation][content]") {
@@ -172,10 +212,11 @@ TEST_CASE("a role without a clip plays that of its fallback", "[editor][animatio
     ecs::Registry& registry = course.scene->registry();
     auto& animator = registry.get<world::Animator>(course.player);
     const auto names = [&] {
-        const auto clips = locomotion_clips(registry, course.assets, course.player);
+        const auto clips = character_clips(registry, course.assets, course.player);
         REQUIRE(clips.has_value());
         std::vector<std::string> found;
-        for (const animation::Clip* const clip : {clips->idle, clips->walk, clips->run}) {
+        for (const animation::Clip* const clip :
+             {clips->ground.idle, clips->ground.walk, clips->ground.run}) {
             found.push_back(clip != nullptr ? clip->name : "");
         }
         return found;
@@ -188,5 +229,5 @@ TEST_CASE("a role without a clip plays that of its fallback", "[editor][animatio
     animator = {.run = "Jog_Fwd_Loop"};
     CHECK(names() == std::vector<std::string>{"", "", "Jog_Fwd_Loop"});
     animator = {};
-    CHECK_FALSE(locomotion_clips(registry, course.assets, course.player).has_value());
+    CHECK_FALSE(character_clips(registry, course.assets, course.player).has_value());
 }

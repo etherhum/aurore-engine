@@ -42,32 +42,32 @@ std::size_t AnimationStates::EntityHash::operator()(ecs::Entity entity) const no
 }
 
 void AnimationStates::after_tick(const ecs::Registry& registry, ecs::Entity character,
-                                 const core::Vec3& velocity, const ClipSource& clips) {
-    std::unordered_map<ecs::Entity, Record, EntityHash> records;
-    const float ground_speed = std::hypot(velocity.x, velocity.z);
+                                 const physics::CharacterState& body, const ClipSource& clips) {
+    std::unordered_map<ecs::Entity, Ticks, EntityHash> records;
     for (const auto& [entity, animator] : ecs::ConstView<world::Animator>(registry)) {
-        const std::optional<animation::LocomotionClips> played =
+        const std::optional<animation::CharacterClips> played =
             clips ? clips(registry, entity) : std::nullopt;
         if (!played.has_value()) {
             continue;
         }
-        const float scale = scale_with(registry, entity, character).value_or(0.0F);
-        const float speed = scale > 0.0F ? ground_speed / scale : 0.0F;
-        const auto known = records_.find(entity);
-        const animation::LocomotionState last =
-            known != records_.end() ? known->second.current : animation::LocomotionState{};
+        animation::BodyMotion motion;
+        if (const float scale = scale_with(registry, entity, character).value_or(0.0F);
+            scale > 0.0F) {
+            motion = {.speed = std::hypot(body.velocity.x, body.velocity.z) / scale,
+                      .rise = body.velocity.y,
+                      .in_air = body.ground == physics::GroundState::InAir};
+        }
+        const animation::CharacterMotion last = of(entity).current;
         records.emplace(entity,
-                        Record{.previous = last,
-                               .current = animation::advance(last, *played, speed, kTickSeconds)});
+                        Ticks{.previous = last,
+                              .current = animation::advance(last, *played, motion, kTickSeconds)});
     }
     records_ = std::move(records);
 }
 
-animation::LocomotionState AnimationStates::state(ecs::Entity entity, float alpha) const {
+AnimationStates::Ticks AnimationStates::of(ecs::Entity entity) const {
     const auto known = records_.find(entity);
-    return known != records_.end()
-               ? animation::blend(known->second.previous, known->second.current, alpha)
-               : animation::LocomotionState{};
+    return known != records_.end() ? known->second : Ticks{};
 }
 
 } // namespace aurore::simulation

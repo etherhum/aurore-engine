@@ -18,6 +18,8 @@ namespace {
 constexpr std::size_t kMoments = 64;
 // A joint this near the lowest one is on the ground, as a part of the model's height.
 constexpr float kGroundPart = 0.02F;
+// A foot has left its place when it is this far from it, as a part of the model's height.
+constexpr float kLeavePart = 0.05F;
 // Slower than this a clip stays on its feet (m/s).
 constexpr float kLeastGait = 0.05F;
 // Under this part of the walk's speed the steps fade into the idle, else they would be slow motion.
@@ -32,12 +34,6 @@ constexpr float kStillPart = 0.5F;
 [[nodiscard]] float wrapped(float part) noexcept {
     const float in_cycle = part - std::floor(part);
     return in_cycle < 1.0F ? in_cycle : 0.0F; // the rounding may reach the end
-}
-
-// Between two parts of a cycle, the short way round.
-[[nodiscard]] float blend_part(float from, float to, float alpha) noexcept {
-    const float ahead = wrapped(to - from + 0.5F) - 0.5F;
-    return wrapped(from + (ahead * alpha));
 }
 
 [[nodiscard]] float toward(float value, float target, float step) noexcept {
@@ -71,6 +67,23 @@ struct Steps {
     return sample(skeleton, clip, wrapped(cycle + clip.gait.landing) * clip.duration);
 }
 
+// Where the joints are at each moment of a clip.
+using Places = std::vector<std::vector<core::Vec3>>;
+
+[[nodiscard]] float take_off(const Places& places, float height) {
+    const std::vector<core::Vec3>& start = places.front();
+    const float ground = std::ranges::min(start, {}, &core::Vec3::y).y;
+    for (std::size_t moment = 1; moment < places.size(); ++moment) {
+        for (std::size_t joint = 0; joint < start.size(); ++joint) {
+            if (start[joint].y < ground + (kGroundPart * height) &&
+                glm::length(places[moment][joint] - start[joint]) > kLeavePart * height) {
+                return static_cast<float>(moment) / static_cast<float>(places.size());
+            }
+        }
+    }
+    return 0.0F;
+}
+
 } // namespace
 
 Gait measure_gait(const Skeleton& skeleton, const Clip& clip) {
@@ -87,7 +100,7 @@ Gait measure_gait(const Skeleton& skeleton, const Clip& clip) {
         return {};
     }
     const float step_seconds = clip.duration / static_cast<float>(kMoments);
-    std::vector<std::vector<core::Vec3>> places(kMoments); // of `joints`, at each moment
+    Places places(kMoments); // of `joints`
     float ground = std::numeric_limits<float>::infinity();
     for (std::size_t moment = 0; moment < kMoments; ++moment) {
         const std::vector<core::Mat4> moved = joint_matrices(
@@ -98,7 +111,9 @@ Gait measure_gait(const Skeleton& skeleton, const Clip& clip) {
             ground = std::min(ground, place.y);
         }
     }
-    const float reach = ground + (kGroundPart * (model.max.y - model.min.y));
+    const float height = model.max.y - model.min.y;
+    Gait gait{.take_off = take_off(places, height)};
+    const float reach = ground + (kGroundPart * height);
     const auto down = [&](std::size_t moment, std::size_t joint) {
         return places[moment % kMoments][joint].y < reach;
     };
@@ -125,9 +140,9 @@ Gait measure_gait(const Skeleton& skeleton, const Clip& clip) {
         }
     }
     if (across.empty()) {
-        return {};
+        return gait;
     }
-    Gait gait{.speed = std::hypot(median(across), median(along))};
+    gait.speed = std::hypot(median(across), median(along));
     std::size_t longest = 0;
     for (std::size_t moment = 0; moment < kMoments; ++moment) {
         if (!down(moment, feet.front()) || down(moment + kMoments - 1, feet.front())) {
@@ -173,21 +188,6 @@ LocomotionState advance(const LocomotionState& state, const LocomotionClips& cli
         next.running = 0.0F;
     }
     return next;
-}
-
-LocomotionState blend(const LocomotionState& from, const LocomotionState& to,
-                      float alpha) noexcept {
-    const float part = std::clamp(alpha, 0.0F, 1.0F);
-    if (part >= 1.0F) {
-        return to;
-    }
-    // Where the steps do not show, their place is the one they have in the other state.
-    const LocomotionState& first = from.moving > 0.0F ? from : to;
-    const LocomotionState& last = to.moving > 0.0F ? to : from;
-    return {.idle = blend_part(from.idle, to.idle, part),
-            .cycle = blend_part(first.cycle, last.cycle, part),
-            .moving = glm::mix(from.moving, to.moving, part),
-            .running = glm::mix(first.running, last.running, part)};
 }
 
 std::vector<JointTransform> blend(std::vector<JointTransform> from,

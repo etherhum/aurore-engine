@@ -115,8 +115,9 @@ public:
     // Destroys the character, if any.
     void reset();
 
-    // The character's motion in the last tick, as the backend made it. Zero without a character.
-    [[nodiscard]] core::Vec3 velocity() const;
+    // Where the last tick left the character and how it moved, from the backend. At rest without a
+    // character.
+    [[nodiscard]] physics::CharacterState state() const;
 
     // The character's entity, or ecs::kNullEntity.
     [[nodiscard]] ecs::Entity character_entity() const noexcept {

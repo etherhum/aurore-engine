@@ -10,6 +10,7 @@
 //   build\msvc-debug\tests\aurore_cpu_tests.exe "[course-generate]"
 // The other cases load the committed file, so they test what the editor opens.
 
+#include <aurore/animation/character_motion.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
@@ -17,11 +18,13 @@
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/simulation/camera_system.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/camera_eligibility.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/physics_eligibility.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -103,12 +106,8 @@ constexpr float kTunnelCeiling = 2.2F;
 constexpr Vec3 kPillarCenter{-3.0F, 1.5F, -2.0F};
 constexpr Vec3 kPillarHalfExtents{0.3F, 1.5F, 0.3F};
 
-Entity add_box(Scene& scene, const char* name, Vec3 center, Vec3 half_extents, AssetId material,
-               Quat rotation = Quat{1.0F, 0.0F, 0.0F, 0.0F},
-               RigidBody body = RigidBody{.motion_type = MotionType::Static}) {
-    Registry& registry = scene.registry();
-    const Entity entity =
-        aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Course);
+void make_box(Registry& registry, Entity entity, const char* name, Vec3 center, Vec3 half_extents,
+              AssetId material, Quat rotation, RigidBody body) {
     registry.emplace<Transform>(
         entity, Transform{.position = center, .rotation = rotation, .scale = half_extents * 2.0F});
     registry.emplace<Name>(entity, Name{.value = name});
@@ -116,6 +115,15 @@ Entity add_box(Scene& scene, const char* name, Vec3 center, Vec3 half_extents, A
     registry.emplace<MaterialRef>(entity, MaterialRef{.material = material});
     registry.emplace<RigidBody>(entity, body);
     registry.emplace<Collider>(entity, Collider{.shape = BoxShape{.half_extents = half_extents}});
+}
+
+Entity add_box(Scene& scene, const char* name, Vec3 center, Vec3 half_extents, AssetId material,
+               Quat rotation = Quat{1.0F, 0.0F, 0.0F, 0.0F},
+               RigidBody body = RigidBody{.motion_type = MotionType::Static}) {
+    Registry& registry = scene.registry();
+    const Entity entity =
+        aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Course);
+    make_box(registry, entity, name, center, half_extents, material, rotation, body);
     return entity;
 }
 
@@ -361,6 +369,67 @@ TEST_CASE("On the course the 30 degree slope is climbed and the 55 degree one is
     play.walk(120, 0.0F, 1.0F);
     CHECK(play.feet().y < 0.5F);
     CHECK(play.feet().z > kSlopeNearZ - 1.0F);
+}
+
+TEST_CASE("On the course steps, slopes and stairs show no fall, and the ledge does",
+          "[character][course][animation]") {
+    using aurore::animation::Motion;
+    static const aurore::animation::Clip kFall{.name = "fall", .duration = 1.0F};
+    const float speed = GENERATE(1.0F, 3.0F, 6.0F);
+    CAPTURE(speed);
+    auto scene = std::make_unique<Scene>();
+    REQUIRE(scene->load(course_path()));
+    Registry& authored = scene->registry();
+    const Entity character = named(authored, "Player");
+    authored.get<CharacterController>(character).walk_speed = speed;
+    authored.get<CharacterController>(character).acceleration = 12.0F;
+    authored.emplace<aurore::world::Animator>(character, aurore::world::Animator{});
+    // Ten stairs of 0.2 m, up and down again, where the tunnel is.
+    for (const char* const name : {"Tunnel Left Wall", "Tunnel Right Wall", "Tunnel Roof"}) {
+        authored.destroy(named(authored, name));
+    }
+    constexpr float kStair = 0.2F;
+    for (int stair = 0; stair < 10; ++stair) {
+        const float top = kStair * static_cast<float>(stair < 5 ? stair + 1 : 10 - stair);
+        make_box(authored, authored.create(), "Stair",
+                 {kTunnelX, top / 2.0F, -0.2F - (0.4F * static_cast<float>(stair))},
+                 {1.0F, top / 2.0F, 0.2F}, kRock, Quat{1.0F, 0.0F, 0.0F, 0.0F},
+                 RigidBody{.motion_type = MotionType::Static});
+    }
+
+    SelectionState selection;
+    PlaySession session;
+    session.set_clip_source([](const Registry&, Entity) {
+        return std::optional(aurore::animation::CharacterClips{.fall = &kFall});
+    });
+    REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
+    const Entity player = session.character_entity();
+    const auto falls = [&](Vec3 from, float forward, float distance) {
+        scene->registry().get<Transform>(player).position = from;
+        for (int tick = 0; tick < 30; ++tick) {
+            REQUIRE(session.advance(scene, selection, kTick, ActionState{}).stepped);
+        }
+        ActionState walk;
+        walk.move = {.x = 0.0F, .y = forward};
+        const auto moved = [&] {
+            return std::abs(scene->registry().get<Transform>(player).position.z - from.z);
+        };
+        bool fell = false;
+        // Uphill it takes longer than the speed says.
+        const int most = static_cast<int>(2.0F * 60.0F * distance / speed) + 30;
+        for (int tick = 0; tick < most && moved() < distance; ++tick) {
+            REQUIRE(session.advance(scene, selection, kTick, walk).stepped);
+            fell |= session.animations().of(player).current.latest() == Motion::Fall;
+        }
+        CHECK(moved() >= distance);
+        return fell;
+    };
+    CHECK_FALSE(falls({kLowStepX, 0.0F, -1.0F}, 1.0F, 5.0F)); // over the step, up and down
+    CHECK_FALSE(falls({kGentleSlopeX, 0.0F, -1.0F}, 1.0F, 5.0F));
+    CHECK_FALSE(falls({kGentleSlopeX, 2.0F, -6.5F}, -1.0F, 6.0F)); // and down
+    CHECK_FALSE(falls({kTunnelX, 0.0F, 1.0F}, 1.0F, 6.0F));        // the stairs
+    CHECK(falls({0.0F, 0.0F, -10.0F}, 1.0F, 3.5F));                // the ledge of 1.5 m
+    REQUIRE(session.stop(scene, selection));
 }
 
 TEST_CASE("On the course walls stop the character head-on and it slides along them at an angle",

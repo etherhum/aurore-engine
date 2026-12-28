@@ -94,7 +94,7 @@ Status: APPROVED
   For T008: between walk and run the blended feet sink up to 5 cm lower than at the walk; the model looks along +Z and a character walks along -Z, so its parts need a half-turn.
   PR: https://github.com/etherhum/aurore-engine/pull/105
 
-- [ ] T007 — Jump, fall and land.
+- [x] T007 — Jump, fall and land.
   Weight: heavy
   Host: any
   Depends on: T006
@@ -103,6 +103,9 @@ Status: APPROVED
   Read: engine/simulation/src/character_system.cpp, tests/test_character_course.cpp, plan.md "Design" (Air).
   Acceptance: A jump leaves the ground without a crouch, a long fall loops, and landing at rest and while running looks right. Steps, slopes and stairs of the course show no fall. A second jump at once works.
   Validation: M with -L animation, -L simulation and -L editor, U in Play, P.
+  Evidence: M2 Pro, 2026-12-28, 0c85f147, macos-debug: CTest `animation|simulation|editor|assets|world` 1201/1202 on the same engine code; the one failure was a time limit in the new course test, corrected, then `animation|simulation` 169/169. On the committed clips: no crouch at the take-off (measured at import), the fall repeats, landings at rest and at the run, a second jump on each of the 14 ticks after a landing, and no joint that moves more than 27 cm in a tick (a run moves 18). At 1, 3 and 6 m/s the character is never in the air on the step, the 30 degree slope up and down, and the stairs; the ledge shows the fall.
+  U: a scenario on a copy with Metal API and shader validation, no message: a jump at rest, a jump at the run with a second one at once, and a fall of 3 m look right. The course has no stairs: the test adds ten of 0.2 m. No golden comparison: no committed scene has an Animator. Not run: Windows, clang-tidy and the sanitizers (CI).
+  PR: https://github.com/etherhum/aurore-engine/pull/106
 
 - [ ] T008 — Set the look, in both scenes.
   Weight: heavy

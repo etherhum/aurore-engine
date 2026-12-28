@@ -422,7 +422,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         [this]() -> EditHistory& { return active_history(); },
         [this] { return play_session_.playing(); });
     play_session_.set_clip_source([this](const ecs::Registry& registry, ecs::Entity entity) {
-        return editor::locomotion_clips(registry, scene_assets_, entity);
+        return editor::character_clips(registry, scene_assets_, entity);
     });
     register_animation_commands(
         commands_, [this]() -> scene_io::Scene& { return *editor_scene_; }, scene_assets_,

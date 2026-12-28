@@ -209,20 +209,3 @@ TEST_CASE("a character without all clips moves with those it has", "[animation][
     CHECK(at_run({.idle = idle, .walk = idle, .run = idle}).moving == 0.0F);
     CHECK(at_run({}).moving == 0.0F);
 }
-
-TEST_CASE("the display goes the short way between two ticks", "[animation]") {
-    const LocomotionState from{.idle = 0.9F, .cycle = 0.95F, .moving = 1.0F, .running = 0.2F};
-    const LocomotionState to{.idle = 0.1F, .cycle = 0.05F, .moving = 1.0F, .running = 0.4F};
-    CHECK(blend(from, to, 0.0F).cycle == Approx(0.95F));
-    CHECK(blend(from, to, 1.0F) == to);
-    const LocomotionState middle = blend(from, to, 0.25F);
-    CHECK(middle.idle == Approx(0.95F));
-    CHECK(middle.cycle == Approx(0.975F));
-    CHECK(middle.running == Approx(0.25F));
-    // Steps that begin show the ones they begin with.
-    const LocomotionState begun =
-        blend({.idle = 0.5F}, {.idle = 0.5F, .cycle = 0.3F, .moving = 0.1F, .running = 1.0F}, 0.5F);
-    CHECK(begun.cycle == Approx(0.3F));
-    CHECK(begun.running == 1.0F);
-    CHECK(begun.moving == Approx(0.05F));
-}
