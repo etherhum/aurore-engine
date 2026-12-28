@@ -189,3 +189,7 @@ Approved in [ADR-0023](ADR-0023-hdr-skylight.md) sections 4, 5 and 7 (0024:T000)
 ## Amendment (2026-12-19): one graph per view
 
 [ADR-0044](ADR-0044-graph-frame-pipeline.md) Decision 2, implemented by 0045:T002. `SceneRenderer::add_passes(graph, view)` replaces the pass-granular recording of the Decision: `record_prepasses`, `record_scene`, `draw_post` and the public `record_*` calls are gone. The editor's views, the asset previews, `lighting_demo` and `atmosphere_check` all use it. The graph owns the shadow map's transitions and creates the HDR and depth targets. The caller still owns its colour and id images and imports them.
+
+## Amendment (2026-12-28): a third light type
+
+[ADR-0058](ADR-0058-spotlights.md) Decisions 1 and 7 extend section 5. As implemented in 0025:T001: a `Light` can be a `Spot`. It shines from its position along the -Z axis of its world matrix, by the rule of the sun (`light_direction` in `editor/light_feed.*`, also used by its marker, its outline and its framing). Its marker is a cone. The view draws the cone of each selected spot (`editor/light_outline.*`). The renderer does not light with spots before 0025:T002, and the status line says so.

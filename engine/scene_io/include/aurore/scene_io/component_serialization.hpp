@@ -32,16 +32,18 @@ void to_json(nlohmann::json& j, const MeshRenderer& mesh_renderer);
 void from_json(const nlohmann::json& j, MeshRenderer& mesh_renderer);
 
 // Light serialization (0021:T003, ADR-0020 section 5, the optional additive "Light" entry of
-// ADR-0009's amendment): {"type": "directional"|"point", "color": [r,g,b], "intensity": f,
-// "range": f, "cast_shadows": b}. to_json writes every key.
+// ADR-0009's amendment): {"type": "directional"|"point"|"spot", "color": [r,g,b], "intensity": f,
+// "range": f, "cast_shadows": b} and, since scene version 10 (ADR-0058), "inner_angle_degrees",
+// "outer_angle_degrees" and "fog_strength". to_json writes every key for every type.
 void to_json(nlohmann::json& j, const Light& light);
 
 // Tolerant parse: a missing key takes default_light(type)'s value (a missing "type" is
 // directional); the first unusable value returns its description instead of a Light. Unusable:
 // not an object, an unknown or non-string "type", a "color" that is not three finite
-// non-negative numbers, a non-finite or negative "intensity", a non-finite "range" (a point light's
-// must also be positive; a directional light's is ignored), a non-boolean "cast_shadows". Never
-// throws.
+// non-negative numbers, a non-finite or negative "intensity" or "fog_strength", a non-finite
+// "range" (that of a point light or a spot must also be positive; a directional light's is
+// ignored), a non-boolean "cast_shadows", an outer angle that is not between 0 and 180 degrees, an
+// inner angle that is negative or above the outer one. Never throws.
 [[nodiscard]] std::expected<Light, std::string> light_from_json(const nlohmann::json& j);
 
 // MaterialRef serialization (0022:T004, ADR-0021 section 6, the optional additive "MaterialRef"

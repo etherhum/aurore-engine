@@ -42,9 +42,10 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
          {MenuCommand::ToolMove, kit::GizmoTool::Move},
          {MenuCommand::ToolRotate, kit::GizmoTool::Rotate},
          {MenuCommand::ToolScale, kit::GizmoTool::Scale}}};
-    constexpr std::array<MenuCommand, 5> kCreateCommands = {
+    constexpr std::array<MenuCommand, 6> kCreateCommands = {
         MenuCommand::CreateEmptyEntity, MenuCommand::CreateDirectionalLight,
-        MenuCommand::CreatePointLight, MenuCommand::CreateTerrain, MenuCommand::CreateVegetation};
+        MenuCommand::CreatePointLight,  MenuCommand::CreateSpotLight,
+        MenuCommand::CreateTerrain,     MenuCommand::CreateVegetation};
 
     if (const kit::Scope menu = kit::menu("File")) {
         for (const MenuCommand command : kFileCommands) {

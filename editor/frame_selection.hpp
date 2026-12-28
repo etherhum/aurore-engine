@@ -67,7 +67,8 @@ struct FrameFit {
 // conservatively); the fit is the sphere around the union box. A mesh that one of `poses` moves has
 // the bounds of that pose. A subtree without any
 // valid bounds centres on the entity's world position with kFrameFallbackRadius, or, for a
-// point light, with its range as the radius (ADR-0020 section 7).
+// point light, with its range as the radius (ADR-0020 section 7), or shows the whole cone of a
+// spot.
 //
 // Returns nullopt, never a garbage camera, for a stale/null entity, an entity that
 // has no WorldTransform, a non-finite result, or unusable camera facts. Reads current

@@ -555,6 +555,7 @@ bool EditorApp::register_builtin_meshes() {
     register_marker_mesh(editor::builtin_point_marker_id(), editor::point_marker_geometry());
     register_marker_mesh(editor::builtin_directional_marker_id(),
                          editor::directional_marker_geometry());
+    register_marker_mesh(editor::builtin_spot_marker_id(), editor::spot_marker_geometry());
     // The preview sphere and quad (ADR-0022 section 2): session-only like the markers, with
     // UVs and tangents so a material preview shows its maps.
     register_marker_mesh(editor::builtin_preview_sphere_id(), editor::preview_sphere_geometry());
@@ -925,9 +926,11 @@ CommandResult EditorApp::create_empty_action() {
 }
 
 CommandResult EditorApp::create_light_action(world::LightType type) {
+    // In the order of world::LightType.
+    constexpr std::array<std::string_view, 3> kNames{"directional light", "point light",
+                                                     "spot light"};
     return created_result(
-        editor_scene_->registry(),
-        type == world::LightType::Directional ? "directional light" : "point light",
+        editor_scene_->registry(), kNames.at(static_cast<std::size_t>(type)),
         active_history().create_light(*editor_scene_, selection_,
                                       selection_.selected(editor_scene_->registry()), type));
 }
@@ -1375,6 +1378,7 @@ MenuOperations EditorApp::make_menu_operations() {
         .create_directional_light =
             [this] { return create_light_action(world::LightType::Directional); },
         .create_point_light = [this] { return create_light_action(world::LightType::Point); },
+        .create_spot_light = [this] { return create_light_action(world::LightType::Spot); },
         .create_terrain = [this] { return create_terrain_action(); },
         .create_vegetation = [this] { return create_vegetation_action(); },
         .open_palette =
@@ -1616,6 +1620,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         const scene_renderer::FrameStats& stats = renderer_->frame_stats();
         return editor::LightSummary{.directional = light_feed_.directional,
                                     .point = light_feed_.point,
+                                    .spot = light_feed_.spot,
                                     .ignored_directional = stats.ignored_directional,
                                     .ignored_point = stats.ignored_point,
                                     .unusable = light_feed_.unusable};

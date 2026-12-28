@@ -602,3 +602,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Cause:** floating point in Jolt, which is built without its cross-platform mode. Skinning and drawing agree: with the start moved by 1.3 mm on Windows, the tile is 0.063. Debug and Release on the same PC differ too.
 - **Limit:** `hosts_differ` in [suite.json](../tests/golden/suite.json) names this issue for `character_run`. On a Mac its FLIP value is reported and does not decide; the exact Mac set still does.
 - **Exit:** `CROSS_PLATFORM_DETERMINISTIC` in the [Jolt overlay](../vcpkg-overlays/joltphysics/portfile.cmake), if replays must match between hosts. Tried on Windows: Debug and Release then draw the four character cases byte for byte alike, equal to today's Debug references, and `aurore_bench_physics_forest` shows no measurable cost. Not tried on a Mac.
+
+## KI-0033 — The GPU timed out once in the editor on a Mac
+
+- **Status:** open, seen once, not explained. Found by [0025:T001](../.specify/specs/0025-spotlights/tasks.md) on 2026-12-28 on the M2 Pro, `macos-debug`, `fog_scene`.
+- **Effect:** the editor logged `The GPU failed, the device is lost` (`MTL4CommandQueueErrorDomain` error 1, a timeout) and ended, some 1,200 frames after its start and two seconds after a capture of its window, during an undo. Unsaved work is lost.
+- **Not reproduced:** the same steps passed in 5 runs with a spot and in one with a point light, and 4,400 frames passed without them. Metal's API validation reported nothing. The change under test adds no pass, shader or buffer layout.
+- **Revisit:** when it is seen again. Keep the editor's log and note what else used the GPU.

@@ -424,6 +424,24 @@ TEST_CASE("A point light is framed by its range and a directional light by the f
     CHECK(sun_fit->distance == Approx(expected_distance(kFrameFallbackRadius, 1.0F)));
 }
 
+TEST_CASE("A spot is framed by its cone", "[editor][frame]") {
+    World world;
+    aurore::world::Light spot = aurore::world::default_light(aurore::world::LightType::Spot);
+    spot.range = 8.0F;
+    spot.outer_angle_degrees = 120.0F;
+    // It shines along -Z, so the circle of the cone is at half its range.
+    const Entity lamp = world.make_entity(Transform{.position = {1.0F, 2.0F, 3.0F}});
+    world.scene.registry().emplace<aurore::world::Light>(lamp, spot);
+    world.propagate();
+
+    const auto fit = world.frame(lamp);
+    REQUIRE(fit.has_value());
+    CHECK(fit->target.x == Approx(1.0F));
+    CHECK(fit->target.y == Approx(2.0F));
+    CHECK(fit->target.z == Approx(-1.0F));
+    CHECK(fit->distance == Approx(expected_distance(4.0F * std::sqrt(3.0F), 1.0F)));
+}
+
 TEST_CASE("A light with an unusable range keeps the fallback radius and a mesh still wins",
           "[editor][frame]") {
     World world;

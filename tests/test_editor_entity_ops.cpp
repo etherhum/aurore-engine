@@ -469,6 +469,15 @@ TEST_CASE("create_light makes a named light with its type's defaults, a root or 
     const Vec3 forward = registry.get<Transform>(sun).rotation * Vec3(0.0F, 0.0F, -1.0F);
     CHECK(forward.y < -0.5F);
     CHECK(registry.get<Transform>(lamp).position.y > 0.0F);
+    // A new spot hangs above the ground and points straight down.
+    const Entity spot =
+        aurore::editor::create_light(scene, kNullEntity, aurore::world::LightType::Spot);
+    CHECK(registry.get<Name>(spot).value == "Spot Light");
+    CHECK(registry.get<aurore::world::Light>(spot) ==
+          aurore::world::default_light(aurore::world::LightType::Spot));
+    CHECK(registry.get<Transform>(spot).position.y > 0.0F);
+    const Vec3 down = registry.get<Transform>(spot).rotation * Vec3(0.0F, 0.0F, -1.0F);
+    CHECK(down.y < -0.999F);
     registry.destroy(parent);
     const Entity orphan =
         aurore::editor::create_light(scene, parent, aurore::world::LightType::Point);
@@ -492,4 +501,16 @@ TEST_CASE("a light is captured and duplicated with its Light component", "[edito
     CHECK(light.intensity == 9.0F);
     CHECK(light.color == std::array<float, 3>{0.1F, 0.2F, 0.3F});
     CHECK(scene.registry().get<Name>(copy).value == "Point Light (Copy)");
+
+    const Entity spot =
+        aurore::editor::create_light(scene, kNullEntity, aurore::world::LightType::Spot);
+    auto& cone = scene.registry().get<aurore::world::Light>(spot);
+    cone.inner_angle_degrees = 11.5F;
+    cone.outer_angle_degrees = 77.25F;
+    cone.fog_strength = 3.5F;
+    cone.cast_shadows = false;
+    const aurore::world::Light authored = cone;
+    const Entity second = duplicate_entity(scene, selection, spot);
+    REQUIRE(second != kNullEntity);
+    CHECK(scene.registry().get<aurore::world::Light>(second) == authored);
 }

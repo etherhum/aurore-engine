@@ -195,6 +195,11 @@ world::Transform default_light_transform(world::LightType type) {
     if (type == world::LightType::Point) {
         return world::Transform{.position = {1.5F, 2.0F, 1.5F}};
     }
+    if (type == world::LightType::Spot) {
+        return world::Transform{
+            .position = {-1.5F, 3.0F, -1.5F},
+            .rotation = glm::angleAxis(glm::radians(-90.0F), glm::vec3(1.0F, 0.0F, 0.0F))};
+    }
     // lighting_demo's sun direction (-0.3, -0.8, -0.4): the world -Z axis is the light direction.
     return world::Transform{.position = {-1.5F, 2.0F, 1.0F},
                             .rotation =
@@ -203,7 +208,15 @@ world::Transform default_light_transform(world::LightType type) {
 }
 
 std::string_view default_light_name(world::LightType type) noexcept {
-    return type == world::LightType::Point ? "Point Light" : "Directional Light";
+    switch (type) {
+    case world::LightType::Directional:
+        return "Directional Light";
+    case world::LightType::Point:
+        return "Point Light";
+    case world::LightType::Spot:
+        return "Spot Light";
+    }
+    return "Light";
 }
 
 ecs::Entity create_light(scene_io::Scene& current_scene, ecs::Entity parent,

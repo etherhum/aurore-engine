@@ -206,6 +206,7 @@ add_executable(aurore_cpu_tests
     test_editor_terrain_feed.cpp
     test_editor_vegetation_feed.cpp
     test_editor_light_marker.cpp
+    test_editor_light_outline.cpp
     test_editor_material_authoring.cpp
     test_editor_collider_outline.cpp
     test_editor_physics_authoring.cpp

@@ -4,16 +4,20 @@
 #include <aurore/world/world_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <utility>
 
 #include "builtin_assets.hpp"
+#include "light_feed.hpp"
 
 namespace aurore::editor {
 
@@ -184,16 +188,43 @@ MarkerGeometry build_arrow() {
     return builder.finish();
 }
 
+constexpr float kConeRadius = 0.32F;
+constexpr float kConeLength = 0.8F;
+constexpr std::uint32_t kConeSegments = 20;
+
+MarkerGeometry build_cone() {
+    constexpr float kPi = std::numbers::pi_v<float>;
+    MarkerBuilder builder;
+    const auto rim = [](float step) {
+        const float phi = 2.0F * kPi * step / static_cast<float>(kConeSegments);
+        return Vec3{kConeRadius * std::cos(phi), kConeRadius * std::sin(phi), -kConeLength};
+    };
+    // Perpendicular to the side through `p`, away from the axis.
+    const auto slanted = [](const Vec3& p) {
+        return glm::normalize(
+            Vec3{p.x * kConeLength, p.y * kConeLength, kConeRadius * kConeRadius});
+    };
+    const Vec3 front{0.0F, 0.0F, -1.0F};
+    const std::uint32_t center = builder.vertex({0.0F, 0.0F, -kConeLength}, front);
+    for (std::uint32_t s = 0; s < kConeSegments; ++s) {
+        const auto step = static_cast<float>(s);
+        const Vec3 p0 = rim(step);
+        const Vec3 p1 = rim(step + 1.0F);
+        const Vec3 side = slanted(rim(step + 0.5F));
+        builder.triangle(builder.vertex({0.0F, 0.0F, 0.0F}, side), builder.vertex(p0, slanted(p0)),
+                         builder.vertex(p1, slanted(p1)), side);
+        builder.triangle(center, builder.vertex(p0, front), builder.vertex(p1, front), front);
+    }
+    return builder.finish();
+}
+
 [[nodiscard]] core::Mat4 marker_rotation(const core::Mat4& world) {
-    // World -Z axis of the light, scale ignored. A degenerate axis keeps the identity rotation.
-    const Vec3 axis{world[2]};
-    const float length = glm::length(axis);
-    if (!std::isfinite(length) || length < 1.0e-12F) {
+    const std::optional<Vec3> forward = light_direction(world);
+    if (!forward) {
         return core::Mat4{1.0F};
     }
-    const Vec3 forward = -axis / length;
-    const Vec3 up = std::abs(forward.y) > 0.99F ? Vec3{1.0F, 0.0F, 0.0F} : Vec3{0.0F, 1.0F, 0.0F};
-    return glm::mat4_cast(glm::quatLookAt(forward, up));
+    const Vec3 up = std::abs(forward->y) > 0.99F ? Vec3{1.0F, 0.0F, 0.0F} : Vec3{0.0F, 1.0F, 0.0F};
+    return glm::mat4_cast(glm::quatLookAt(*forward, up));
 }
 
 } // namespace
@@ -208,13 +239,18 @@ const MarkerGeometry& directional_marker_geometry() {
     return geometry;
 }
 
+const MarkerGeometry& spot_marker_geometry() {
+    static const MarkerGeometry geometry = build_cone();
+    return geometry;
+}
+
 core::Mat4 light_marker_model(world::LightType type, const core::Mat4& world,
                               const core::Vec3& camera_position) {
     const Vec3 position{world[3]};
     const float scale =
         std::max(glm::length(position - camera_position) * kMarkerSizePerMeter, kMinMarkerScale);
     core::Mat4 model = glm::translate(core::Mat4{1.0F}, position);
-    if (type == world::LightType::Directional) {
+    if (type != world::LightType::Point) {
         model *= marker_rotation(world);
     }
     return glm::scale(model, Vec3{scale});
@@ -223,15 +259,16 @@ core::Mat4 light_marker_model(world::LightType type, const core::Mat4& world,
 void append_light_marker_draws(ecs::Registry& registry, const editor::SceneAssets& assets,
                                const core::Vec3& camera_position, const DrawMaterial& material,
                                std::vector<scene_renderer::Draw>& out) {
-    const assets::MeshAsset* point_mesh = assets.find(builtin_point_marker_id());
-    const assets::MeshAsset* directional_mesh = assets.find(builtin_directional_marker_id());
+    // In the order of world::LightType.
+    const std::array<const assets::MeshAsset*, 3> meshes{
+        assets.find(builtin_directional_marker_id()), assets.find(builtin_point_marker_id()),
+        assets.find(builtin_spot_marker_id())};
     for (auto [entity, transform, light] : ecs::View<world::Transform, world::Light>(registry)) {
         static_cast<void>(transform);
         if (!registry.has<world::WorldTransform>(entity)) {
             continue;
         }
-        const assets::MeshAsset* mesh =
-            light.type == world::LightType::Point ? point_mesh : directional_mesh;
+        const assets::MeshAsset* mesh = meshes.at(static_cast<std::size_t>(light.type));
         if (mesh == nullptr) {
             continue;
         }

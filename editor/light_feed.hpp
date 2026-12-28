@@ -9,10 +9,16 @@
 #include <aurore/world/components.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace aurore::editor {
+
+// Where a directional light or a spot shines: the -Z axis of its world matrix, as a unit vector.
+// The scale is ignored, but a negative Z scale turns the light round (KI-0018). Nullopt for a
+// degenerate axis. The feed, the marker, the outline and the framing all use this rule.
+[[nodiscard]] std::optional<core::Vec3> light_direction(const core::Mat4& world) noexcept;
 
 // The renderer's view of the scene's lights for one frame. Plain values: nothing refers into
 // the Registry.
@@ -24,6 +30,8 @@ struct LightFeed {
     bool sun_casts_shadows = false;
     std::uint32_t directional = 0; // usable directional lights (all but the first are ignored)
     std::uint32_t point = 0;       // usable point lights
+    // Usable spots. The renderer does not know them yet (0025:T002), so `lights` has none.
+    std::uint32_t spot = 0;
     // Light entities left out because a value or the world transform gives no finite direction,
     // position, color or intensity (an entity without a WorldTransform yet is not counted).
     std::uint32_t unusable = 0;
@@ -40,16 +48,17 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out);
 struct LightSummary {
     std::uint32_t directional = 0;
     std::uint32_t point = 0;
+    std::uint32_t spot = 0;
     std::uint32_t ignored_directional = 0;
     std::uint32_t ignored_point = 0;
     std::uint32_t unusable = 0;
 };
 
 // "No lights in the scene" when there is no usable light, else a count line such as
-// "Lights: 1 directional, 3 point".
+// "Lights: 1 directional, 3 point, 2 spot".
 [[nodiscard]] std::string light_count_text(const LightSummary& summary);
 
-// Empty when nothing is ignored or unusable, else one line naming each ignored group and its cause.
+// Empty when every light is used, else one line naming each ignored group and its cause.
 [[nodiscard]] std::string light_warning_text(const LightSummary& summary);
 
 } // namespace aurore::editor

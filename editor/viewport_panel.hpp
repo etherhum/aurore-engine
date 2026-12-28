@@ -102,7 +102,8 @@ public:
     // the drop point; the release records one AssetDropRequest. A texture payload is not accepted.
     // The collider outlines (ADR-0025 section 8) and the character capsule outlines (ADR-0028
     // section 4) are drawn on the image: those of the selected entities always, every one when
-    // `show_all_colliders`. The boxes of `selected` are drawn too. They are only drawn, so they
+    // `show_all_colliders`. The cones of the selected spots (ADR-0058) and the boxes of `selected`
+    // are drawn too. They are only drawn, so they
     // never change picking, selection or the entity-id target. Outside edit mode, `mode` draws the
     // Play indication on the image (ADR-0026 section 5): a coloured border and "PLAYING"/"PAUSED".
     void draw_panel(scene_io::Scene& current_scene, const SelectionView& selected,

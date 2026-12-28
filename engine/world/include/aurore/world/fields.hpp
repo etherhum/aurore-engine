@@ -161,8 +161,11 @@ inline constexpr float kMinCameraPlaneGap = 0.01F;       // from the near to the
 inline constexpr float kMinCameraPitchGapDegrees = 1.0F; // between the two pitch limits
 inline constexpr float kMinCameraSensitivity = 0.0001F;  // radians per `look` count
 inline constexpr float kMinCameraCollisionRadius = 0.01F;
-inline constexpr float kMinPointLightRange = 0.01F; // meters
-inline constexpr float kMaxPointLightRange = 1000.0F;
+inline constexpr float kMinLightRange = 0.01F; // meters
+inline constexpr float kMaxLightRange = 1000.0F;
+inline constexpr float kMinSpotAngleDegrees = 1.0F; // of the whole outer cone
+inline constexpr float kMaxSpotAngleDegrees = 170.0F;
+inline constexpr float kMaxLightFogStrength = 10.0F;
 // 1000 times the maximum of scene format version 1 (ADR-0033 section 6).
 inline constexpr float kMaxLightIntensity = 1000.0F * core::kRelativeIntensityScale;
 inline constexpr float kMaxEnvironmentIntensity = 100.0F * core::kRelativeIntensityScale;

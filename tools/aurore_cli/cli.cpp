@@ -142,12 +142,12 @@ Call entity_call(Args args) {
             return {"create.empty_entity"};
         }
         const auto& kind = args[2];
-        if (kind == "directional_light" || kind == "point_light" || kind == "terrain" ||
-            kind == "vegetation") {
+        if (kind == "directional_light" || kind == "point_light" || kind == "spot_light" ||
+            kind == "terrain" || kind == "vegetation") {
             return {"create." + kind};
         }
         throw std::invalid_argument(
-            "Expected empty, directional_light, point_light, terrain or vegetation");
+            "Expected empty, directional_light, point_light, spot_light, terrain or vegetation");
     }
     throw std::invalid_argument(
         "Expected entity query, get GUID, set GUID COMPONENT JSON, create [TYPE] or delete GUID");

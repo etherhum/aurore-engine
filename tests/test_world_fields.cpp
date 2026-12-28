@@ -11,6 +11,7 @@
 #include <aurore/scene_io/wind_settings.hpp>
 #include <aurore/world/fields.hpp>
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
@@ -19,6 +20,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 
 namespace scene_io = aurore::scene_io;
@@ -230,6 +232,11 @@ TEST_CASE("the described fields are the keys of the scene files, with their limi
     SECTION("Light") {
         check_owner(world::default_light(world::LightType::Directional));
         check_owner(world::default_light(world::LightType::Point));
+        // The angles leave each other their whole range.
+        check_owner(world::Light{.type = world::LightType::Spot,
+                                 .range = 1.0F,
+                                 .inner_angle_degrees = 0.0F,
+                                 .outer_angle_degrees = std::nextafter(180.0F, 0.0F)});
     }
     SECTION("RigidBody") {
         check_owner(world::RigidBody{});
@@ -273,4 +280,23 @@ TEST_CASE("settling an edited field leaves the values of the others", "[world]")
     }
     CHECK(light.intensity == 0.0F);
     CHECK(light.range == 5000.0F);
+}
+
+TEST_CASE("the inner angle of a spot stays at or below the outer one", "[world]") {
+    const auto field = [](std::string_view name) -> const world::Field<world::Light>& {
+        return *std::ranges::find_if(world::fields_of<world::Light>(),
+                                     [&](const auto& each) { return each.name == name; });
+    };
+    world::Light spot = world::default_light(world::LightType::Spot);
+    // The editor stops each one at the other.
+    CHECK(field("inner_angle_degrees").most(spot) == 45.0F);
+    CHECK(field("outer_angle_degrees").least(spot) == 30.0F);
+    // An edit that passes it all the same, such as one shared by a group, moves the outer one.
+    spot.inner_angle_degrees = 70.0F;
+    world::settle_field(field("inner_angle_degrees"), spot);
+    CHECK(spot.inner_angle_degrees == 70.0F);
+    CHECK(spot.outer_angle_degrees == 70.0F);
+    spot.outer_angle_degrees = 20.0F;
+    world::settle_field(field("outer_angle_degrees"), spot);
+    CHECK(spot.outer_angle_degrees == 70.0F);
 }

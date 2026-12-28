@@ -151,3 +151,7 @@ The pure v5 to v6 migration replaces ignored `guid` keys with deterministic valu
 ## Amendment (2026-12-28): scene version 9, characters
 
 [ADR-0057](ADR-0057-skeletal-animation.md) Decisions 3, 6 and 8. As implemented in 0054:T004: `kSceneFileVersion` is 9. An optional component entry `Animator` names a clip for each of `idle`, `walk`, `run`, `jump`, `fall` and `land`, with an empty text for none. A name that the model does not have is kept. `CharacterController` gains `run_speed` (0 to 20 m/s) and `acceleration` (m/s², 0 for at once). A malformed entry gives one warning and the entity loads without it. The version 8 to 9 migration sets `run_speed` to the walking speed and `acceleration` to 0, so characters move as before, and drops stray keys of these names. Older builds refuse version 9.
+
+## Amendment (2026-12-28): scene version 10, spotlights
+
+[ADR-0058](ADR-0058-spotlights.md) Decision 8. As implemented in 0025:T001: `kSceneFileVersion` is 10. `Light` gains the type `spot` and, written for every type, `inner_angle_degrees`, `outer_angle_degrees` (both of the whole cone, 0 < outer < 180, inner at most outer) and `fog_strength` (0 or more, 1 by default). A malformed entry gives one warning with its cause and the entity loads without its light. The version 9 to 10 migration changes only the version. It drops stray keys of these names and a light of the type `spot`, which a version 9 reader refused. Older builds refuse version 10.

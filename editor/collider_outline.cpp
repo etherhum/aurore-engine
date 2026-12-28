@@ -31,12 +31,12 @@ void append_arc(std::vector<WorldSegment>& out, const core::Vec3& center, const 
     }
 }
 
+} // namespace
+
 void append_circle(std::vector<WorldSegment>& out, const core::Vec3& center,
                    const core::Vec3& axis_u, const core::Vec3& axis_v, float radius) {
     append_arc(out, center, axis_u, axis_v, radius, glm::two_pi<float>(), kSphereCircleSegments);
 }
-
-} // namespace
 
 ColliderPose collider_pose(const core::Mat4& world) noexcept {
     ColliderPose pose;

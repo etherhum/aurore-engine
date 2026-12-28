@@ -37,7 +37,7 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M20 | 12d-materials | 0022-textured-pbr-material-assets | COMPLETE | M19 |
 | M21 | 12b-browser | 0023-asset-browser-placement | COMPLETE | M20 |
 | M22 | 12e-skylight | 0024-hdr-skylight | COMPLETE | M21 |
-| M23 | 8c-spotlights | 0025-spotlights | PLANNED | M22, MAINT-0028, M24 |
+| M23 | 8c-spotlights | 0025-spotlights | IN_PROGRESS | M22, MAINT-0028, M24 |
 | M24 | 13a-authoring | 0026-collision-authoring | COMPLETE | M22, MAINT-0028 |
 | M26 | 13c-playmode | 0029-editor-play-stop | COMPLETE | M24 |
 | M27 | 13d-input | 0030-input-actions | COMPLETE | M22 |

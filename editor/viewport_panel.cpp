@@ -19,6 +19,7 @@
 #include "kit/input.hpp"
 #include "kit/paint.hpp"
 #include "kit/widgets.hpp"
+#include "light_outline.hpp"
 #include "physics_authoring.hpp"
 #include "view_toolbar.hpp"
 
@@ -139,6 +140,8 @@ constexpr kit::Color kTerrainBrushColor{.r = 255, .g = 255, .b = 255, .a = 220};
 constexpr float kTerrainBrushThickness = 2.0F;
 constexpr kit::Color kColliderIneligible{.r = 255, .g = 176, .b = 40};
 constexpr float kColliderLineThickness = 1.5F;
+constexpr kit::Color kLightOutlineColor{.r = 255, .g = 226, .b = 120};
+constexpr float kLightLineThickness = 1.5F;
 
 void draw_segment(const WorldSegment& segment, const core::Mat4& view, const core::Mat4& projection,
                   const OutlineRect& rect, kit::Color color, float thickness) {
@@ -197,6 +200,20 @@ void draw_character_outline(ecs::Registry& registry, ecs::Entity entity, const c
     for (const WorldSegment& segment :
          character_outline_segments(registry.get<world::CharacterController>(entity), feet)) {
         draw_segment(segment, view, projection, rect, color, kColliderLineThickness);
+    }
+}
+
+// The cone of a selected spot (ADR-0058 Decision 7), without a depth test like the others.
+void draw_light_outline(ecs::Registry& registry, ecs::Entity entity, const core::Mat4& view,
+                        const core::Mat4& projection, const OutlineRect& rect) {
+    if (!registry.valid(entity) || !registry.has<world::Light>(entity) ||
+        !registry.has<world::WorldTransform>(entity)) {
+        return;
+    }
+    for (const WorldSegment& segment :
+         spot_outline_segments(registry.get<world::Light>(entity),
+                               registry.get<world::WorldTransform>(entity).matrix)) {
+        draw_segment(segment, view, projection, rect, kLightOutlineColor, kLightLineThickness);
     }
 }
 
@@ -329,6 +346,9 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, const SelectionVi
                     draw_collider_outline(registry, entity, view, projection, rect);
                     draw_character_outline(registry, entity, view, projection, rect);
                 }
+            }
+            for (const ecs::Entity entity : selected.all) {
+                draw_light_outline(registry, entity, view, projection, rect);
             }
             for (std::size_t i = 0; i < selected.boxes.size(); ++i) {
                 const bool main = i + 1 == selected.boxes.size();

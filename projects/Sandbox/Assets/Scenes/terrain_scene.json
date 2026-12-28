@@ -90,7 +90,10 @@
             1.0,
             1.0
           ],
+          "fog_strength": 1.0,
+          "inner_angle_degrees": 30.0,
           "intensity": 100000.0,
+          "outer_angle_degrees": 45.0,
           "range": 0.0,
           "type": "directional"
         },
@@ -311,7 +314,7 @@
       0.30000001192092896
     ]
   },
-  "version": 9,
+  "version": 10,
   "wind": {
     "gustiness": 0.0,
     "velocity": [
