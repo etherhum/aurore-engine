@@ -80,7 +80,7 @@ Status: APPROVED
   U: one scenario in the editor on a copy, shader validation on, no message: at 2 and 6 m/s with 10 m/s^2 it walks 0.634 m in 19 ticks, stops from the run in 1.75 m, and the Input panel shows `run`. Shift and the east button were tested through SDL's events and a virtual pad, not by hand. No golden comparison: no committed scene and no drawing changed. Not run: Windows, clang-tidy and the sanitizers (CI); a real pad on Windows.
   PR: https://github.com/etherhum/aurore-engine/pull/104
 
-- [ ] T006 — Idle, walk and run by the real speed.
+- [x] T006 — Idle, walk and run by the real speed.
   Weight: heavy
   Host: any
   Depends on: T005
@@ -89,6 +89,10 @@ Status: APPROVED
   Read: engine/simulation/include/aurore/simulation/display_poses.hpp, editor/play_session.hpp, editor/display_world.hpp, plan.md "Design".
   Acceptance: From rest to running and back the pose never jumps. A foot on the ground moves less than 2 cm during its step at walking and at running speed, measured on the committed clips, and less than 5 cm between them. Against a wall the legs stop. Two runs of the same input give the same poses. Pause and Step hold the exact tick. Stop restores the authored state.
   Validation: M with -L animation, -L simulation and -L editor, U in Play, P.
+  Evidence: M2 Pro, 2026-12-28, 1dd217c8, macos-debug: CTest `animation|simulation|editor|assets|world` 1195/1195. On the committed clips (Walk_Loop 0.98 m/s, Jog_Fwd_Loop 5.89 m/s) a foot whose sole is down moves 1.0 cm at the walk, 0.5 cm at the run and at most 2.0 cm between; the roll over the toes, after the other heel has landed, is not counted. With a speed that changes at once a joint moves at most 14 cm per tick at the start and 15 cm at the stop, against 18 cm while running. The wall, equal runs, Pause, Step and Stop have tests.
+  U: a scenario on a copy with Metal API and shader validation, no message: idle, walk, run, wall and Stop look right, and two runs gave three equal pictures out of three compared. No golden comparison: no committed scene has an Animator. CI refused e3ec6734: MSVC rejects the tick, a double, passed as a float. It is converted now, and `animation|simulation` passes 158/158 again. Not run: Windows, clang-tidy and the sanitizers (CI).
+  For T008: between walk and run the blended feet sink up to 5 cm lower than at the walk; the model looks along +Z and a character walks along -Z, so its parts need a half-turn.
+  PR: https://github.com/etherhum/aurore-engine/pull/105
 
 - [ ] T007 — Jump, fall and land.
   Weight: heavy

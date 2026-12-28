@@ -7,6 +7,7 @@
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene_io/scene.hpp>
+#include <aurore/simulation/animation_states.hpp>
 #include <aurore/simulation/camera_system.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/display_poses.hpp>
@@ -241,6 +242,16 @@ public:
     [[nodiscard]] const simulation::DisplayPoses& display_poses() const noexcept {
         return poses_;
     }
+    // How the characters move after the ticks of this session (ADR-0057 Decision 7), for a display
+    // at display_alpha().
+    [[nodiscard]] const simulation::AnimationStates& animations() const noexcept {
+        return animations_;
+    }
+    // Where the clips of an Animator come from, for every session from now on. Without it none
+    // moves.
+    void set_clip_source(simulation::AnimationStates::ClipSource source) {
+        clip_source_ = std::move(source);
+    }
     // The Transform to draw the runtime `entity` with: its blended pose at display_alpha() when it
     // is a moved root with two tick states, `live` otherwise. Picking, gizmos and the Inspector
     // keep using the tick state (`live`).
@@ -275,6 +286,8 @@ private:
     std::unique_ptr<simulation::CameraSystem> cameras_;
     // Runtime-only, never written to the registry (ADR-0030 section 5); reset at Play and Stop.
     simulation::DisplayPoses poses_;
+    simulation::AnimationStates animations_;
+    simulation::AnimationStates::ClipSource clip_source_;
     std::vector<HandleRemap> handles_; // from = authored, to = runtime
     bool paused_ = false;
     // Drives every tick of the session; its tick count is the session line's tick count.

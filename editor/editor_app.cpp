@@ -421,6 +421,9 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
         [this]() -> EditHistory& { return active_history(); },
         [this] { return play_session_.playing(); });
+    play_session_.set_clip_source([this](const ecs::Registry& registry, ecs::Entity entity) {
+        return editor::locomotion_clips(registry, scene_assets_, entity);
+    });
     register_animation_commands(
         commands_, [this]() -> scene_io::Scene& { return *editor_scene_; }, scene_assets_,
         [this]() -> AnimationPreview& { return current_animation_preview(); },
@@ -981,9 +984,8 @@ CommandResult EditorApp::frame_action() {
                                            .min_distance = kMinOrbitDistance,
                                            .max_distance = kMaxOrbitDistance};
     const std::span<const ecs::Entity> entities = selection_.all(editor_scene_->registry());
-    const auto fit = editor::frame_entities(
-        editor_scene_->registry(), scene_assets_, entities, frame_camera,
-        current_animation_preview().poses(editor_scene_->registry(), scene_assets_));
+    const auto fit = editor::frame_entities(editor_scene_->registry(), scene_assets_, entities,
+                                            frame_camera, current_poses());
     if (fit.has_value()) {
         orbit_state_.target = fit->target;
         orbit_state_.distance = fit->distance;
@@ -1094,6 +1096,14 @@ AnimationPreview& EditorApp::current_animation_preview() {
     animation_preview_.follow(selection_.all(editor_scene_->registry()), selection_.scene_epoch(),
                               scene_clock_.seconds());
     return animation_preview_;
+}
+
+std::vector<editor::PosedModel> EditorApp::current_poses() {
+    const ecs::Registry& registry = editor_scene_->registry();
+    return play_session_.playing()
+               ? editor::play_poses(registry, scene_assets_, play_session_.animations(),
+                                    play_session_.display_alpha())
+               : current_animation_preview().poses(registry, scene_assets_);
 }
 
 // Play mode controls (ADR-0026 sections 4, 5 and 7): the Play menu, the bar's controls, Ctrl+P
@@ -1726,8 +1736,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const std::span<const ecs::Entity> selected = selection_.all(editor_scene_->registry());
     std::vector<editor::BoxCorners> selection_boxes;
     if (selected.size() > 1) {
-        const std::vector<editor::PosedModel> poses =
-            current_animation_preview().poses(editor_scene_->registry(), scene_assets_);
+        const std::vector<editor::PosedModel> poses = current_poses();
         for (const ecs::Entity entity : selected) {
             if (const auto box = editor::selection_box(editor_scene_->registry(), scene_assets_,
                                                        entity, poses)) {
@@ -1986,8 +1995,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         editor::collect_scene_draws(editor_scene_->registry(), scene_assets_, view_mode,
                                     draw_material_, error_draw_material_, draw_list_,
                                     &display_world_);
-        const std::vector<editor::PosedModel> poses =
-            current_animation_preview().poses(editor_scene_->registry(), scene_assets_);
+        const std::vector<editor::PosedModel> poses = current_poses();
         editor::pose_scene_draws(editor_scene_->registry(), scene_assets_, poses, draw_list_,
                                  skinned_meshes_);
         editor::append_light_marker_draws(editor_scene_->registry(), scene_assets_,

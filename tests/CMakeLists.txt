@@ -110,6 +110,7 @@ add_executable(aurore_cpu_tests
     test_gltf_import.cpp
     test_gltf_skin.cpp
     test_animation_sampling.cpp
+    test_locomotion.cpp
     test_skinning.cpp
     test_shader_reflection.cpp
     test_shader_permutation.cpp
@@ -164,6 +165,7 @@ add_executable(aurore_cpu_tests
     test_particle_scene.cpp
     test_terrain_scene.cpp
     test_vegetation_scene.cpp
+    test_animation_states.cpp
     test_display_poses.cpp
     test_editor_selection.cpp
     test_editor_viewport_pick.cpp
@@ -220,6 +222,7 @@ add_executable(aurore_cpu_tests
     test_editor_clouds.cpp
     test_editor_weather.cpp
     test_editor_animation_preview.cpp
+    test_editor_character_animation.cpp
     test_editor_particles.cpp
     test_editor_fog.cpp
     test_editor_terrain_authoring.cpp

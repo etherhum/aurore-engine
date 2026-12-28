@@ -22,6 +22,7 @@ endif()
 # ImGui dependency, so the tests build it even when the editor executable is off.
 add_library(aurore_editor_core STATIC
     animation_preview.cpp
+    character_animation.cpp
     animator_authoring.cpp
     asset_browser.cpp
     asset_import.cpp
