@@ -73,6 +73,8 @@ GamepadReading GameInputGamepad::poll(bool foreground) const {
     reading.axes[static_cast<std::size_t>(GamepadAxis::RightY)] = state.rightThumbstickY;
     reading.buttons[static_cast<std::size_t>(GamepadButton::South)] =
         (state.buttons & gi::GameInputGamepadA) != 0;
+    reading.buttons[static_cast<std::size_t>(GamepadButton::East)] =
+        (state.buttons & gi::GameInputGamepadB) != 0;
     return reading;
 }
 

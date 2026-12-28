@@ -70,3 +70,7 @@ Sections 6 and 7 are implemented as decided. `PlaySession::play` takes the refer
 ## Amendment (2026-12-05, ADR-0031)
 
 Section 3's "rotation unchanged: facing is M31" is amended by [ADR-0031](ADR-0031-character-body-facing.md) section 3: after writing the position, `CharacterSystem` also turns the character root's `Transform` rotation (a pure yaw) toward the tick's move direction at a constant 720 degrees per second and leaves it untouched on a tick without move input. The movement rules (section 5), the direction reference (section 6) and the exact restore at Stop are unchanged. Implementation belongs to 0034:T002.
+
+## Amendment (2026-12-28, ADR-0057)
+
+[ADR-0057](ADR-0057-skeletal-animation.md) Decision 6 amends sections 4 and 5, as implemented in 0054:T004 and T005. The input asks for `walk_speed`, or `run_speed` while `run` is held, times the length of `move`, so a stick gives every speed between. On the ground the horizontal velocity changes toward that by at most `acceleration` per second, starting, turning and stopping alike; 0 keeps the immediate rule of section 5. In the air a tick makes 0.3 of a ground tick's change, as before. The reported motion is shorter than asked on a slope or over the edge of a step, so the system carries on from what it asked for, less what an obstacle took: uphill and on stairs the character reaches the speed it has without an acceleration, and a wall still takes its speed.

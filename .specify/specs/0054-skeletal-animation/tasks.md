@@ -67,7 +67,7 @@ Status: APPROVED
   `golden compare` on 978ba5a3, fifteen cases passed: grass 143, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical. The two speeds have no effect before T005, and Play holds the idle until T006. CI refused 57681885: clang on Windows rejects an `Animator` that names only some clips. Its members now have initializers; the 22 changed sources compile with that warning in clang 20, the same CTest labels pass 1230/1230 again and `scripts/dev.sh tidy` passes. Not run: Windows and the sanitizers (CI).
   PR: https://github.com/etherhum/aurore-engine/pull/103
 
-- [ ] T005 — Walk, run and accelerate.
+- [x] T005 — Walk, run and accelerate.
   Weight: heavy
   Host: any
   Depends on: T004
@@ -76,6 +76,9 @@ Status: APPROVED
   Read: engine/platform/include/aurore/platform/input.hpp, engine/input/include/aurore/input/actions.hpp, engine/simulation/src/character_system.cpp, editor/scenario.cpp, editor/input_panel.cpp, ADR-0027, ADR-0028.
   Acceptance: The character walks, runs while the action is held and takes every speed between with a stick. It reaches its speed and stops within the set time, on slopes too. With an acceleration of 0 every present test of the controller passes unchanged.
   Validation: M with -L input, -L platform, -L simulation and -L editor, U, P.
+  Evidence: M2 Pro, 2026-12-28, 4ce1c5ae, macos-debug: CTest `input|platform|simulation|editor|world` 1101/1101; the present controller tests are unchanged. On slopes of 0 to 40 degrees, in four directions, walking and running, the character reaches the speed it has without an acceleration, and stops, within speed / acceleration. Ten steps of 0.2 m cost it only its start. Without the new rule for the kept speed 38 assertions fail.
+  U: one scenario in the editor on a copy, shader validation on, no message: at 2 and 6 m/s with 10 m/s^2 it walks 0.634 m in 19 ticks, stops from the run in 1.75 m, and the Input panel shows `run`. Shift and the east button were tested through SDL's events and a virtual pad, not by hand. No golden comparison: no committed scene and no drawing changed. Not run: Windows, clang-tidy and the sanitizers (CI); a real pad on Windows.
+  PR: https://github.com/etherhum/aurore-engine/pull/104
 
 - [ ] T006 — Idle, walk and run by the real speed.
   Weight: heavy

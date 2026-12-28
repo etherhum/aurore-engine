@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,6 +49,16 @@ constexpr float kNoHorizontal = 1e-6F;
 // (Apple's does), and rounding must not choose the side.
 constexpr float kHalfTurnTolerance = 1e-6F;
 
+core::Vec3 horizontal(const core::Vec3& v) noexcept {
+    return {v.x, 0.0F, v.z};
+}
+
+// The horizontal motion that the ground alone leaves of a velocity: on a slope the character slides
+// along the surface, so it advances less than asked.
+core::Vec3 along_ground(const core::Vec3& velocity, const core::Vec3& normal) noexcept {
+    return horizontal(velocity - std::min(glm::dot(velocity, normal), 0.0F) * normal);
+}
+
 } // namespace
 
 glm::quat character_facing(const glm::quat& current, core::Vec3 direction,
@@ -78,13 +89,48 @@ core::Vec3 planar_move_direction(input::Axis2 move, float reference_yaw_radians)
     return move.x * right + move.y * forward;
 }
 
+core::Vec3 kept_velocity(const core::Vec3& requested, const physics::CharacterState& from,
+                         const physics::CharacterState& moved) noexcept {
+    const core::Vec3 asked = horizontal(requested);
+    const core::Vec3 motion = horizontal(moved.velocity);
+    core::Vec3 kept{0.0F, 0.0F, 0.0F};
+    const auto keep_longer = [&kept](const core::Vec3& other) {
+        if (glm::dot(other, other) > glm::dot(kept, kept)) {
+            kept = other;
+        }
+    };
+    // The tick began on one surface and ended on another at the foot and the top of a slope.
+    for (const core::Vec3& normal : {from.ground_normal, moved.ground_normal}) {
+        const core::Vec3 taken = along_ground(requested, normal) - motion;
+        keep_longer(glm::dot(taken, asked) > 0.0F ? asked - taken : asked);
+    }
+    // The capsule rides over the edge of a step as up a slope of its own, which the height gained
+    // tells: on a slope, asked = motion + rise^2 / motion.
+    const float rise = (moved.position.y - from.position.y) / kTickSeconds;
+    if (const float speed = glm::length(motion); rise > 0.0F && speed > kNoHorizontal) {
+        keep_longer(motion * (1.0F + (rise * rise) / (speed * speed)));
+    }
+    const float limit = glm::length(asked);
+    const float length = glm::length(kept);
+    return length > limit ? kept * (limit / length) : kept;
+}
+
 core::Vec3 character_velocity(const physics::CharacterState& previous,
                               const input::ActionState& actions,
                               const world::CharacterController& controller,
                               float reference_yaw_radians) noexcept {
     constexpr float gravity = physics::kGravityMetersPerSecondSquared;
-    const core::Vec3 wanted =
-        planar_move_direction(actions.move, reference_yaw_radians) * controller.walk_speed;
+    const float speed = actions.run ? controller.run_speed : controller.walk_speed;
+    core::Vec3 wanted = planar_move_direction(actions.move, reference_yaw_radians) * speed;
+    if (controller.acceleration > 0.0F) {
+        // As far toward the input's velocity as one tick allows.
+        const core::Vec3 current = horizontal(previous.velocity);
+        const float gap = glm::length(wanted - current);
+        const float step = controller.acceleration * kTickSeconds;
+        if (gap > step) {
+            wanted = current + (wanted - current) * (step / gap);
+        }
+    }
 
     if (previous.ground == physics::GroundState::OnGround) {
         float vertical = -gravity * kTickSeconds;
@@ -121,6 +167,7 @@ void CharacterSystem::create(ecs::Entity entity, const world::Transform& transfo
     controller_ = controller;
     written_position_ = transform.position;
     move_direction_ = core::Vec3{0.0F, 0.0F, 0.0F};
+    walked_from_.reset();
 }
 
 void CharacterSystem::spawn() {
@@ -195,9 +242,16 @@ void CharacterSystem::before_tick(const input::ActionState& tick_actions) {
         }
     }
 
-    const physics::CharacterState state = backend_.get_character_state(character_);
-    backend_.set_character_velocity(
-        character_, character_velocity(state, tick_actions, controller_, reference_yaw_));
+    physics::CharacterState state = backend_.get_character_state(character_);
+    const bool on_ground = state.ground == physics::GroundState::OnGround;
+    const physics::CharacterState now = state;
+    if (on_ground && walked_from_.has_value()) {
+        const core::Vec3 kept = kept_velocity(requested_, *walked_from_, state);
+        state.velocity = {kept.x, state.velocity.y, kept.z};
+    }
+    requested_ = character_velocity(state, tick_actions, controller_, reference_yaw_);
+    backend_.set_character_velocity(character_, requested_);
+    walked_from_ = on_ground ? std::optional(now) : std::nullopt;
     move_direction_ = planar_move_direction(tick_actions.move, reference_yaw_);
 }
 

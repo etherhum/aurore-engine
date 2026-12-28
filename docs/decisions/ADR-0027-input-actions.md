@@ -64,3 +64,7 @@ As built, with no deviation from the decisions above: the platform layer reads R
 ## Amendment (2026-12-04, ADR-0029)
 
 [ADR-0029](ADR-0029-character-camera.md) (human-approved in 0032:T000) gives `look` its consumer: the per-tick `simulation::CameraSystem` turns each tick's `look` delta into yaw and pitch with the camera's `sensitivity` (radians per count, for both devices alike). Actions, bindings, capture, release and routing are unchanged. Not yet implemented (0032 T002).
+
+## Amendment (2026-12-28, ADR-0057)
+
+[ADR-0057](ADR-0057-skeletal-animation.md) Decision 6 adds the action `run`, as implemented in 0054:T005: it is held with either Shift key or the east face button (B on an Xbox pad), on both platforms, in scenarios and in the Input panel. Like `move` it is a state: every tick reads the latest frame's value, and either device holds it.

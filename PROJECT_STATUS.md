@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M51
 - Feature: 0054-skeletal-animation
-- Task: 0054:T004
+- Task: 0054:T005
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0054-t004-save-animator
-- Integration base: c5b1d60250ed0f39d15548808910d4d73153660e
+- Branch: feature/0054-t005-walk-run
+- Integration base: 5bb6a2b704070a2672e2ddc3e0cd0ff3e9d28364
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0054:T004's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t004-save-animator`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0054:T005's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t005-walk-run`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0054:T004's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t004-save-animator`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0054:T005's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t005-walk-run`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

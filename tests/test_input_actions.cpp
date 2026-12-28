@@ -198,6 +198,42 @@ TEST_CASE("Input action jump follows Space with pressed, held and released", "[i
     REQUIRE_FALSE(tapped.jump.held);
 }
 
+TEST_CASE("Input action run is held on Shift or on the east button, and every tick reads it",
+          "[input][actions][gamepad]") {
+    InputSystem input;
+    input.begin_frame();
+    REQUIRE_FALSE(resolve_keyboard_mouse(input.state()).run);
+    input.on_key_event(Key::Shift, true);
+    REQUIRE(resolve_keyboard_mouse(input.state()).run);
+    REQUIRE_FALSE(resolve_gamepad(input.state(), 0.01F).run);
+    input.begin_frame();
+    REQUIRE(resolve_keyboard_mouse(input.state()).run); // still held
+
+    GamepadReading reading = pad(Sticks{.left_y = 1.0F});
+    reading.buttons[static_cast<std::size_t>(GamepadButton::East)] = true;
+    input.on_gamepad(reading);
+    input.on_key_event(Key::Shift, false);
+    const ActionState keyboard = resolve_keyboard_mouse(input.state());
+    const ActionState gamepad = resolve_gamepad(input.state(), 0.01F);
+    REQUIRE_FALSE(keyboard.run);
+    REQUIRE(gamepad.run);
+    REQUIRE_FALSE(gamepad.jump.held);
+    REQUIRE(combine(keyboard, gamepad).run); // either device
+    REQUIRE(combine(gamepad, keyboard).run);
+    REQUIRE_FALSE(combine(keyboard, keyboard).run);
+
+    TickActionBuffer buffer;
+    buffer.add_frame(gamepad);
+    REQUIRE(buffer.take_tick().run);
+    REQUIRE(buffer.take_tick().run);
+    buffer.add_frame(keyboard);
+    REQUIRE_FALSE(buffer.take_tick().run);
+
+    input.begin_frame();
+    input.on_focus_lost();
+    REQUIRE_FALSE(resolve_gamepad(input.state(), 0.01F).run);
+}
+
 TEST_CASE("Input actions hold nothing after focus loss", "[input][actions]") {
     InputSystem input;
     input.begin_frame();

@@ -63,6 +63,9 @@ Key key_from_scancode(SDL_Scancode scancode) noexcept {
     case SDL_SCANCODE_LGUI:
     case SDL_SCANCODE_RGUI:
         return Key::Command;
+    case SDL_SCANCODE_LSHIFT:
+    case SDL_SCANCODE_RSHIFT:
+        return Key::Shift;
     default:
         return Key::Unknown;
     }

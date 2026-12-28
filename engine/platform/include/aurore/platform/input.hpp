@@ -28,6 +28,7 @@ enum class Key {
     P,       // spec 0030 T003 - Ctrl+P stops Play while the mouse is captured (ImGui gets no keys).
     Control, // spec 0030 T003 - either Ctrl key, for Ctrl+P above.
     Command, // spec 0049 T002 - either Cmd key, for Cmd+P on a Mac. Never down on Windows.
+    Shift,   // spec 0054 T005 - either Shift key: the action `run`.
     Count,
 };
 
@@ -40,9 +41,11 @@ enum class MouseButton {
 
 // Gamepad buttons read by the engine (spec 0030-input-actions T002, ADR-0027
 // sections 2 and 4). Intentionally minimal, like Key: a button is added when
-// an action needs it. South is the bottom face button (A on an Xbox pad).
+// an action needs it. South is the bottom face button (A on an Xbox pad) and East the right one
+// (B).
 enum class GamepadButton {
     South = 0,
+    East,
     Count,
 };
 
