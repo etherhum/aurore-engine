@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0054-skeletal-animation
 - Task: 0054:T002
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0054-t002-preview-clip
 - Integration base: c6619ef7cdd6a49ccab772f83f3c8e86314e5667
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0054:T002 (Move it: preview a clip) [Host: mac] on branch `feature/0054-t002-preview-clip`.
+- Resume: Run `/next`: deliver 0054:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0054-t002-preview-clip`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0054:T002 (Move it: preview a clip) [Host: mac] on branch `feature/0054-t002-preview-clip`.
+**Only allowed action:** `/next` — deliver 0054:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0054-t002-preview-clip`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
