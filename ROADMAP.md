@@ -119,7 +119,7 @@ render loop + scene representation; Editor branches off once ECS + Scene
   M50, and M37 on 2026-12-27; both are complete since that day. M25 stays deferred. See
   "Nature and atmosphere block" below.
 - **Phase 14 — Animation**: M51 [0054-skeletal-animation](.specify/specs/0054-skeletal-animation/spec.md)
-  (approved 2026-12-28, [ADR-0057](docs/decisions/ADR-0057-skeletal-animation.md)) comes before M25 and M23
+  (COMPLETE 2026-12-28, [ADR-0057](docs/decisions/ADR-0057-skeletal-animation.md)) came before M25 and M23
   (ADR-0032 amendment). Later, without a date: inverse kinematics, ragdolls, an animation graph
   editor, root motion, facial animation, morph targets, retargeting, crowds.
 - **Phase 15 — Audio**
@@ -292,8 +292,8 @@ gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmospher
 | 6 / M37 / 16a-particles | [0053-particles](.specify/specs/0053-particles/spec.md) (COMPLETE 2026-12-27; design [ADR-0056](docs/decisions/ADR-0056-particles.md)) | GPU particles for the outdoor scene (dust, pollen, leaves), and rain and snow from the weather with wet surfaces. |
 | 7 / M25 / 12f-reference | 0027-reference-scene-acceptance (reserved) | The persistent nature reference scene as the block's capstone. |
 
-M23 (spotlights) stays deferred until after the block. Since 2026-12-28 the first milestone
-of Phase 14, M51, comes before M25 and M23; later phases keep their order after the block.
+M23 (spotlights) stays deferred until after the block. The first milestone of
+Phase 14, M51, came before M25 and M23; later phases keep their order after the block.
 
 ## Agentic and cross-platform foundation program (2026-12-11, ADR-0038)
 

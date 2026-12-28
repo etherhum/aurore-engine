@@ -135,7 +135,7 @@ Status: APPROVED
   Times at High with and without the character: forest 3.17 and 3.16 ms at rest, 3.16 and 3.12 in motion, course 0.264 and 0.260 (research.md). Not run: `hosts_differ` on a Mac GPU (T010; its test runs in CI), clang-tidy and the sanitizers (CI).
   PR: https://github.com/etherhum/aurore-engine/pull/108
 
-- [ ] T010 — Converge M51.
+- [x] T010 — Converge M51.
   Weight: heavy
   Host: any
   Depends on: T009
@@ -144,3 +144,7 @@ Status: APPROVED
   Read: plan.md, AGENTS.md sections 3 and 3bis.
   Acceptance: Every requirement has its evidence or a recorded limit. The daily full matrix passed on the converging code. The demo is stated and runs.
   Validation: M, MG, P, a full CI run.
+  Evidence: 2026-12-28, `03c64a02`, M2 Pro: R1 to R10 have evidence in T001 to T010; the review, the limits and the notes for the next milestones are in plan.md "Convergence (T010)". No code changed since T009, which proved Windows. KI-0011 matches the importer. ADR-0019, ADR-0031, the architecture map and the text of the demo were corrected.
+  macos-debug: CTest 1744/1745; the golden image check then passed, once `git lfs pull` had fetched the new images. The hidden [gpu] cases pass with API and shader validation (46, 16 and 2). `golden compare`, nineteen cases: foliage 2, grass 144, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical; worst FLIP tile 0.064; `character_run` 0.221 is reported and does not decide (KI-0032); also with shader validation. Every log has validation on and only the known import warnings.
+  Demo in macos-release: its command, Play and Stop through the CLI, and two scenarios with input: idle, walk, run, jump, 40 s to the storm, Stop; the fall from the ledge of the course. The storm with and without rain differs on the body: shinier and 4% darker. The human accepted the look in T008 and T009. The full matrix runs on the final head and is linked in the PR. Not run: keys by hand.
+  PR: https://github.com/etherhum/aurore-engine/pull/109
