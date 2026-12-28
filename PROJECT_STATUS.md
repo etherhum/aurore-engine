@@ -14,11 +14,11 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0025-spotlights
 - Task: 0025:T006
 - Execution host: mac
-- Phase: awaiting_approval
+- Phase: validation
 - Branch: feature/0025-t006-spotlight-scene
 - Integration base: 2950e2f16581e242277d32e7e56b58159d38952c
 - Checkpoint: HEAD
-- Blocked by: the human's look at the spotlight scene, its three references and the frame times
+- Blocked by: none
 - Resume: Run `/next`: continue 0025:T006 (Build the night scene and set the look) [Host: mac] on branch `feature/0025-t006-spotlight-scene`.
 
 ## Program and pending decisions
