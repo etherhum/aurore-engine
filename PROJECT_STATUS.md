@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0025-spotlights
 - Task: 0025:T003
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0025-t003-fog-beam
 - Integration base: 9cc65a0bf4b8d5a7d598a73f05d6982036c1f280
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0025:T003 (Show the beam in the fog) [Host: mac] on branch `feature/0025-t003-fog-beam`.
+- Resume: Run `/next`: deliver 0025:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t003-fog-beam`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0025:T003 (Show the beam in the fog) [Host: mac] on branch `feature/0025-t003-fog-beam`.
+**Only allowed action:** `/next` — deliver 0025:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t003-fog-beam`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
