@@ -44,7 +44,7 @@ Human: "Just chose the most fitted answer for state of the art approach". Resolv
 
 Human: "Also point lights". Each froxel receives: the sun (the first directional light, its illuminance attenuated by the M32 transmittance when the scene has a sky), shadowed by one comparison sample of the cascaded shadow map at the froxel's jittered position (the light shafts), with the Henyey-Greenstein phase; the sky or environment ambient from the environment record's diffuse coefficients with the isotropic phase; and the point lights from the existing light clusters (froxel to cluster cell), unshadowed like their surface lighting, with their physical candela intensity and the Henyey-Greenstein phase. The shadow cascades are recorded before the fog injection pass.
 
-**Amendment (2026-12-28, [ADR-0058](ADR-0058-spotlights.md) Decisions 3 and 5, 0025:T003).** Spots light the froxels too, with the falloff of the surfaces. Each point light and spot has a strength in the fog, 1 by default, which scales what it adds to the fog and to the clouds near the camera. The particles do not read it: they are lit as surfaces are.
+**Amendment (2026-12-28, [ADR-0058](ADR-0058-spotlights.md) Decisions 3 and 5, 0025:T003).** Spots light the froxels too, with the falloff of the surfaces. Each point light and spot has a strength in the fog, 1 by default, which scales what it adds to the fog and to the clouds near the camera. The particles do not read it: they are lit as surfaces are. A spot with a shadow map lights neither the froxels nor the particles behind what it holds, with one comparison for each (0025:T005).
 
 ### 5. Temporal reprojection inside the volume
 
