@@ -16,8 +16,9 @@ namespace aurore::scene_renderer {
 
 // The volumetric fog (ADR-0034 sections 1, 4 and 5) at the quality's tiles and slices: the
 // injection (the height fog's medium, the sun shadowed by one comparison sample of the shadow map,
-// the point lights of the clusters, the sky's ambient), blended with the previous fog frame's, then
-// the front-to-back integration into the volume the post pass samples.
+// the point lights and spots of the clusters, the spots by theirs, the sky's ambient), blended with
+// the previous fog frame's, then the front-to-back integration into the volume the post pass
+// samples.
 class FogFeature {
 public:
     // The volumes of one size, in froxels: two injected (scattering, extinction) ones used in turn,
@@ -67,6 +68,7 @@ private:
     // What the injection reads besides the frame block; black images without clouds.
     struct InjectionInputs {
         bool point_lights = false;
+        bool spot_shadows = false;
         bool clouds = false;
         rhi::ImageHandle cloud_map;
         rhi::ImageHandle cloud_shape;
@@ -77,7 +79,8 @@ private:
     void record_integration(rhi::CommandList& cmd, FrameView& frame);
 
     rhi::Device& device_;
-    OwnedPipeline inject_pipeline_; // both invalid when not enabled
+    // All invalid when not enabled. The injection: without and with the spots' shadows.
+    std::array<OwnedPipeline, 2> inject_pipelines_;
     OwnedPipeline integrate_pipeline_;
 
     Volumes volumes_;

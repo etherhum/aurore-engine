@@ -1,6 +1,6 @@
-// spot_shadow.slang - what of a spot's light its shadow map lets through to a surface (ADR-0058
-// Decision 6). Included, never compiled alone, after frame_block.slang. Only for a light whose
-// shadow_index is not kNoLightShadow, in a frame that draws the spots' maps.
+// spot_shadow.slang - what of a spot's light its shadow map lets through to a surface or to a place in
+// the air (ADR-0058 Decision 6). Included, never compiled alone, after frame_block.slang. Only for a
+// light whose shadow_index is not kNoLightShadow, in a frame that has the spots' maps.
 import layouts.lighting;
 import layouts.shadows;
 
@@ -30,4 +30,16 @@ float spot_shadow_visibility(LightData light, float3 position, float3 normal) {
         }
     }
     return sum / 9.0;
+}
+
+// The same for a place in the air, which casts no shadow on itself: one comparison, as for the sun.
+float spot_shadow_visibility_in_air(LightData light, float3 position) {
+    const float4 clip =
+        mul(float4(position, 1.0), frame.spot_shadows[light.shadow_index].view_projection);
+    if (clip.w <= 0.0) {
+        return 1.0;
+    }
+    const float3 place = clip.xyz / clip.w;
+    return frame.spot_shadow_map.SampleCmpLevelZero(
+        frame.shadow_sampler, float3(place.xy * 0.5 + 0.5, float(light.shadow_index)), place.z);
 }

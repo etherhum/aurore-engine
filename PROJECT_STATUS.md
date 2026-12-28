@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M23
 - Feature: 0025-spotlights
-- Task: 0025:T004
+- Task: 0025:T005
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0025-t004-spot-shadows
-- Integration base: bb3af66a627bc3907473bd553ea886a000527c64
+- Branch: feature/0025-t005-spot-shadow-coverage
+- Integration base: c08ebcda72b540f4f7a62025994c462986ed2d61
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0025:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t004-spot-shadows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0025:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t005-spot-shadow-coverage`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0025:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t004-spot-shadows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0025:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t005-spot-shadow-coverage`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

@@ -41,12 +41,13 @@ private:
     [[nodiscard]] bool ensure_slots(Slots& slots, const ParticleKind& kind, std::uint32_t count);
     // `cover_map` is any depth image in a frame without a map from above.
     void record_simulation(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t flags,
-                           rhi::ImageHandle cover_map);
+                           bool spot_shadows, rhi::ImageHandle cover_map);
     void record_drawing(rhi::CommandList& cmd, const FrameView& frame,
                         rhi::ImageHandle scene_depth) const;
 
     rhi::Device& device_;
-    OwnedPipeline simulation_pipeline_; // these are invalid when not enabled
+    // These are invalid when not enabled. The simulation: without and with the spots' shadows.
+    std::array<OwnedPipeline, 2> simulation_pipelines_;
     OwnedPipeline drawing_pipeline_;
     OwnedBuffer square_indices_;
 

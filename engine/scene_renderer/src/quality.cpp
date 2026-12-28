@@ -1,3 +1,4 @@
+#include <aurore/gpu_layouts/shadows.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/scene_renderer/quality.hpp>
 
@@ -5,6 +6,7 @@ namespace aurore::scene_renderer {
 
 namespace {
 constexpr std::uint64_t kMebibyte = std::uint64_t{1} << 20U;
+constexpr std::uint64_t kDepthTexelBytes = 4; // D32_SFLOAT
 } // namespace
 
 const char* quality_level_name(QualityLevel level) noexcept {
@@ -33,7 +35,10 @@ std::optional<QualityLevel> quality_level_named(std::string_view name) noexcept 
 QualityProfile quality_profile(QualityLevel level) noexcept {
     switch (level) {
     case QualityLevel::Low:
-        return {.shadows = {.cascades = 3, .map_size = 1024, .distance_scale = 0.5F},
+        return {.shadows = {.cascades = 3,
+                            .map_size = 1024,
+                            .distance_scale = 0.5F,
+                            .spot_map_size = 512},
                 .fog = {.tile_size = 16, .slices = 64},
                 .clouds = {.every_pixel = false,
                            .step_scale = 1.5F,
@@ -77,7 +82,10 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
     case QualityLevel::High:
         break;
     case QualityLevel::Ultra:
-        return {.shadows = {.cascades = 4, .map_size = 4096, .distance_scale = 1.0F},
+        return {.shadows = {.cascades = 4,
+                            .map_size = 4096,
+                            .distance_scale = 1.0F,
+                            .spot_map_size = 2048},
                 .fog = {.tile_size = 8, .slices = 192},
                 .clouds = {.step_scale = 0.6F,
                            .max_steps = 320,
@@ -122,8 +130,12 @@ QualityLevel default_quality_level(const rhi::DeviceCapabilities& capabilities,
 }
 
 std::uint64_t shadow_map_bytes(const ShadowQuality& quality) noexcept {
-    constexpr std::uint64_t kTexelBytes = 4; // D32_SFLOAT
-    return std::uint64_t{quality.map_size} * quality.map_size * quality.cascades * kTexelBytes;
+    return std::uint64_t{quality.map_size} * quality.map_size * quality.cascades * kDepthTexelBytes;
+}
+
+std::uint64_t spot_shadow_map_bytes(const ShadowQuality& quality) noexcept {
+    return std::uint64_t{quality.spot_map_size} * quality.spot_map_size *
+           gpu_layouts::kSpotShadowCount * kDepthTexelBytes;
 }
 
 std::uint64_t fog_volume_bytes(const FogQuality& quality, std::uint32_t width,

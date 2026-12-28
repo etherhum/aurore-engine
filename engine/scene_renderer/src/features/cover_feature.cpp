@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
-#include <span>
 #include <utility>
 
 #include "generated_instances.hpp"
@@ -172,32 +171,12 @@ CoverFeature::Shown CoverFeature::shown_in(FrameView& frame, const FrameInput& i
                      frame.camera.position);
     content.quality = frame.quality;
     const core::Mat4 view_projection = cover_view_projection(content.center);
-    bool masked = false;
-    std::uint32_t posed = kNotSkinned; // the parts of a model follow each other
-    for (std::size_t i = 0; i < frame.plan.draws.size(); ++i) {
-        const Draw& draw = frame.plan.draws[i];
-        // The editor's own markers cast no shadow, and nothing lands on them.
-        if (!draw.casts_shadow ||
-            (draw.bounds.valid && box_outside_view(view_projection * draw.model, draw.bounds.min,
-                                                   draw.bounds.max, false))) {
-            continue;
-        }
-        frame.culling.views[i] |= cascade_view(kAboveView);
-        masked |= draw.alpha_masked;
-        content.meshes.push_back(
-            {.position_buffer = draw.position_buffer,
-             .index_buffer = draw.index_buffer,
-             .first_index = draw.first_index,
-             .index_count = draw.index_count,
-             .material_index = draw.alpha_masked ? draw.material_index : 0U,
-             .texture_index = draw.alpha_masked ? draw.bindless_texture_index : 0U,
-             .model = draw.model});
-        if (draw.skinned != posed && draw.skinned < input.skinned.size()) {
-            posed = draw.skinned;
-            const std::span<const core::Mat4> joints = input.skinned[posed].joints;
-            shown.pose.insert(shown.pose.end(), joints.begin(), joints.end());
-        }
+    CastersInView found = casters_in_view(frame, input, view_projection, false);
+    for (const std::size_t draw : found.draws) {
+        frame.culling.views[draw] |= cascade_view(kAboveView);
     }
+    content.casters = std::move(found.content);
+    shown.pose = std::move(found.pose);
     if (input.terrain != nullptr) {
         content.terrain_translation = input.terrain->translation;
         for (const TerrainChunk& chunk : input.terrain->chunks) {
@@ -206,14 +185,6 @@ CoverFeature::Shown CoverFeature::shown_in(FrameView& frame, const FrameInput& i
                 content.chunks.push_back(chunk.lods[0].vertex_buffer);
             }
         }
-    }
-    if (input.vegetation != nullptr) {
-        content.plants_revision = input.vegetation->revision;
-        masked |= std::ranges::any_of(input.vegetation->draws, &VegetationDrawInput::alpha_masked);
-    }
-    if (masked) {
-        const std::span<const std::byte> bytes = std::as_bytes(input.materials);
-        content.materials.assign(bytes.begin(), bytes.end());
     }
     return shown;
 }

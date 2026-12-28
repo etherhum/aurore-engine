@@ -199,6 +199,8 @@ std::optional<std::string> SceneRenderer::set_quality(const QualityProfile& qual
     const bool sky = quality.sky != frame_->quality.sky;
     const auto sized_bytes = [&](const QualityProfile& profile) {
         return (shadows ? shadow_map_bytes(profile.shadows) : 0) +
+               (shadows && spot_shadow_feature_->has_maps() ? spot_shadow_map_bytes(profile.shadows)
+                                                            : 0) +
                (fog && fog_feature_->volume().valid()
                     ? fog_volume_bytes(profile.fog, frame_->width, frame_->height)
                     : 0);
@@ -360,6 +362,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         throw std::invalid_argument("scene_renderer: more than kMaxMaterials materials");
     }
     frame_->plan = plan_draws(skinning_feature_->prepare(frame_->stats, input));
+    spot_shadow_feature_->keep_drawn_maps(*frame_, input);
     frame_->culling =
         cull_draws(frame_->plan.draws, frame_->camera, frame_->cascades, frame_->spot_views);
     cover_feature_->prepare(*frame_, input);
@@ -577,6 +580,7 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
                                          [this](rhi::CommandList& cmd, std::uint32_t spot) {
                                              shadow_feature_->draw_meshes(cmd, *frame_, spot);
                                              terrain_feature_->draw_shadow(cmd, *frame_, spot);
+                                             vegetation_feature_->draw_shadow(cmd, *frame_, spot);
                                          });
         cover_feature_->add_passes(
             graph, textures, *frame_,

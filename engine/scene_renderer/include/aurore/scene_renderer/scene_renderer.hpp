@@ -189,7 +189,8 @@ struct FrameStats {
     // Some cluster is reached by more lights than it lists, so some are missing there.
     bool clusters_overflow = false;
     bool shadows_active = false;
-    std::uint32_t spot_shadows = 0; // the spots that have a shadow map
+    std::uint32_t spot_shadows = 0;       // the spots that have a shadow map
+    std::uint32_t spot_shadows_drawn = 0; // those whose map this frame draws again
     // True when this frame bound a usable environment (false when none was supplied or the frame
     // does not upload the environment).
     bool environment_active = false;

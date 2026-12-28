@@ -20,7 +20,8 @@ namespace aurore::scene_renderer {
 struct ShadowQuality {
     std::uint32_t cascades = shadows::kCascadeCount; // 1 to kCascadeCount
     std::uint32_t map_size = shadows::kShadowMapResolution;
-    float distance_scale = 1.0F; // of FrameInput::shadow_distance
+    float distance_scale = 1.0F;        // of FrameInput::shadow_distance
+    std::uint32_t spot_map_size = 1024; // of each spot's map (spot_shadow_logic.hpp)
     friend bool operator==(const ShadowQuality&, const ShadowQuality&) = default;
 };
 
@@ -121,8 +122,10 @@ inline constexpr std::array<QualityLevel, 4> kQualityLevels = {
 [[nodiscard]] QualityLevel default_quality_level(const rhi::DeviceCapabilities& capabilities,
                                                  const rhi::MemoryBudget& budget) noexcept;
 
-// The device memory of the shadow map, and of the three fog volumes of a render size in pixels.
+// The device memory of the sun's shadow map, of the spots' while a scene has them, and of the three
+// fog volumes of a render size in pixels.
 [[nodiscard]] std::uint64_t shadow_map_bytes(const ShadowQuality& quality) noexcept;
+[[nodiscard]] std::uint64_t spot_shadow_map_bytes(const ShadowQuality& quality) noexcept;
 [[nodiscard]] std::uint64_t fog_volume_bytes(const FogQuality& quality, std::uint32_t width,
                                              std::uint32_t height) noexcept;
 

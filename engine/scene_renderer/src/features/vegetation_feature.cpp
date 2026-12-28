@@ -3,6 +3,7 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/gpu_layouts/shadows.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <exception>
@@ -45,6 +46,7 @@ VegetationFeature::VegetationFeature(rhi::Device& device, shader_system::ShaderL
 void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
     active_ = false;
     culled_ = false;
+    spot_views_ = {};
     frame.vegetation = {};
     frame.stats.vegetation_instances = 0;
     frame.stats.vegetation_uploaded = false;
@@ -58,11 +60,16 @@ void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
         draws_.clear();
         return;
     }
-    // The first map from above needs a buffer with room for its instances.
+    // The first map from above, or of a spot, needs a buffer with room for its instances.
     const bool new_revision = revision_ != vegetation->revision;
-    above_refused_ = above_refused_ && !new_revision;
-    const bool grow = !new_revision && buffer_.get().valid() && frame.above.has_value() &&
-                      !holds_above_ && !above_refused_;
+    if (new_revision) {
+        most_extra_views_ = kVegetationExtraViewCount;
+    }
+    const auto spots = static_cast<std::uint32_t>(
+        std::ranges::count_if(frame.spot_views, [](const auto& view) { return view.has_value(); }));
+    const std::uint32_t extra_views =
+        std::min((frame.above.has_value() ? 1U : 0U) + spots, most_extra_views_);
+    const bool grow = !new_revision && buffer_.get().valid() && extra_views > extra_views_;
     if (new_revision || grow) {
         revision_ = vegetation->revision;
         buffer_ = {};
@@ -73,7 +80,7 @@ void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
         if (!error.empty()) {
             AURORE_LOG_WARN("SceneRenderer", "Vegetation not drawn: {}", error);
         } else if (!vegetation->instances.empty() && !vegetation->draws.empty()) {
-            create_buffer(*vegetation, frame.above.has_value());
+            create_buffer(*vegetation, extra_views);
             frame.stats.vegetation_uploaded = buffer_.get().valid();
         }
     }
@@ -93,31 +100,47 @@ void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
         frame.vegetation.draw_count = static_cast<std::uint32_t>(draws_.size());
         frame.vegetation.flags = kVegetationFlagActive;
         frame.stats.vegetation_instances = instance_count_;
-        if (frame.above.has_value() && holds_above_) {
+        std::uint32_t room = extra_views_;
+        if (frame.above.has_value() && room > 0) {
             add_view_from_above(frame.vegetation, frame.above->view_projection,
                                 frame.above->texel_size, frame.quality.vegetation);
+            --room;
+        }
+        for (std::size_t spot = 0; spot < spot_views_.size() && room > 0; ++spot) {
+            if (const std::optional<core::Mat4>& view = frame.spot_views.at(spot)) {
+                spot_views_.at(spot) =
+                    add_spot_view(frame.vegetation, *view, frame.quality.shadows.spot_map_size,
+                                  frame.quality.vegetation);
+                --room;
+            }
         }
     }
 }
 
-void VegetationFeature::create_buffer(const VegetationInput& input, bool above) {
-    layout_ = build_vegetation_buffer(input, slot_bases_, above);
-    holds_above_ = above;
-    if (above && layout_.total_size - layout_.output_offset > kMaxVegetationOutputBytes) {
+void VegetationFeature::create_buffer(const VegetationInput& input, std::uint32_t extra_views) {
+    layout_ = build_vegetation_buffer(input, slot_bases_, extra_views);
+    extra_views_ = extra_views;
+    if (extra_views > 0 && layout_.total_size - layout_.output_offset > kMaxVegetationOutputBytes) {
+        // vegetation_input_error has left room for the camera and the cascades.
+        extra_views_ = static_cast<std::uint32_t>(
+            (kMaxVegetationOutputBytes / (layout_.slots_per_view * sizeof(InstanceData))) -
+            kVegetationOutputSlots);
+        most_extra_views_ = extra_views_;
         AURORE_LOG_WARN("SceneRenderer",
-                        "The vegetation leaves no memory for the plants in the map from above");
-        layout_ = build_vegetation_buffer(input, slot_bases_);
-        holds_above_ = false;
-        above_refused_ = true;
+                        "The vegetation leaves memory for its plants in only {} of the maps from "
+                        "above and of the spots",
+                        extra_views_);
+        layout_ = build_vegetation_buffer(input, slot_bases_, extra_views_);
     }
     try {
         buffer_ = create_generated_instances(device_, layout_.total_size, layout_.initial_bytes);
     } catch (const std::exception& failure) {
-        if (holds_above_) {
-            AURORE_LOG_WARN("SceneRenderer", "The map from above has no plants: {}",
+        if (extra_views_ > 0) {
+            AURORE_LOG_WARN("SceneRenderer",
+                            "The map from above and the spots' shadows have no plants: {}",
                             failure.what());
-            create_buffer(input, false);
-            above_refused_ = true;
+            most_extra_views_ = 0;
+            create_buffer(input, 0);
             return;
         }
         AURORE_LOG_ERROR("SceneRenderer", "Vegetation buffer not created: {}", failure.what());
@@ -227,11 +250,14 @@ void VegetationFeature::draw(rhi::CommandList& cmd, const FrameView& frame) cons
 void VegetationFeature::draw_shadow(rhi::CommandList& cmd, const FrameView& frame,
                                     std::uint32_t depth_view) const {
     const bool above = depth_view == kAboveView;
-    if (!culled_ || (above && frame.vegetation.above_view == 0)) {
+    // The main view is 0, as is a map without plants.
+    const std::uint32_t view = depth_view >= kFirstSpotView
+                                   ? spot_views_.at(depth_view - kFirstSpotView)
+                               : above ? frame.vegetation.above_view
+                                       : depth_view + 1;
+    if (!culled_ || view == 0) {
         return;
     }
-    // The main view is 0.
-    const std::uint32_t view = above ? frame.vegetation.above_view : depth_view + 1;
     const float* const view_projection = depth_view_matrix(frame, depth_view);
     rhi::PipelineHandle bound_pipeline{};
     for (std::uint32_t d = 0; d < draws_.size(); ++d) {

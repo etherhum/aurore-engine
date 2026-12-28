@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "mesh_pipelines.hpp"
+
 namespace aurore::scene_renderer {
 
 namespace rg = render_graph;
@@ -29,9 +31,12 @@ ParticleFeature::ParticleFeature(rhi::Device& device, shader_system::ShaderLibra
         return;
     }
     rhi::ComputePipelineDesc simulation{};
-    simulation.compute_shader = shaders.load("particles.comp");
     simulation.push_constant_size = sizeof(gpu_layouts::ParticlePushConstants);
-    simulation_pipeline_ = {device, device.create_compute_pipeline(simulation)};
+    for (std::size_t spots = 0; spots < simulation_pipelines_.size(); ++spots) {
+        simulation.compute_shader =
+            shaders.load("particles.comp", {{"SPOT_SHADOWS", spots == 0 ? "0" : "1"}});
+        simulation_pipelines_.at(spots) = {device, device.create_compute_pipeline(simulation)};
+    }
 
     rhi::GraphicsPipelineDesc drawing{};
     drawing.vertex_shader = shaders.load("particles.vert");
@@ -72,7 +77,7 @@ ParticleParams ParticleFeature::prepare(FrameView& frame, const FrameInput& inpu
     const double now = std::isfinite(input.time_seconds) ? input.time_seconds : 0.0;
     const double before = std::exchange(last_time_, now).value_or(now);
     if (!input.upload_environment || input.particles == nullptr ||
-        !simulation_pipeline_.get().valid()) {
+        !simulation_pipelines_[0].get().valid()) {
         return {};
     }
     const ParticleParams params =
@@ -127,6 +132,7 @@ void ParticleFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures
     }
     simulated_ = false;
     const bool point_lights = textures.cluster_ranges.valid();
+    const bool spot_shadows = point_lights && reads_spot_shadows(frame);
     const std::uint32_t flags =
         (frame.shadows_active && textures.shadow_map.valid() ? gpu_layouts::kParticleShadows : 0U) |
         (point_lights ? gpu_layouts::kParticlePointLights : 0U);
@@ -135,11 +141,13 @@ void ParticleFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures
     rg::PassDesc simulation{
         .name = "Particle simulation",
         .kind = rg::PassKind::Compute,
-        .execute = [this, &graph, &frame, flags, cover_map](rhi::CommandList& cmd) {
-            record_simulation(cmd, frame, flags, graph.image(cover_map));
+        .execute = [this, &graph, &frame, flags, spot_shadows, cover_map](rhi::CommandList& cmd) {
+            record_simulation(cmd, frame, flags, spot_shadows, graph.image(cover_map));
         }};
-    for (const rg::GraphImageHandle image : {cover_map, textures.shadow_map, textures.cloud_shadow,
-                                             textures.aerial_perspective, textures.fog_volume}) {
+    for (const rg::GraphImageHandle image :
+         {cover_map, textures.shadow_map,
+          spot_shadows ? textures.spot_shadow_map : rg::GraphImageHandle{}, textures.cloud_shadow,
+          textures.aerial_perspective, textures.fog_volume}) {
         if (image.valid()) {
             simulation.images.push_back({.image = image, .usage = rg::Usage::ComputeRead});
         }
@@ -179,8 +187,9 @@ void ParticleFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures
 }
 
 void ParticleFeature::record_simulation(rhi::CommandList& cmd, const FrameView& frame,
-                                        std::uint32_t flags, rhi::ImageHandle cover_map) {
-    const rhi::PipelineHandle pipeline = simulation_pipeline_.get();
+                                        std::uint32_t flags, bool spot_shadows,
+                                        rhi::ImageHandle cover_map) {
+    const rhi::PipelineHandle pipeline = simulation_pipelines_.at(spot_shadows ? 1 : 0).get();
     try {
         cmd.bind_pipeline(pipeline);
         cmd.bind_group(pipeline, "frame", frame.frame_block);

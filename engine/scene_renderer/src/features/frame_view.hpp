@@ -51,7 +51,7 @@ struct FrameView {
     float shadow_distance = kDefaultShadowDistance;
     bool shadows_active = false; // ShadowFeature draws them, with these cascades
     std::span<const shadows::ShadowCascadeData> cascades{}; // as many as the quality asks for
-    SpotViews spot_views{};           // the spots' shadow maps that SpotShadowFeature draws
+    SpotViews spot_views{};           // the spots' shadow maps that this frame draws
     std::optional<AboveView> above{}; // CoverFeature draws the map from above
     bool ground_active = false;       // CoverFeature has a ground map for this frame
     bool fog_volumes = false;         // the fog passes run, if the view has prepasses

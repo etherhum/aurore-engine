@@ -7,8 +7,9 @@
 // the camera (rgb): albedo * extinction * (the sun's illuminance, shadowed by one comparison sample
 // of the cascaded shadow map, times the Henyey-Greenstein phase, plus the sky's mean radiance
 // through the isotropic phase, plus, when the frame's clusters are valid, the point lights and
-// spots of the froxel's cluster cell, unshadowed, with the same phase and their fog strength,
-// 0036:T002b, 0025:T003). Pre-exposed like the lit shaders' radiance (ADR-0034 section 2 amendment): rgb is multiplied by the scene's exposure, so RGBA16F holds it. With a usable history
+// spots of the froxel's cluster cell, with the same phase and their fog strength, 0036:T002b,
+// 0025:T003, the spots shadowed by one comparison sample of their maps with SPOT_SHADOWS = 1,
+// 0025:T005). Pre-exposed like the lit shaders' radiance (ADR-0034 section 2 amendment): rgb is multiplied by the scene's exposure, so RGBA16F holds it. With a usable history
 // (kFogInjectHistory) the result is blended with the previous frame's injected volume, sampled where
 // the froxel's centre lies in the previous camera's volume (lighting::fog_reproject), with
 // lighting::kFogHistoryWeight for the new frame; a froxel that reprojects outside keeps the new
@@ -22,6 +23,14 @@ import layouts.lighting;
 import layouts.shadows;
 #include "cloud_light.slang"
 #include "sun_shadow.slang"
+
+// Permutation (fog_inject.comp.slang.json): 1 in a frame that has the spots' shadow maps.
+#ifndef SPOT_SHADOWS
+#define SPOT_SHADOWS 0
+#endif
+#if SPOT_SHADOWS
+#include "spot_shadow.slang"
+#endif
 
 // The lit shader's ambient term without an environment (lit_common.slang's kAmbientColor).
 static const float3 kAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
@@ -96,7 +105,7 @@ float sun_visibility(float3 position) {
     float3 points = float3(0.0, 0.0, 0.0); // for the clouds
     if ((pc.flags & kFogInjectPointLights) != 0u) {
         // The point lights and spots of the froxel's cluster cell (lighting::fog_cluster_index, the
-        // cell the lit shader reads at the same screen position and depth), unshadowed, in candela
+        // cell the lit shader reads at the same screen position and depth), in candela
         // (lighting::fog_light_radiance).
         const float2 uv = (float2(id.xy) + 0.5) / float2(width, height);
         const float view_z = dot(position - pc.camera_position.xyz, normalize(pc.ray_centre.xyz));
@@ -109,7 +118,12 @@ float sun_visibility(float3 position) {
         }
         for (uint i = 0; i < range.count; ++i) {
             const LightData light = frame.lights[frame.light_indices[range.offset + i]];
-            const float3 arriving = fog_light_radiance(params, light, position, direction);
+            float3 arriving = fog_light_radiance(params, light, position, direction);
+#if SPOT_SHADOWS
+            if (light.shadow_index != kNoLightShadow) {
+                arriving *= spot_shadow_visibility_in_air(light, position);
+            }
+#endif
             incident += arriving;
             points += arriving;
         }

@@ -1,16 +1,15 @@
 #pragma once
 
-#include <aurore/gpu_layouts/material.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/scene_renderer/cover_logic.hpp>
 #include <aurore/shader_system/shader_library.hpp>
 
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <vector>
 
+#include "caster_content.hpp"
 #include "frame_view.hpp"
 #include "owned.hpp"
 #include "persistent_image.hpp"
@@ -50,25 +49,13 @@ public:
     [[nodiscard]] bool readable(const FrameView& frame, const ViewDesc& view) const noexcept;
 
 private:
-    // What the map shows. A plant's wind is not part of it: the map holds the plants at rest.
-    struct Mesh {
-        rhi::BufferHandle position_buffer;
-        rhi::BufferHandle index_buffer;
-        std::uint32_t first_index = 0;
-        std::uint32_t index_count = 0;
-        std::uint32_t material_index = 0; // of a masked one, like the texture
-        std::uint32_t texture_index = 0;
-        core::Mat4 model{1.0F};
-        friend bool operator==(const Mesh&, const Mesh&) = default;
-    };
+    // What the map shows.
     struct Content {
         core::Vec3 center{0.0F};
         QualityProfile quality{};
-        std::vector<Mesh> meshes;
-        std::vector<std::byte> materials;
+        CasterContent casters;
         std::vector<rhi::BufferHandle> chunks;
         core::Vec3 terrain_translation{0.0F};
-        std::optional<std::uint64_t> plants_revision;
         bool ground = false; // with the ground map
         friend bool operator==(const Content&, const Content&) = default;
     };

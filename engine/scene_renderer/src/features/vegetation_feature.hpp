@@ -19,7 +19,7 @@ namespace aurore::scene_renderer {
 
 // The stored plants (ADR-0037 sections 3 and 5): culled on the GPU for the view and each cascade,
 // with a version of each part (ADR-0053), then drawn indirectly into the shadow cascades and the
-// scene pass. A frame that draws the map from above culls for it too.
+// scene pass. A frame that draws the map from above or a spot's shadow map culls for it too.
 class VegetationFeature {
 public:
     // Not `enabled`: no frame draws plants.
@@ -36,11 +36,11 @@ public:
                     const FrameView& frame);
 
     void draw(rhi::CommandList& cmd, const FrameView& frame) const;
-    // Into a cascade or kAboveView, which also takes the plants that cast no shadow.
+    // Into a cascade, a spot's map or kAboveView, which also takes the plants that cast no shadow.
     void draw_shadow(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t depth_view) const;
 
 private:
-    void create_buffer(const VegetationInput& input, bool above);
+    void create_buffer(const VegetationInput& input, std::uint32_t extra_views);
     void dispatch(rhi::CommandList& cmd, const FrameView& frame,
                   const gpu_layouts::VegetationCullPushConstants& push, std::uint32_t threads);
     void draw_indirect(rhi::CommandList& cmd, std::uint32_t view, std::uint32_t draw) const;
@@ -66,8 +66,11 @@ private:
     std::uint32_t instance_count_ = 0;
     std::uint32_t type_count_ = 0;
 
-    bool holds_above_ = false; // the buffer has room for the map from above
-    bool above_refused_ = false;
+    // The views after the cascades that the buffer has room for, and that it can have.
+    std::uint32_t extra_views_ = 0;
+    std::uint32_t most_extra_views_ = kVegetationExtraViewCount;
+    // The view of each spot's map that this frame draws with plants, otherwise 0.
+    std::array<std::uint32_t, kSpotShadowCount> spot_views_{};
     bool active_ = false; // this frame has plants to cull
     bool culled_ = false; // its graph culls them, and no bind was refused
 };

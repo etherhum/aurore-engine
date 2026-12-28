@@ -234,7 +234,7 @@ TEST_CASE("up to four spots that ask for a shadow have a map, and only a frame w
     CHECK(scene.frame_stats().spot_shadows == 4);
     CHECK_FALSE(scene.frame_stats().shadows_active); // there is no sun
     CHECK(std::ranges::equal(scene.spots_without_shadow(), std::vector<std::uint64_t>{105}));
-    CHECK(map_of(scene).width == kSpotShadowMapSize);
+    CHECK(map_of(scene).width == ShadowQuality{}.spot_map_size);
     CHECK(map_of(scene).array_layers == kSpotShadowCount);
     std::vector<std::uint32_t> slots{index_of(0), index_of(2), index_of(3), index_of(4)};
     std::ranges::sort(slots);
@@ -257,13 +257,14 @@ TEST_CASE("up to four spots that ask for a shadow have a map, and only a frame w
     scene.begin_frame(input);
     CHECK(map_of(scene).width == 1);
 
-    // One spot: its first frame clears the other layers of the new map, the next draws its own.
+    // One spot: its first frame clears the other layers of the new map, the next draws nothing.
     input.spot_shadows = std::span(requests).first(1);
     scene.begin_frame(input);
     CHECK(scene.frame_stats().spot_shadows == 1);
     CHECK(labels_of(scene).size() == kSpotShadowCount);
     scene.begin_frame(input);
-    CHECK(labels_of(scene) == std::vector<std::string>{"Spot shadow 0"});
+    CHECK(scene.frame_stats().spot_shadows == 1);
+    CHECK(labels_of(scene).empty());
 
     // A preview has none.
     SceneRendererDesc preview_desc = renderer_desc(false);
@@ -323,8 +324,9 @@ TEST_CASE("a renderer created without light culling never dispatches",
     // pipelines, the fog injection and integration pipelines (0036:T002), the vegetation
     // culling (0038:T003), the grass generation (0038:T003b), the sky environment's five
     // (0045:T008), the clouds' seven (ADR-0055) and the simulations of the particles and of the
-    // leaves (ADR-0056). Every renderer, also a preview's, can move skinned meshes (ADR-0057).
-    CHECK(compute_with_culling == 26);
+    // leaves (ADR-0056). The fog injection and the particles have a second one for the spots'
+    // shadows (0025:T005). Every renderer, also a preview's, can move skinned meshes (ADR-0057).
+    CHECK(compute_with_culling == 28);
     CHECK(device.compute_pipelines_created() == compute_with_culling + 1);
 
     FrameInput input = frame_with({});

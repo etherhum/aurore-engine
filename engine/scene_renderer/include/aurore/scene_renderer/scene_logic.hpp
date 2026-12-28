@@ -491,6 +491,20 @@ struct DrawCulling {
                                      std::span<const shadows::ShadowCascadeData> cascades,
                                      const SpotViews& spots = {});
 
+// The distance below which a frame draws the chunks of `terrain` at level 0, at a quality.
+[[nodiscard]] float terrain_lod_distance(const TerrainInput& terrain,
+                                         const TerrainQuality& quality) noexcept;
+// The level at which a chunk is drawn, and whether a camera at `camera` moves some of its vertices
+// toward the next one, so that a step of the camera changes its shape.
+struct TerrainChunkLevel {
+    std::uint32_t lod = 0;
+    bool morphs = false;
+};
+[[nodiscard]] TerrainChunkLevel terrain_chunk_level(const TerrainChunk& chunk,
+                                                    const core::Vec3& translation,
+                                                    const core::Vec3& camera, float lod_distance,
+                                                    const TerrainQuality& quality) noexcept;
+
 // One chunk drawn at one level, with its instance index in the frame's instance stream.
 struct TerrainChunkDraw {
     std::uint32_t chunk = 0;

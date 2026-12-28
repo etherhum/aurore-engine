@@ -108,6 +108,7 @@ TEST_CASE("the quality levels have names and grow from low to ultra", "[scene_re
         if (i > 0) {
             const QualityProfile lower = quality_profile(kQualityLevels[i - 1]);
             CHECK(shadow_map_bytes(profile.shadows) > shadow_map_bytes(lower.shadows));
+            CHECK(spot_shadow_map_bytes(profile.shadows) >= spot_shadow_map_bytes(lower.shadows));
             CHECK(fog_volume_bytes(profile.fog, 3840, 2160) >
                   fog_volume_bytes(lower.fog, 3840, 2160));
             CHECK(profile.clouds.every_pixel >= lower.clouds.every_pixel);

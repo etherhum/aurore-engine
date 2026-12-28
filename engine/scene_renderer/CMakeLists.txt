@@ -6,6 +6,7 @@ add_library(aurore_scene_renderer STATIC
     src/environment_builder.cpp
     src/environment_passes.cpp
     src/features/atmosphere_feature.cpp
+    src/features/caster_content.cpp
     src/features/cloud_feature.cpp
     src/features/cover_feature.cpp
     src/features/fog_feature.cpp
