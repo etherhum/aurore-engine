@@ -1,3 +1,4 @@
+#include <aurore/animation/bounds.hpp>
 #include <aurore/animation/sampling.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -121,4 +122,25 @@ TEST_CASE("the skin matrices leave the stored pose alone and carry a child with 
     const glm::vec4 moved = skin_matrices(skeleton, pose)[1] * glm::vec4(0.0F, 1.0F, 0.0F, 1.0F);
     CHECK(moved.x == Approx(-1.0F));
     CHECK(moved.y == Approx(0.0F).margin(1e-6));
+}
+
+TEST_CASE("the bounds of a pose hold what each joint moves", "[animation]") {
+    Skeleton skeleton = two_joints();
+    CHECK(moved_bounds(skeleton, skin_matrices(skeleton, sample(skeleton, Clip{}, 0.0F))).empty());
+
+    // A limb of one metre above the tip.
+    skeleton.joints[1].vertices.add({-0.1F, 1.0F, -0.2F});
+    skeleton.joints[1].vertices.add({0.1F, 2.0F, 0.2F});
+    std::vector<JointTransform> pose = sample(skeleton, Clip{}, 0.0F);
+    const Box rest = moved_bounds(skeleton, skin_matrices(skeleton, pose));
+    CHECK(glm::length(rest.min - core::Vec3{-0.1F, 1.0F, -0.2F}) < 1e-5F);
+    CHECK(glm::length(rest.max - core::Vec3{0.1F, 2.0F, 0.2F}) < 1e-5F);
+
+    pose[1].rotation = about_z(90.0F); // it falls to the side of -x
+    const Box turned = moved_bounds(skeleton, skin_matrices(skeleton, pose));
+    CHECK(glm::length(turned.min - core::Vec3{-1.0F, 0.9F, -0.2F}) < 1e-5F);
+    CHECK(glm::length(turned.max - core::Vec3{0.0F, 1.1F, 0.2F}) < 1e-5F);
+
+    pose[1].translation.x = std::numeric_limits<float>::quiet_NaN();
+    CHECK(moved_bounds(skeleton, skin_matrices(skeleton, pose)).empty());
 }

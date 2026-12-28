@@ -4,6 +4,7 @@
 // 0021:T002): the draw list the scene renderer consumes, built from the entities that carry a
 // MeshRenderer, and what the lit and the unlit view differ in.
 
+#include <aurore/animation/bounds.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/skinning_logic.hpp>
@@ -77,10 +78,15 @@ struct PosedModel {
     ecs::Entity entity = ecs::kNullEntity;
     core::AssetId mesh;
     std::vector<core::Mat4> joints; // animation::skin_matrices
+    animation::Box bounds{};        // around the moved vertices, in the model's space
 };
 
+// The pose that moves the mesh of `entity`, or nullptr.
+[[nodiscard]] const PosedModel* pose_of(const ecs::Registry& registry,
+                                        std::span<const PosedModel> models, ecs::Entity entity);
+
 // Fills `skinned` for the renderer and points the draws of each posed model at it. The spans refer
-// to `models`. These draws have no bounds, so nothing culls them (0054:T003 gives them some).
+// to `models`. These draws are culled by the bounds of their pose, and never without.
 void pose_scene_draws(const ecs::Registry& registry, const editor::SceneAssets& assets,
                       std::span<const PosedModel> models, std::vector<scene_renderer::Draw>& draws,
                       std::vector<scene_renderer::SkinnedMesh>& skinned);

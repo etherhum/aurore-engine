@@ -1,4 +1,5 @@
 add_library(aurore_animation STATIC
+    src/bounds.cpp
     src/sampling.cpp
     src/skeleton.cpp
 )

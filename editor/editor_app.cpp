@@ -981,8 +981,9 @@ CommandResult EditorApp::frame_action() {
                                            .min_distance = kMinOrbitDistance,
                                            .max_distance = kMaxOrbitDistance};
     const std::span<const ecs::Entity> entities = selection_.all(editor_scene_->registry());
-    const auto fit =
-        editor::frame_entities(editor_scene_->registry(), scene_assets_, entities, frame_camera);
+    const auto fit = editor::frame_entities(
+        editor_scene_->registry(), scene_assets_, entities, frame_camera,
+        current_animation_preview().poses(editor_scene_->registry(), scene_assets_));
     if (fit.has_value()) {
         orbit_state_.target = fit->target;
         orbit_state_.distance = fit->distance;
@@ -1725,9 +1726,11 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const std::span<const ecs::Entity> selected = selection_.all(editor_scene_->registry());
     std::vector<editor::BoxCorners> selection_boxes;
     if (selected.size() > 1) {
+        const std::vector<editor::PosedModel> poses =
+            current_animation_preview().poses(editor_scene_->registry(), scene_assets_);
         for (const ecs::Entity entity : selected) {
-            if (const auto box =
-                    editor::selection_box(editor_scene_->registry(), scene_assets_, entity)) {
+            if (const auto box = editor::selection_box(editor_scene_->registry(), scene_assets_,
+                                                       entity, poses)) {
                 selection_boxes.push_back(*box);
             }
         }

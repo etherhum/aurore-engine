@@ -19,9 +19,9 @@ namespace aurore::scene_renderer {
 
 // The map from above (ADR-0056 Decision 3): the depth of the highest surface around the camera, of
 // the meshes that cast shadows, the terrain and the plants, for what falls on them. Only a frame
-// that needs it has it, and it is drawn again only when it moves or what it holds changes. Its
-// record also carries the wetness of the scene's open surfaces, which it follows over time
-// (Decision 6).
+// that needs it has it, and it is drawn again only when it moves or what it holds changes, for a
+// change of the poses alone at most ten times per second (ADR-0057 Decision 5). Its record also
+// carries the wetness of the scene's open surfaces, which it follows over time (Decision 6).
 //
 // A frame with leaves also has the ground map: the same without the plants, for the leaves that
 // fall from the crowns. Both are drawn together and share the record.
@@ -73,7 +73,16 @@ private:
         friend bool operator==(const Content&, const Content&) = default;
     };
 
-    [[nodiscard]] Content content_of(FrameView& frame, const FrameInput& input) const;
+    // The content of a frame, and the joints that move it.
+    struct Shown {
+        Content content;
+        std::vector<core::Mat4> pose;
+        double seconds = 0.0; // the frame's time
+    };
+
+    [[nodiscard]] Shown shown_in(FrameView& frame, const FrameInput& input) const;
+    // Whether the map no longer holds what this frame shows.
+    [[nodiscard]] bool is_due() const;
     // The wetness of this frame.
     void follow_rain(const FrameInput& input);
     [[nodiscard]] PersistentImage create_map(std::uint32_t size);
@@ -89,8 +98,8 @@ private:
     PersistentImage ground_;
     std::uint32_t ground_size_ = 0; // likewise
     CoverParams params_{};          // this frame's
-    Content content_;               // this frame's
-    std::optional<Content> drawn_;
+    Shown shown_;                   // this frame's
+    std::optional<Shown> drawn_;
 
     float wetness_ = 0.0F;
     std::optional<double> last_time_; // of the wetness (s)

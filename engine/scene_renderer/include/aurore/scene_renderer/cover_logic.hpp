@@ -25,6 +25,9 @@ inline constexpr float kCoverStep = 2.0F;
 inline constexpr float kCoverDepthRange = 512.0F;
 inline constexpr float kCoverHeightStep = 64.0F;
 
+// A pose that changes and nothing else draws the map again after this time (s) at the earliest.
+inline constexpr double kCoverPoseSeconds = 0.1;
+
 // The heaviest rain wets a dry scene in this time (s), a lighter one in proportion more slowly. The
 // scene dries in the second one.
 inline constexpr float kWettingSeconds = 8.0F;

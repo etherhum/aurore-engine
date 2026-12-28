@@ -39,7 +39,7 @@ Status: APPROVED
   `golden compare`, fifteen cases passed: grass 141, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical, only the known import warnings. Not run: the second comparison with shader validation, Windows and clang-tidy (the last two in CI).
   PR: https://github.com/etherhum/aurore-engine/pull/101
 
-- [ ] T003 — Fit it into the scene.
+- [~] T003 — Fit it into the scene.
   Weight: heavy
   Host: mac
   Depends on: T002

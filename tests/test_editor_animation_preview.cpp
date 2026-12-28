@@ -20,6 +20,7 @@
 #include "../editor/command_registry.hpp"
 #include "../editor/demo_color.hpp"
 #include "../editor/edit_history.hpp"
+#include "../editor/frame_selection.hpp"
 #include "../editor/scene_assets.hpp"
 #include "../editor/scene_draws.hpp"
 #include "../editor/selection_state.hpp"
@@ -147,6 +148,14 @@ TEST_CASE("two entities with one model are drawn in two poses", "[editor][animat
     CHECK(std::ranges::count(draws, 0U, &scene_renderer::Draw::skinned) == 2);
     CHECK(std::ranges::count(draws, 1U, &scene_renderer::Draw::skinned) == 2);
 
+    // Each is culled by the bounds of its own pose.
+    for (const scene_renderer::Draw& draw : draws) {
+        const animation::Box& bounds = poses.at(draw.skinned).bounds;
+        CHECK(draw.bounds.valid);
+        CHECK(draw.bounds.min == bounds.min);
+        CHECK(draw.bounds.max == bounds.max);
+    }
+
     // At rest the draws are those of a static model.
     s.now().clear();
     collect_scene_draws(s.scene.registry(), s.assets, ViewMode::Lit, {}, {}, draws);
@@ -155,6 +164,33 @@ TEST_CASE("two entities with one model are drawn in two poses", "[editor][animat
     CHECK(std::ranges::count(draws, scene_renderer::kNotSkinned, &scene_renderer::Draw::skinned) ==
           4);
     CHECK(draws[0].bounds.valid);
+}
+
+TEST_CASE("framing and the box of a group follow the pose", "[editor][animation][frame]") {
+    Session s;
+    const ecs::Registry& registry = s.scene.registry();
+    const FrameCamera camera{
+        .vertical_fov_radians = 1.0F, .aspect = 1.0F, .min_distance = 0.1F, .max_distance = 100.0F};
+    const auto standing = frame_entity(registry, s.assets, s.first, camera);
+    s.now().hold(s.model(s.first), "Death01", 2.0F); // on the ground
+    const std::vector<PosedModel> poses = s.poses();
+    const auto lying = frame_entity(registry, s.assets, s.first, camera, poses);
+    REQUIRE(standing.has_value());
+    REQUIRE(lying.has_value());
+    CHECK(standing->target.y == Approx(0.91F).margin(0.02));
+    CHECK(lying->target.y < 0.5F);
+
+    const Entity part = registry.get<world::Children>(s.first).children.at(0);
+    for (const Entity entity : {s.first, part}) {
+        const auto box = selection_box(registry, s.assets, entity, poses);
+        REQUIRE(box.has_value());
+        CHECK(glm::length(box->front() - poses[0].bounds.min) < 1e-5F);
+        CHECK(glm::length(box->back() - poses[0].bounds.max) < 1e-5F);
+    }
+    // The other model stands as before.
+    const auto other = selection_box(registry, s.assets, s.second, poses);
+    REQUIRE(other.has_value());
+    CHECK(other->back().y == Approx(1.829F).margin(0.001));
 }
 
 TEST_CASE("a preview plays on the scene's clock and ends with another selection or scene",
