@@ -24,14 +24,14 @@ namespace aurore::editor {
 // the Registry.
 struct LightFeed {
     // One entry per usable Light entity in ascending entity-index order (the renderer takes the
-    // first directional light as the sun and the next point lights after it, ADR-0020 section 5).
+    // first directional light as the sun and the next point lights and spots after it, ADR-0020
+    // section 5).
     std::vector<lighting::LightData> lights;
     // cast_shadows of the first directional light, i.e. the one the renderer uses as the sun.
     bool sun_casts_shadows = false;
     std::uint32_t directional = 0; // usable directional lights (all but the first are ignored)
     std::uint32_t point = 0;       // usable point lights
-    // Usable spots. The renderer does not know them yet (0025:T002), so `lights` has none.
-    std::uint32_t spot = 0;
+    std::uint32_t spot = 0;        // usable spots
     // Light entities left out because a value or the world transform gives no finite direction,
     // position, color or intensity (an entity without a WorldTransform yet is not counted).
     std::uint32_t unusable = 0;
@@ -39,18 +39,20 @@ struct LightFeed {
 
 // Replaces `out` with the lights of `registry`: every entity with Transform, Light and a
 // WorldTransform. A directional light's direction is its world transform's -Z axis (scale
-// ignored, ADR-0020 section 5) and a point light's position the world translation. Call after
+// ignored, ADR-0020 section 5) and a point light's position the world translation. A spot has both.
+// Call after
 // world::propagate_world_transforms().
 void collect_light_feed(ecs::Registry& registry, LightFeed& out);
 
 // What the status line says about the lights: the counts, with the renderer's own limits
-// (one sun, kMaxLights in all) reported as ignored lights.
+// (one sun, kMaxLights in all, kMaxLightsPerCluster in one place) reported.
 struct LightSummary {
     std::uint32_t directional = 0;
     std::uint32_t point = 0;
     std::uint32_t spot = 0;
     std::uint32_t ignored_directional = 0;
-    std::uint32_t ignored_point = 0;
+    std::uint32_t ignored_punctual = 0; // point lights and spots
+    bool clusters_overflow = false;     // more lights overlap in a place than it can have
     std::uint32_t unusable = 0;
 };
 

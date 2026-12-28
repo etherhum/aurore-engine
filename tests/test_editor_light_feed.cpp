@@ -244,10 +244,16 @@ TEST_CASE("an edit of a light keeps every field in the range the scene loader ac
     CHECK(sun.range == 5000.0F);
 }
 
-TEST_CASE("A spot is counted, not fed, and one that points nowhere is unusable",
+TEST_CASE("A spot has a place, a direction and a cone, and one that points nowhere is unusable",
           "[editor][lights]") {
     Scene scene;
-    add_light(scene, aurore::world::default_light(LightType::Spot));
+    Light beam = aurore::world::default_light(LightType::Spot);
+    beam.fog_strength = 2.5F;
+    // A quarter turn about +Y turns -Z into -X.
+    add_light(scene, beam,
+              Transform{.position = {1.0F, 2.0F, 3.0F},
+                        .rotation = glm::angleAxis(kHalfPi, glm::vec3(0.0F, 1.0F, 0.0F)),
+                        .scale = {3.0F, 3.0F, 3.0F}});
     add_light(scene, aurore::world::default_light(LightType::Point));
     add_light(scene, aurore::world::default_light(LightType::Spot),
               Transform{.scale = {0.0F, 0.0F, 0.0F}});
@@ -257,10 +263,20 @@ TEST_CASE("A spot is counted, not fed, and one that points nowhere is unusable",
     CHECK(feed.spot == 1);
     CHECK(feed.point == 1);
     CHECK(feed.unusable == 1);
-    REQUIRE(feed.lights.size() == 1);
-    CHECK(feed.lights[0].type == kPoint);
-    // Until the renderer knows them (0025:T002).
-    CHECK(light_warning_text(LightSummary{.spot = 1}) == "1 spot light(s) light nothing yet");
+    REQUIRE(feed.lights.size() == 2);
+    const auto& light = feed.lights[0];
+    CHECK(light.type == static_cast<std::uint32_t>(aurore::lighting::LightType::Spot));
+    CHECK(light.position_or_direction[2] == Approx(3.0F));
+    CHECK(light.direction[0] == Approx(-1.0F));
+    CHECK(light.direction[2] == Approx(0.0F).margin(1.0e-5F));
+    CHECK(light.range == Approx(beam.range));
+    CHECK(light.fog_strength == Approx(2.5F));
+    const auto cone =
+        aurore::lighting::spot_cone(beam.inner_angle_degrees, beam.outer_angle_degrees);
+    CHECK(light.cone_scale == cone.scale);
+    CHECK(light.cone_offset == cone.offset);
+    CHECK(feed.lights[1].type == kPoint);
+    CHECK(light_warning_text(LightSummary{.spot = 1}).empty());
 }
 
 TEST_CASE("The status line says so when there is no light and counts the lights otherwise",
@@ -278,13 +294,15 @@ TEST_CASE("Ignored and skipped lights are named with their cause, and nothing wh
     const std::string warning = light_warning_text(LightSummary{.directional = 3,
                                                                 .point = 70,
                                                                 .ignored_directional = 2,
-                                                                .ignored_point = 7,
+                                                                .ignored_punctual = 7,
                                                                 .unusable = 1});
     CHECK(warning.find("2 directional light(s) ignored") != std::string::npos);
-    CHECK(warning.find("7 point light(s) ignored") != std::string::npos);
+    CHECK(warning.find("7 point or spot light(s) ignored") != std::string::npos);
     CHECK(warning.find(std::to_string(aurore::lighting::kMaxLights - 1U)) != std::string::npos);
     CHECK(warning.find("1 light(s) skipped") != std::string::npos);
 
-    const std::string only_point = light_warning_text(LightSummary{.ignored_point = 1});
+    const std::string only_point = light_warning_text(LightSummary{.ignored_punctual = 1});
     CHECK(only_point.find("directional") == std::string::npos);
+    CHECK(light_warning_text(LightSummary{.clusters_overflow = true}) ==
+          "more than 32 lights overlap in part of the view, some are missing there");
 }

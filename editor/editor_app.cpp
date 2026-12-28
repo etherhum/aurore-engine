@@ -1622,7 +1622,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                                     .point = light_feed_.point,
                                     .spot = light_feed_.spot,
                                     .ignored_directional = stats.ignored_directional,
-                                    .ignored_point = stats.ignored_point,
+                                    .ignored_punctual = stats.ignored_punctual,
+                                    .clusters_overflow = stats.clusters_overflow,
                                     .unusable = light_feed_.unusable};
     };
 
@@ -2093,7 +2094,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                             skipped_draws);
             last_skipped_draws_ = skipped_draws;
         }
-        // Ignored lights (a second sun, more point lights than the array holds) and skipped
+        // Ignored lights (a second sun, more lights than the array or a cluster holds) and skipped
         // ones are logged once per change, like the skipped draws above.
         const std::string light_warning_now = editor::light_warning_text(make_light_summary());
         if (light_warning_now != last_light_warning_) {

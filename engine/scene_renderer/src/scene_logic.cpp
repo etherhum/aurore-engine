@@ -97,7 +97,6 @@ DrawPlan plan_draws(std::span<const Draw> input) {
 
 LightSet prepare_lights(std::span<const lighting::LightData> input) {
     constexpr auto kDirectional = static_cast<std::uint32_t>(lighting::LightType::Directional);
-    constexpr auto kPoint = static_cast<std::uint32_t>(lighting::LightType::Point);
 
     LightSet result;
     result.lights.reserve(1 + input.size());
@@ -121,13 +120,13 @@ LightSet prepare_lights(std::span<const lighting::LightData> input) {
     }
 
     for (const lighting::LightData& light : input) {
-        if (light.type != kPoint) {
+        if (!lighting::is_punctual(light)) {
             continue;
         }
         if (result.lights.size() < lighting::kMaxLights) {
             result.lights.push_back(light);
         } else {
-            ++result.ignored_point;
+            ++result.ignored_punctual;
         }
     }
     return result;
@@ -239,7 +238,7 @@ float cluster_range(const core::Camera& camera,
                     std::span<const lighting::LightData> lights) noexcept {
     float reach = kMinClusterRange;
     for (const lighting::LightData& light : lights) {
-        if (light.type != static_cast<std::uint32_t>(lighting::LightType::Point)) {
+        if (!lighting::is_punctual(light)) {
             continue;
         }
         const core::Vec3 position{light.position_or_direction[0], light.position_or_direction[1],

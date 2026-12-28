@@ -1,7 +1,8 @@
 // light_culling.comp.slang — spec 0008 T008: clustered forward-shading
 // light culling compute pass. Runs once per frame, before the main
 // color pass (see samples/lighting_demo/main.cpp, T009), building a
-// per-cluster list of point lights that can affect each cluster cell.
+// per-cluster list of the point lights and spots that can affect each
+// cluster cell. Its C++ twin is lighting/light_culling.hpp.
 //
 // One thread per cluster cell (numthreads(1,1,1), dispatched
 // kClusterGridX x kClusterGridY x kClusterGridZ groups) - correctness-
@@ -14,7 +15,7 @@
 // Directional lights are NOT tested/culled here (research.md Question
 // 3) - a directional light affects every cluster and is instead added
 // unconditionally by the fragment shader (T010), not stored in any
-// cluster's index list; this pass only processes Point-type lights.
+// cluster's index list; this pass only processes points and spots.
 
 import layouts.lighting;
 
@@ -35,6 +36,24 @@ ParameterBlock<PassResources> pass;
 // slice kClusterGridZ ends at far_plane, slices grow geometrically.
 float slice_to_z(uint slice) {
     return pc.near_plane * pow(pc.far_plane / pc.near_plane, float(slice) / float(kClusterGridZ));
+}
+
+// How much wider the cone test is, per metre of distance: the rounding of a narrow cone's sine.
+static const float kConeCullingSlack = 1e-4;
+
+// Whether a spot's cone reaches a sphere, all in view space (Wronski, "Cull that cone!"). It may say
+// yes for a sphere just outside, never no for one that the cone touches (ADR-0058 Decision 4).
+bool cone_reaches_sphere(float3 apex, float3 axis, float cone_scale, float cone_offset,
+                         float3 centre, float radius) {
+    // The falloff is zero from this cosine on.
+    const float cos_outer = clamp(-cone_offset / cone_scale, 0.0, 1.0);
+    const float sin_outer = sqrt(1.0 - cos_outer * cos_outer);
+    const float3 offset = centre - apex;
+    const float along = dot(offset, axis);
+    // Not the root of a difference of squares, which is centimetres off at 300 m.
+    const float across = length(offset - axis * along);
+    const float reach = radius + length(offset) * kConeCullingSlack;
+    return cos_outer * across - sin_outer * along <= reach && along >= -reach;
 }
 
 [shader("compute")][numthreads(1, 1, 1)] void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
@@ -97,7 +116,7 @@ float slice_to_z(uint slice) {
     const uint base_offset = cluster_index * kMaxLightsPerCluster;
     for (uint i = 0; i < pc.light_count && count < kMaxLightsPerCluster; ++i) {
         const LightData light = pass.lights[i];
-        if (light.type != kLightTypePoint) {
+        if (light.type == kLightTypeDirectional) {
             continue;
         }
         // mul(vector, matrix) compiles to matrix * vector in Slang
@@ -107,7 +126,14 @@ float slice_to_z(uint slice) {
         const float3 closest = clamp(view_pos, min_corner, max_corner);
         const float3 d = view_pos - closest;
         const float dist_sq = dot(d, d);
-        if (dist_sq <= light.range * light.range) {
+        bool reaches = dist_sq <= light.range * light.range;
+        if (reaches && light.type == kLightTypeSpot) {
+            reaches = cone_reaches_sphere(
+                view_pos, mul(float4(light.direction, 0.0), pc.view).xyz, light.cone_scale,
+                light.cone_offset, (min_corner + max_corner) * 0.5,
+                length(max_corner - min_corner) * 0.5);
+        }
+        if (reaches) {
             pass.light_indices[base_offset + count] = i;
             count++;
         }

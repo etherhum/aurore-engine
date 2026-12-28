@@ -74,6 +74,10 @@ float3 scattered_light(ParticleParams params, ParticleKind kind, float3 position
             uv, view_depth, params.near_plane, params.cluster_range)];
         for (uint i = 0; i < range.count; ++i) {
             const LightData point_light = frame.lights[frame.light_indices[range.offset + i]];
+            // Spots light the air with 0025:T003.
+            if (point_light.type != kLightTypePoint) {
+                continue;
+            }
             const float3 to_light = point_light.position_or_direction - position;
             const float distance = length(to_light);
             light += point_light.color *

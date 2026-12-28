@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M23
 - Feature: 0025-spotlights
-- Task: 0025:T001
+- Task: 0025:T002
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0025-t001-spot
-- Integration base: 61f1eb68be2cb36794a230283ed0415092a07465
+- Phase: implementation
+- Branch: feature/0025-t002-cone-light
+- Integration base: b5238a66a8f2ac1948cd5f47ae52b31cd312957c
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0025:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t001-spot`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0025:T002 (Light surfaces with a soft cone) [Host: mac] on branch `feature/0025-t002-cone-light`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0025:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t001-spot`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0025:T002 (Light surfaces with a soft cone) [Host: mac] on branch `feature/0025-t002-cone-light`.

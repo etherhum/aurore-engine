@@ -130,6 +130,7 @@ add_executable(aurore_cpu_tests
     test_editor_includes.cpp
     test_material_params.cpp
     test_material_instance.cpp
+    test_light_culling.cpp
     test_light_data.cpp
     test_atmosphere.cpp
     test_clouds.cpp
@@ -366,6 +367,7 @@ add_executable(aurore_gpu_tests
     test_gpu_frame_recovery.cpp
     test_gpu_leaves.cpp
     test_gpu_lifetime.cpp
+    test_gpu_light_culling.cpp
     test_gpu_particles.cpp
     test_gpu_render_graph.cpp
     test_gpu_shaders.cpp

@@ -29,7 +29,8 @@ struct Source {
     const world::Light& light = source.light;
     if (!finite_non_negative(light.color[0]) || !finite_non_negative(light.color[1]) ||
         !finite_non_negative(light.color[2]) || !finite_non_negative(light.intensity) ||
-        !std::isfinite(light.range)) {
+        !std::isfinite(light.range) || !finite_non_negative(light.fog_strength) ||
+        !std::isfinite(light.inner_angle_degrees) || !std::isfinite(light.outer_angle_degrees)) {
         return false;
     }
 
@@ -46,14 +47,31 @@ struct Source {
     out.position_or_direction[0] = vector.x;
     out.position_or_direction[1] = vector.y;
     out.position_or_direction[2] = vector.z;
-    out.range = light.type == world::LightType::Point ? light.range : 0.0F;
+    out.range = directional ? 0.0F : light.range;
     out.color[0] = light.color[0];
     out.color[1] = light.color[1];
     out.color[2] = light.color[2];
     out.intensity = light.intensity;
-    out.type = static_cast<std::uint32_t>(light.type == world::LightType::Point
-                                              ? lighting::LightType::Point
-                                              : lighting::LightType::Directional);
+    out.fog_strength = light.fog_strength;
+    switch (light.type) {
+    case world::LightType::Directional:
+        out.type = static_cast<std::uint32_t>(lighting::LightType::Directional);
+        break;
+    case world::LightType::Point:
+        out.type = static_cast<std::uint32_t>(lighting::LightType::Point);
+        break;
+    case world::LightType::Spot: {
+        out.type = static_cast<std::uint32_t>(lighting::LightType::Spot);
+        out.direction[0] = direction->x;
+        out.direction[1] = direction->y;
+        out.direction[2] = direction->z;
+        const lighting::SpotCone cone =
+            lighting::spot_cone(light.inner_angle_degrees, light.outer_angle_degrees);
+        out.cone_scale = cone.scale;
+        out.cone_offset = cone.offset;
+        break;
+    }
+    }
     return true;
 }
 
@@ -93,15 +111,13 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
             ++out.unusable;
             continue;
         }
-        if (source.light.type == world::LightType::Spot) {
-            ++out.spot;
-            continue;
-        }
         if (source.light.type == world::LightType::Directional) {
             if (out.directional == 0) {
                 out.sun_casts_shadows = source.light.cast_shadows;
             }
             ++out.directional;
+        } else if (source.light.type == world::LightType::Spot) {
+            ++out.spot;
         } else {
             ++out.point;
         }
@@ -129,12 +145,13 @@ std::string light_warning_text(const LightSummary& summary) {
         add(std::to_string(summary.ignored_directional) +
             " directional light(s) ignored (only the first is the sun)");
     }
-    if (summary.ignored_point != 0) {
-        add(std::to_string(summary.ignored_point) + " point light(s) ignored (at most " +
+    if (summary.ignored_punctual != 0) {
+        add(std::to_string(summary.ignored_punctual) + " point or spot light(s) ignored (at most " +
             std::to_string(lighting::kMaxLights - 1U) + " next to the sun)");
     }
-    if (summary.spot != 0) {
-        add(std::to_string(summary.spot) + " spot light(s) light nothing yet");
+    if (summary.clusters_overflow) {
+        add("more than " + std::to_string(lighting::kMaxLightsPerCluster) +
+            " lights overlap in part of the view, some are missing there");
     }
     if (summary.unusable != 0) {
         add(std::to_string(summary.unusable) + " light(s) skipped (invalid value or transform)");

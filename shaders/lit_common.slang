@@ -22,7 +22,7 @@
 // match light_culling.comp.slang's slice_to_z() formula exactly (same
 // near and far; the grid is layouts/lighting.slang's). The always-
 // on directional light (LightData[0] - see research.md Question 3) is
-// added unconditionally; the cluster's culled point lights (from the
+// added unconditionally; the cluster's culled point lights and spots (from the
 // cluster range + light index list buffers, populated by the compute
 // pass) are accumulated on top. A minimal constant ambient term (not
 // part of LightData) rounds out the direct lighting. Scaled by the
@@ -106,6 +106,7 @@ LitPushConstants pc;
 #include "frame_block.slang"
 #include "wet_surface.slang"
 #include "tone_mapping.slang"
+#include "punctual_light.slang"
 
 // Cook-Torrance BRDF for one light's already-attenuated radiance
 // (spec 0007 T006, factored into a function in T010 so it can be
@@ -292,7 +293,7 @@ struct LitSurface {
 };
 
 // The lit colour of `surface` at the pixel `frag_coord`: the ambient light, the shadowed sun and
-// the cluster's point lights as pre-exposed radiance with alpha 1, or the cluster heatmap.
+// the cluster's point lights and spots as pre-exposed radiance with alpha 1, or the cluster heatmap.
 float4 shade_material(LitSurface surface, float4 frag_coord) {
     const float3 worldPosition = surface.world_position;
     const float3 N = surface.normal;
@@ -366,7 +367,7 @@ float4 shade_material(LitSurface surface, float4 frag_coord) {
         tile_x + tile_y * kClusterGridX + slice * kClusterGridX * kClusterGridY;
 
     // Beyond the clusters' range (far_plane carries SceneRenderer's cluster_range, ADR-0036
-    // section 4) no point light reaches the surface.
+    // section 4) no point light or spot reaches the surface.
     ClusterLightRange range = frame.cluster_ranges[cluster_index];
     if (view_z > pc.far_plane) {
         range.count = 0;
@@ -377,18 +378,13 @@ float4 shade_material(LitSurface surface, float4 frag_coord) {
 #else
     for (uint i = 0; i < range.count; ++i) {
         const uint light_index = frame.light_indices[range.offset + i];
-        const LightData point_light = frame.lights[light_index];
-        const float3 to_light = point_light.position_or_direction - worldPosition;
+        const LightData light = frame.lights[light_index]; // a point light or a spot
+        const float3 to_light = light.position_or_direction - worldPosition;
         const float dist = length(to_light);
-        const float3 point_L = to_light / max(dist, 1e-4);
-        // Windowed inverse-square attenuation (Filament/UE4 standard
-        // form, research.md) - smoothly reaches zero at `range`.
-        const float dist_over_range = saturate(dist / max(point_light.range, 1e-4));
-        const float window = dist_over_range * dist_over_range;
-        const float attenuation =
-            saturate(1.0 - window * window) * saturate(1.0 - window * window) / (dist * dist + 1.0);
-        color += evaluate_brdf(N, V, point_L, albedo, roughness, metallic,
-                               point_light.color * point_light.intensity * attenuation);
+        const float3 toward_light = to_light / max(dist, 1e-4);
+        const float attenuation = punctual_light_attenuation(light, toward_light, dist);
+        color += evaluate_brdf(N, V, toward_light, albedo, roughness, metallic,
+                               light.color * light.intensity * attenuation);
     }
 
     // Pre-exposed radiance for the post pass, which applies the aerial perspective and ACES.

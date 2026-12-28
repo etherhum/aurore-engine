@@ -242,10 +242,6 @@ fog_point_medium(const FogParams& params, const glm::vec3& position,
 [[nodiscard]] std::uint32_t fog_cluster_index(const glm::vec2& uv, float view_z, float near_plane,
                                               float far_plane) noexcept;
 
-// The lit shader's windowed inverse-square falloff of a point light at `distance` (m) with `range`
-// (m): saturate(1 - (d / r)^4)^2 / (d^2 + 1); zero at and beyond the range.
-[[nodiscard]] float point_light_attenuation(float distance, float range) noexcept;
-
 // The phase-weighted radiance one point light (`light`, LightData of type Point: position, range,
 // colour and candela intensity) brings to `position` seen along the unit `view_direction` (camera
 // to the point): colour * intensity * point_light_attenuation * henyey_greenstein_phase(anisotropy,
