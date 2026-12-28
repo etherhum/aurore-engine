@@ -7,6 +7,7 @@
 #include <aurore/world/components.hpp>
 
 #include <glm/gtc/quaternion.hpp>
+#include <optional>
 
 namespace aurore::ecs {
 class Registry;
@@ -14,8 +15,8 @@ class Registry;
 
 namespace aurore::simulation {
 
-// In the air, the fraction of the gap between the character's horizontal velocity and the input's
-// that closes each tick (ADR-0028 section 5: 0.3 of the ground rate, which closes it at once).
+// In the air, the part of a ground tick's change of horizontal velocity that one tick makes
+// (ADR-0028 section 5: 0.3 of the ground rate).
 inline constexpr float kCharacterAirControl = 0.3F;
 
 // How fast the character's facing turns toward its move direction, in degrees per second
@@ -39,18 +40,29 @@ inline constexpr float kCharacterTurnRateDegreesPerSecond = 720.0F;
 
 // The movement rule of ADR-0028 section 5, for one tick: the velocity to give the character from
 // its state after the previous tick and this tick's actions.
-// - On the ground the horizontal velocity is the input direction times walk_speed (releasing
-//   `move` stops at once) and the vertical one this tick's gravity, which keeps the contact.
+// - The input asks for its direction times walk_speed, or run_speed while `run` is held; a stick
+//   that is not fully deflected asks for less (ADR-0057 Decision 6).
+// - On the ground the horizontal velocity changes toward that by at most `acceleration` times the
+//   tick, starting, turning and stopping alike, and at once with an acceleration of 0. The vertical
+//   one is this tick's gravity, which keeps the contact.
 // - `jump` on its pressed edge while on the ground replaces the vertical velocity with
 //   sqrt(2 * g * jump_height); holding it does nothing more and it does nothing in the air.
 // - Otherwise (in the air or on steep ground) gravity accumulates on the last vertical motion and
-//   the horizontal velocity closes kCharacterAirControl of its gap to the input each tick; the
+//   the horizontal velocity makes kCharacterAirControl of a ground tick's change; the
 //   backend keeps a character from walking up steep ground, so it slides down.
 // g is physics::kGravityMetersPerSecondSquared and the tick physics::kFixedTickSeconds.
 [[nodiscard]] core::Vec3 character_velocity(const physics::CharacterState& previous,
                                             const input::ActionState& actions,
                                             const world::CharacterController& controller,
                                             float reference_yaw_radians) noexcept;
+
+// The horizontal velocity that a walking character carries into the next tick: what it asked for in
+// the last one, less what an obstacle took. The backend reports the motion made, which a slope or
+// the edge of a step alone makes shorter than asked; accelerating from that would never reach the
+// speed uphill. `requested` was asked for on the ground in the state `from` and led to `moved`.
+[[nodiscard]] core::Vec3 kept_velocity(const core::Vec3& requested,
+                                       const physics::CharacterState& from,
+                                       const physics::CharacterState& moved) noexcept;
 
 // The owner of the Play character (ADR-0028 sections 3 and 4): the entity-to-character mapping and
 // the movement rules, for one single-threaded registry/backend pair (the same lifetime rules as
@@ -118,7 +130,9 @@ private:
     physics::CharacterHandle character_{};
     world::CharacterController controller_{};
     core::Vec3 written_position_{0.0F, 0.0F, 0.0F};
-    core::Vec3 move_direction_{0.0F, 0.0F, 0.0F}; // this tick's, for after_tick's facing
+    core::Vec3 move_direction_{0.0F, 0.0F, 0.0F};        // this tick's, for after_tick's facing
+    core::Vec3 requested_{0.0F, 0.0F, 0.0F};             // the last tick's velocity
+    std::optional<physics::CharacterState> walked_from_; // where it asked for it, on the ground
     float reference_yaw_ = 0.0F;
 };
 

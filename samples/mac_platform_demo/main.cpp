@@ -51,6 +51,7 @@ constexpr std::pair<Key, const char*> kKeys[] = {
     {Key::Escape, "Escape"},
     {Key::Control, "Control"},
     {Key::Command, "Command"},
+    {Key::Shift, "Shift"},
 };
 constexpr std::pair<MouseButton, const char*> kButtons[] = {
     {MouseButton::Left, "left"}, {MouseButton::Right, "right"}, {MouseButton::Middle, "middle"}};

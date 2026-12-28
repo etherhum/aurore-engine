@@ -43,6 +43,8 @@ void draw_input_panel(const InputPanelView& view) {
     kit::text(std::format("jump  held {}  pressed {}  released {}   ({})", yes_no(latest.jump.held),
                           model.jump_presses(), model.jump_releases(),
                           action_device_text(model.jump_device())));
+    kit::text(std::format("run   held {}   ({})", yes_no(latest.run),
+                          action_device_text(model.run_device())));
     kit::separator();
 
     const input::ActionState& tick = view.last_tick;
@@ -51,6 +53,7 @@ void draw_input_panel(const InputPanelView& view) {
     kit::text(std::format("look  x {:+8.2f}  y {:+8.2f}", tick.look.x, tick.look.y));
     kit::text(std::format("jump  held {}  pressed {}  released {}", yes_no(tick.jump.held),
                           yes_no(tick.jump.pressed), yes_no(tick.jump.released)));
+    kit::text(std::format("run   held {}", yes_no(tick.run)));
 }
 
 } // namespace aurore::editor

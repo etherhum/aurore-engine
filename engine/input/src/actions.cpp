@@ -77,6 +77,7 @@ ActionState resolve_keyboard_mouse(const InputState& state) noexcept {
     actions.jump = ButtonAction{.held = state.is_down(Key::Space),
                                 .pressed = state.was_pressed(Key::Space),
                                 .released = state.was_released(Key::Space)};
+    actions.run = state.is_down(Key::Shift);
     return actions;
 }
 
@@ -108,6 +109,7 @@ ActionState resolve_gamepad(const InputState& state, float frame_seconds) noexce
     actions.jump = ButtonAction{.held = state.is_gamepad_down(GamepadButton::South),
                                 .pressed = state.was_gamepad_pressed(GamepadButton::South),
                                 .released = state.was_gamepad_released(GamepadButton::South)};
+    actions.run = state.is_gamepad_down(GamepadButton::East);
     return actions;
 }
 
@@ -117,6 +119,7 @@ ActionState combine(const ActionState& first, const ActionState& second) noexcep
         Axis2{.x = first.move.x + second.move.x, .y = first.move.y + second.move.y});
     combined.look = Axis2{.x = first.look.x + second.look.x, .y = first.look.y + second.look.y};
     combined.jump = combine_button(first.jump, second.jump);
+    combined.run = first.run || second.run;
     return combined;
 }
 
@@ -131,6 +134,7 @@ void TickActionBuffer::add_frame(const ActionState& frame) noexcept {
 ActionState TickActionBuffer::take_tick() noexcept {
     ActionState snapshot;
     snapshot.move = latest_.move;
+    snapshot.run = latest_.run;
     snapshot.look = pending_look_;
     snapshot.jump = ButtonAction{
         .held = latest_.jump.held, .pressed = pending_pressed_, .released = pending_released_};

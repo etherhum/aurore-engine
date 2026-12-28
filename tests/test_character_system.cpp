@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <bit>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
 #include <cstdint>
@@ -408,6 +409,164 @@ TEST_CASE("A spawned character walks at its speed, stops on release and is not f
         CHECK_THAT(walked.x - start.x, WithinAbs(-2.5, 0.1));
         CHECK_THAT(walked.z - start.z, WithinAbs(0.0, 1e-3));
     }
+}
+
+namespace {
+
+// A plane through (0, 30, 0), above the floor, that rises toward -Z by `degrees`.
+void add_slope(Registry& registry, float degrees) {
+    const Quat turn = glm::angleAxis(degrees * kDegrees, Vec3{1.0F, 0.0F, 0.0F});
+    const Vec3 half_extents{30.0F, 0.5F, 30.0F};
+    const Entity slope =
+        add_box(registry, Vec3{0.0F, 30.0F, 0.0F} - turn * Vec3{0.0F, 0.5F, 0.0F}, half_extents);
+    registry.get<Transform>(slope).rotation = turn;
+}
+
+// The horizontal speed of each tick of a walk from rest on a slope.
+std::vector<float> speeds_on_slope(float degrees, const CharacterController& controller,
+                                   const std::vector<ActionState>& ticks) {
+    World world;
+    add_slope(world.registry, degrees);
+    const Entity player = add_character(world.registry, {0.0F, 30.05F, 0.0F}, "Player", controller);
+    world.start();
+    world.run({}, 20);
+    std::vector<float> speeds;
+    for (const ActionState& actions : ticks) {
+        const Vec3 before = world.feet(player);
+        world.tick(actions);
+        speeds.push_back(horizontal_length(world.feet(player) - before) / kTick);
+    }
+    return speeds;
+}
+
+ActionState running(float x, float y) {
+    ActionState actions = moving(x, y);
+    actions.run = true;
+    return actions;
+}
+
+} // namespace
+
+TEST_CASE(
+    "The input asks for the walking or the running speed, and a stick for every speed between",
+    "[character]") {
+    const CharacterController controller{.walk_speed = 2.0F, .run_speed = 6.0F};
+    const CharacterState grounded{.ground = GroundState::OnGround};
+    const auto speed = [&](const ActionState& actions) {
+        return horizontal_length(character_velocity(grounded, actions, controller, 0.0F));
+    };
+    CHECK_THAT(speed(moving(0.0F, 1.0F)), WithinAbs(2.0, 1e-5));
+    CHECK_THAT(speed(running(0.0F, 1.0F)), WithinAbs(6.0, 1e-5));
+    CHECK_THAT(speed(moving(0.0F, 0.25F)), WithinAbs(0.5, 1e-5));
+    CHECK_THAT(speed(running(0.6F, 0.0F)), WithinAbs(3.6, 1e-5));
+    CHECK(speed(running(0.0F, 0.0F)) == 0.0F);
+}
+
+TEST_CASE("An acceleration bounds each tick's change of speed, a third of it in the air",
+          "[character]") {
+    const CharacterController controller{.walk_speed = 3.0F, .acceleration = 12.0F};
+    constexpr float step = 12.0F * kTick;
+    CharacterState state{.ground = GroundState::OnGround};
+    CHECK_THAT(character_velocity(state, moving(0.0F, 1.0F), controller, 0.0F).z,
+               WithinAbs(-step, 1e-5));
+    // Closer than one step: exactly the speed asked for, starting as stopping.
+    state.velocity = {0.0F, 0.0F, -2.9F};
+    CHECK(character_velocity(state, moving(0.0F, 1.0F), controller, 0.0F).z == -3.0F);
+    state.velocity = {0.0F, 0.0F, -0.1F};
+    CHECK(character_velocity(state, {}, controller, 0.0F).z == 0.0F);
+    // A turn changes the velocity by one step, along the difference.
+    state.velocity = {0.0F, 0.0F, -3.0F};
+    const Vec3 turned = character_velocity(state, moving(1.0F, 0.0F), controller, 0.0F);
+    CHECK_THAT(horizontal_length(turned - state.velocity), WithinAbs(step, 1e-5));
+    CHECK_THAT(turned.x, WithinAbs(turned.z + 3.0F, 1e-5));
+
+    state = {.velocity = {0.0F, 2.0F, 0.0F}, .ground = GroundState::InAir};
+    CHECK_THAT(character_velocity(state, moving(0.0F, 1.0F), controller, 0.0F).z,
+               WithinAbs(-step * kCharacterAirControl, 1e-5));
+}
+
+TEST_CASE("A character reaches its speed and stops within the set time, on slopes too",
+          "[character]") {
+    const float degrees = GENERATE(0.0F, 15.0F, 30.0F, 40.0F);
+    const Vec3 way = GENERATE(Vec3{0.0F, 1.0F, 0.0F}, Vec3{0.0F, -1.0F, 0.0F},
+                              Vec3{1.0F, 0.0F, 0.0F}, Vec3{0.6F, 0.8F, 0.0F});
+    const bool run = GENERATE(false, true);
+    CAPTURE(degrees, way.x, way.y, run);
+    const CharacterController at_once{.walk_speed = 2.0F, .run_speed = 5.0F};
+    CharacterController controller = at_once;
+    controller.acceleration = 10.0F;
+    const float speed = run ? controller.run_speed : controller.walk_speed;
+    const auto set_ticks = static_cast<std::size_t>(std::ceil(speed / 10.0F / kTick));
+
+    const std::vector<ActionState> walk(60, run ? running(way.x, way.y) : moving(way.x, way.y));
+    std::vector<ActionState> ticks = walk;
+    ticks.resize(120); // then nothing
+    const std::vector<float> reference = speeds_on_slope(degrees, at_once, ticks);
+    const std::vector<float> speeds = speeds_on_slope(degrees, controller, ticks);
+    // The speed of a character that needs no time, reached no later than set, and not before.
+    const float full = reference[59];
+    CHECK_THAT(speeds[set_ticks - 1], WithinAbs(full, 0.03 * speed));
+    CHECK_THAT(speeds[59], WithinAbs(full, 0.01 * speed));
+    CHECK(speeds[set_ticks / 2] < 0.65F * full);
+    CHECK(speeds[60 + (set_ticks / 2)] > 0.35F * full);
+    CHECK_THAT(speeds[59 + set_ticks], WithinAbs(reference[119], 0.03 * speed));
+    CHECK_THAT(speeds[119], WithinAbs(reference[119], 1e-3));
+}
+
+TEST_CASE("An obstacle takes the speed of an accelerating character", "[character]") {
+    const CharacterController controller{.walk_speed = 5.0F, .acceleration = 10.0F};
+    World world;
+    const Entity player = add_character(world.registry, {0.0F, 0.0F, 0.0F}, "Player", controller);
+
+    SECTION("a wall stops it, and it starts again from rest") {
+        add_box(world.registry, {0.0F, 1.0F, -3.5F}, {10.0F, 1.0F, 0.5F}); // its face at z = -3
+        world.start();
+        world.run(moving(0.0F, 1.0F), 120);
+        const Vec3 stopped = world.feet(player);
+        CHECK(stopped.z > -3.0F);
+        world.tick(moving(0.0F, -1.0F));
+        world.tick(moving(0.0F, -1.0F));
+        const float back = world.feet(player).z - stopped.z;
+        CHECK(back > 0.0F);
+        CHECK(back < 0.02F);
+    }
+    SECTION("along a wall it keeps the speed beside it") {
+        add_box(world.registry, {0.0F, 1.0F, -3.5F}, {15.0F, 1.0F, 0.5F});
+        world.start();
+        world.run(moving(0.6F, 0.8F), 119);
+        const Vec3 before = world.feet(player);
+        world.tick(moving(0.6F, 0.8F));
+        CHECK_THAT((world.feet(player).x - before.x) / kTick, WithinAbs(3.0, 0.1));
+    }
+}
+
+TEST_CASE(
+    "Small steps do not slow an accelerating character, and a crate only makes it start again",
+    "[character]") {
+    const bool crate = GENERATE(false, true);
+    CAPTURE(crate);
+    const auto walked = [&](float acceleration) {
+        World world;
+        const Entity player =
+            add_character(world.registry, {0.0F, 0.0F, 0.0F}, "Player",
+                          CharacterController{.walk_speed = 5.0F, .acceleration = acceleration});
+        for (int i = 0; i < 10 && !crate; ++i) {
+            const float top = 0.2F * static_cast<float>(i + 1);
+            add_box(world.registry, {0.0F, 0.5F * top, -4.0F - (0.5F * static_cast<float>(i))},
+                    {2.0F, 0.5F * top, 0.25F});
+        }
+        if (crate) {
+            add_box(world.registry, {0.0F, 0.5F, -4.0F}, {0.5F, 0.5F, 0.5F}, MotionType::Dynamic);
+        }
+        world.start();
+        world.run(moving(0.0F, 1.0F), 110);
+        return -world.feet(player).z;
+    };
+    // Up to 5 m/s at 10 m/s^2 it covers 1.25 m less. The crate stops it, so it starts twice.
+    const float start = 1.25F;
+    const float lost = walked(0.0F) - walked(10.0F);
+    CHECK(lost > start - 0.2F);
+    CHECK(lost < (crate ? 2.0F * start : start + 0.2F));
 }
 
 TEST_CASE("A character jumps to its height only from the ground, once per press, and lands",

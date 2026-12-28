@@ -33,12 +33,14 @@ struct ActionState {
     // (sensitivity) belongs to the camera.
     Axis2 look;
     ButtonAction jump;
+    // Held to run (ADR-0057 Decision 6). A state like `move`: nothing needs its edges.
+    bool run = false;
 };
 
 // Resolves the fixed default keyboard and mouse bindings (ADR-0027 section
 // 4) from one platform snapshot: `move` from W/A/S/D (opposite keys
 // cancel, diagonals normalized to length 1), `look` from the relative
-// mouse motion, `jump` from Space. Pure: same snapshot, same actions.
+// mouse motion, `jump` from Space, `run` from either Shift. Pure: same snapshot, same actions.
 [[nodiscard]] ActionState resolve_keyboard_mouse(const platform::InputState& state) noexcept;
 
 // The stick dead zone (spec R3, ADR-0027 section 2): a stick deflected less
@@ -61,7 +63,7 @@ inline constexpr float kStickLookCountsPerSecond = 1000.0F;
 // (both through kStickDeadZone; look integrated over `frame_seconds` at
 // kStickLookCountsPerSecond, a non-finite or negative duration counting as
 // 0 and a longer one as 0.25 s like the tick clock), `jump` from the south
-// face button. A disconnected gamepad resolves to no action.
+// face button, `run` from the east one. A disconnected gamepad resolves to no action.
 [[nodiscard]] ActionState resolve_gamepad(const platform::InputState& state,
                                           float frame_seconds) noexcept;
 
@@ -70,13 +72,13 @@ inline constexpr float kStickLookCountsPerSecond = 1000.0F;
 // length 1, `look` the sum. `jump` is held while either device holds it; it
 // reads pressed when it starts from neither device holding it and released
 // when the last holder lets go. A device with no jump activity leaves the
-// other's jump unchanged.
+// other's jump unchanged. `run` is held while either device holds it.
 [[nodiscard]] ActionState combine(const ActionState& first, const ActionState& second) noexcept;
 
 // Turns per-frame actions into per-tick snapshots (spec R5, ADR-0027 section 5). Frames and
 // fixed ticks do not line up: a frame may run zero, one or several ticks. The owner adds every
 // frame's actions, then takes one snapshot for each tick the frame runs:
-// - `move` and `jump.held` are states: every tick reads the latest frame's value;
+// - `move`, `run` and `jump.held` are states: every tick reads the latest frame's value;
 // - `jump.pressed`/`released` are edges: each reaches exactly one tick, the first taken after
 //   the frame that saw it, even when a press starts and ends between two ticks;
 // - `look` is a delta: the motion added since the previous tick goes to the next tick only, so

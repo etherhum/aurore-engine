@@ -89,7 +89,7 @@ Scenario load_scenario(const std::filesystem::path& file, const std::filesystem:
             }
         }
         const auto actions = entry.value("input", Json::object());
-        fields(actions, {"move", "look", "jump"});
+        fields(actions, {"move", "look", "jump", "run"});
         auto& state = frame.actions;
         if (actions.contains("move")) {
             state.move = axis(actions.at("move"));
@@ -101,6 +101,7 @@ Scenario load_scenario(const std::filesystem::path& file, const std::filesystem:
             state.look = axis(actions.at("look"));
         }
         state.jump.held = actions.value("jump", false);
+        state.run = actions.value("run", false);
     }
     bool held = false;
     for (auto& frame : scenario.frames) {

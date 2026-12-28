@@ -222,10 +222,13 @@ TEST_CASE("Input panel model keeps the last device and jump edges", "[editor][pl
 
     FrameActions gamepad;
     gamepad.gamepad.move = {.x = 0.5F, .y = 0.0F};
+    gamepad.gamepad.run = true;
     gamepad.combined = gamepad.gamepad;
     model.add_frame(gamepad);
     REQUIRE(model.move_device() == ActionDevice::Gamepad);
     REQUIRE(model.look_device() == ActionDevice::KeyboardMouse);
+    REQUIRE(model.run_device() == ActionDevice::Gamepad);
+    REQUIRE(model.latest().run);
 
     model.clear();
     REQUIRE(model.move_device() == ActionDevice::None);

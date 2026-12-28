@@ -37,11 +37,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `core` | glm, nlohmann_json; private: enkiTS, spdlog | 19 | 1731 | 18k |
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
-| `input` | core, platform_common | 2 | 247 | 3k |
+| `input` | core, platform_common | 2 | 253 | 3k |
 | `lighting` | core, gpu_layouts, rhi, render_graph | 11 | 2735 | 38k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
-| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2531 | 26k |
+| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2543 | 26k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1779 | 21k |
@@ -50,7 +50,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 58 | 10725 | 144k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
-| `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
+| `simulation` | ecs, world, physics, input | 10 | 1528 | 18k |
 | `stb_image` | - | 1 | 7 | <1k |
 | `world` | core, ecs, physics_types | 26 | 3023 | 37k |
 
@@ -58,10 +58,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 207 | 29788 | 358k |
+| `editor/` | 207 | 29802 | 358k |
 | `tools/` | 38 | 4144 | 47k |
-| `samples/` | 6 | 1943 | 27k |
-| `tests/` | 247 | 77001 | 978k |
+| `samples/` | 6 | 1944 | 27k |
+| `tests/` | 247 | 77207 | 980k |
 | `shaders/` | 101 | 7910 | 103k |
 
 ### Most-included project headers

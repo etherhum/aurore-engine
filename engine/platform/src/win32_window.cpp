@@ -60,6 +60,8 @@ Key key_from_vk(WPARAM vk) {
         return Key::P;
     case VK_CONTROL:
         return Key::Control;
+    case VK_SHIFT:
+        return Key::Shift;
     default:
         return Key::Unknown;
     }

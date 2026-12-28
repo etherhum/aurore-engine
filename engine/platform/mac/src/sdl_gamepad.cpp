@@ -71,6 +71,8 @@ GamepadReading SdlGamepads::poll(bool foreground) const {
     set_axis(GamepadAxis::RightY, SDL_GAMEPAD_AXIS_RIGHTY, -1.0F);
     reading.buttons[static_cast<std::size_t>(GamepadButton::South)] =
         SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_SOUTH);
+    reading.buttons[static_cast<std::size_t>(GamepadButton::East)] =
+        SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_EAST);
     return reading;
 }
 

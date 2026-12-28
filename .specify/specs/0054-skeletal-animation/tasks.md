@@ -67,7 +67,7 @@ Status: APPROVED
   `golden compare` on 978ba5a3, fifteen cases passed: grass 143, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical. The two speeds have no effect before T005, and Play holds the idle until T006. CI refused 57681885: clang on Windows rejects an `Animator` that names only some clips. Its members now have initializers; the 22 changed sources compile with that warning in clang 20, the same CTest labels pass 1230/1230 again and `scripts/dev.sh tidy` passes. Not run: Windows and the sanitizers (CI).
   PR: https://github.com/etherhum/aurore-engine/pull/103
 
-- [ ] T005 — Walk, run and accelerate.
+- [~] T005 — Walk, run and accelerate.
   Weight: heavy
   Host: any
   Depends on: T004

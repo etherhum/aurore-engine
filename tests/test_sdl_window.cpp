@@ -87,8 +87,8 @@ public:
     void axis(SDL_GamepadAxis axis, Sint16 value) {
         REQUIRE(SDL_SetJoystickVirtualAxis(joystick_, axis, value));
     }
-    void south(bool down) {
-        REQUIRE(SDL_SetJoystickVirtualButton(joystick_, SDL_GAMEPAD_BUTTON_SOUTH, down));
+    void button(SDL_GamepadButton button, bool down) {
+        REQUIRE(SDL_SetJoystickVirtualButton(joystick_, button, down));
     }
     void unplug() {
         if (joystick_ != nullptr) {
@@ -258,13 +258,17 @@ TEST_CASE("The Mac window follows gamepads as they come and go", "[platform][sdl
     first.axis(SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX);
     first.axis(SDL_GAMEPAD_AXIS_LEFTY, SDL_JOYSTICK_AXIS_MIN); // pushed away from the player
     first.axis(SDL_GAMEPAD_AXIS_RIGHTY, 16384);
-    first.south(true);
+    first.button(SDL_GAMEPAD_BUTTON_SOUTH, true);
     test.pump();
     const InputState& state = test.input.state();
     CHECK(state.gamepad_axis(GamepadAxis::LeftX) == 1.0F);
     CHECK(state.gamepad_axis(GamepadAxis::LeftY) == 1.0F);
     CHECK(state.gamepad_axis(GamepadAxis::RightY) == Catch::Approx(-0.5F).margin(0.001));
     CHECK(state.was_gamepad_pressed(GamepadButton::South));
+    CHECK_FALSE(state.is_gamepad_down(GamepadButton::East));
+    first.button(SDL_GAMEPAD_BUTTON_EAST, true);
+    test.pump();
+    CHECK(state.was_gamepad_pressed(GamepadButton::East));
 
     // A second pad takes over when it is used, not when it is plugged in.
     VirtualGamepad second;

@@ -117,6 +117,9 @@ public:
     [[nodiscard]] ActionDevice jump_device() const noexcept {
         return jump_device_;
     }
+    [[nodiscard]] ActionDevice run_device() const noexcept {
+        return run_device_;
+    }
     [[nodiscard]] std::uint32_t jump_presses() const noexcept {
         return jump_presses_;
     }
@@ -129,6 +132,7 @@ private:
     ActionDevice move_device_ = ActionDevice::None;
     ActionDevice look_device_ = ActionDevice::None;
     ActionDevice jump_device_ = ActionDevice::None;
+    ActionDevice run_device_ = ActionDevice::None;
     std::uint32_t jump_presses_ = 0;
     std::uint32_t jump_releases_ = 0;
 };

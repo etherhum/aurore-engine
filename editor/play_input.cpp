@@ -119,6 +119,12 @@ void InputPanelModel::add_frame(const FrameActions& frame) noexcept {
     if (is_jumping(frame.gamepad.jump)) {
         jump_device_ = ActionDevice::Gamepad;
     }
+    if (frame.keyboard_mouse.run) {
+        run_device_ = ActionDevice::KeyboardMouse;
+    }
+    if (frame.gamepad.run) {
+        run_device_ = ActionDevice::Gamepad;
+    }
     if (frame.combined.jump.pressed) {
         ++jump_presses_;
     }
