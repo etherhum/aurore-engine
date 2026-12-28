@@ -5,6 +5,8 @@
 #include <aurore/world/hierarchy_components.hpp>
 #include <aurore/world/world_transform.hpp>
 
+#include <algorithm>
+
 #include "demo_color.hpp"
 
 namespace aurore::editor {
@@ -91,6 +93,21 @@ void collect_scene_draws(ecs::Registry& registry, const editor::SceneAssets& ass
     }
 }
 
+const PosedModel* pose_of(const ecs::Registry& registry, std::span<const PosedModel> models,
+                          ecs::Entity entity) {
+    if (models.empty() || !registry.valid(entity) || !registry.has<world::MeshRenderer>(entity)) {
+        return nullptr;
+    }
+    const core::AssetId mesh = registry.get<world::MeshRenderer>(entity).mesh;
+    const ecs::Entity parent = registry.has<world::Parent>(entity)
+                                   ? registry.get<world::Parent>(entity).parent
+                                   : ecs::kNullEntity;
+    const auto found = std::ranges::find_if(models, [&](const PosedModel& model) {
+        return model.mesh == mesh && (model.entity == entity || model.entity == parent);
+    });
+    return found != models.end() ? &*found : nullptr;
+}
+
 void pose_scene_draws(const ecs::Registry& registry, const editor::SceneAssets& assets,
                       std::span<const PosedModel> models, std::vector<scene_renderer::Draw>& draws,
                       std::vector<scene_renderer::SkinnedMesh>& skinned) {
@@ -111,14 +128,11 @@ void pose_scene_draws(const ecs::Registry& registry, const editor::SceneAssets& 
         for (scene_renderer::Draw& draw : draws) {
             const ecs::Entity entity{.index = draw.entity_index,
                                      .generation = draw.entity_generation};
-            if (!(draw.position_buffer == mesh->vertex_buffer) || !registry.valid(entity)) {
-                continue;
-            }
-            const bool part = registry.has<world::Parent>(entity) &&
-                              registry.get<world::Parent>(entity).parent == model.entity;
-            if (entity == model.entity || part) {
+            if (pose_of(registry, models, entity) == &model) {
                 draw.skinned = index;
-                draw.bounds = {};
+                draw.bounds = {.min = model.bounds.min,
+                               .max = model.bounds.max,
+                               .valid = !model.bounds.empty()};
             }
         }
     }

@@ -138,28 +138,42 @@ void CoverFeature::prepare(FrameView& frame, const FrameInput& input) {
     if (!ensure_map(size)) {
         return;
     }
-    content_ = content_of(frame, input);
+    shown_ = shown_in(frame, input);
+    Content& content = shown_.content;
     frame.ground_active =
         ensure_ground(size, input.particles != nullptr && input.particles->leaves > 0.0F &&
                                 input.vegetation != nullptr);
-    content_.ground = frame.ground_active;
-    params_ = make_cover_params(content_.center, size);
+    content.ground = frame.ground_active;
+    params_ = make_cover_params(content.center, size);
     params_.wetness = wetness_;
     frame.stats.cover_active = true;
-    if (drawn_ != content_) {
+    if (is_due()) {
         frame.stats.cover_drawn = true;
-        frame.above = AboveView{.view_projection = cover_view_projection(content_.center),
+        frame.above = AboveView{.view_projection = cover_view_projection(content.center),
                                 .texel_size = kCoverExtent / static_cast<float>(size)};
     }
 }
 
-CoverFeature::Content CoverFeature::content_of(FrameView& frame, const FrameInput& input) const {
-    Content content;
-    content.center = cover_center(drawn_.has_value() ? std::optional(drawn_->center) : std::nullopt,
-                                  frame.camera.position);
+bool CoverFeature::is_due() const {
+    if (!drawn_.has_value() || drawn_->content != shown_.content) {
+        return true;
+    }
+    const double elapsed = shown_.seconds - drawn_->seconds;
+    // A clock that went back tells nothing about the time that passed.
+    return drawn_->pose != shown_.pose && (elapsed < 0.0 || elapsed >= kCoverPoseSeconds);
+}
+
+CoverFeature::Shown CoverFeature::shown_in(FrameView& frame, const FrameInput& input) const {
+    Shown shown;
+    shown.seconds = std::isfinite(input.time_seconds) ? input.time_seconds : 0.0;
+    Content& content = shown.content;
+    content.center =
+        cover_center(drawn_.has_value() ? std::optional(drawn_->content.center) : std::nullopt,
+                     frame.camera.position);
     content.quality = frame.quality;
     const core::Mat4 view_projection = cover_view_projection(content.center);
     bool masked = false;
+    std::uint32_t posed = kNotSkinned; // the parts of a model follow each other
     for (std::size_t i = 0; i < frame.plan.draws.size(); ++i) {
         const Draw& draw = frame.plan.draws[i];
         // The editor's own markers cast no shadow, and nothing lands on them.
@@ -178,6 +192,11 @@ CoverFeature::Content CoverFeature::content_of(FrameView& frame, const FrameInpu
              .material_index = draw.alpha_masked ? draw.material_index : 0U,
              .texture_index = draw.alpha_masked ? draw.bindless_texture_index : 0U,
              .model = draw.model});
+        if (draw.skinned != posed && draw.skinned < input.skinned.size()) {
+            posed = draw.skinned;
+            const std::span<const core::Mat4> joints = input.skinned[posed].joints;
+            shown.pose.insert(shown.pose.end(), joints.begin(), joints.end());
+        }
     }
     if (input.terrain != nullptr) {
         content.terrain_translation = input.terrain->translation;
@@ -196,7 +215,7 @@ CoverFeature::Content CoverFeature::content_of(FrameView& frame, const FrameInpu
         const std::span<const std::byte> bytes = std::as_bytes(input.materials);
         content.materials.assign(bytes.begin(), bytes.end());
     }
-    return content;
+    return shown;
 }
 
 void CoverFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
@@ -219,7 +238,7 @@ void CoverFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
                           draw_solid(cmd);
                           draw_plants(cmd);
                           map_.written = true;
-                          drawn_ = content_;
+                          drawn_ = shown_;
                       }};
     read_generated_instances(pass, textures);
     read_moved_vertices(pass, textures);

@@ -1,6 +1,8 @@
 // The import of skinned glTF models: skeleton, weights and clips (spec 0054 T001, ADR-0057).
 
+#include <aurore/animation/bounds.hpp>
 #include <aurore/animation/clip.hpp>
+#include <aurore/animation/sampling.hpp>
 #include <aurore/animation/skeleton.hpp>
 #include <aurore/assets/gltf_mesh_importer.hpp>
 #include <aurore/assets/plant_versions.hpp>
@@ -504,4 +506,45 @@ TEST_CASE("the committed character imports whole", "[assets][import][skin][conte
         farthest = std::max(farthest, glm::length(at_rest(model, v) - position(model, v)));
     }
     CHECK(farthest < 0.001F);
+}
+
+TEST_CASE("the bounds of the character hold every vertex in all clips",
+          "[assets][animation][skin][content]") {
+    namespace animation = aurore::animation;
+    const auto file = std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) / "Assets" / "Characters" /
+                      "Mannequin" / "UAL1_Standard.glb";
+    const ImportedModel model = import_gltf_mesh(file);
+    constexpr float kRounding = 1e-4F; // m
+    float outside = 0.0F;
+    float loosest = 0.0F;
+    for (const animation::Clip& clip : model.clips) {
+        for (const float part : {0.0F, 0.3F, 0.6F, 1.0F}) {
+            const std::vector<aurore::core::Mat4> joints = animation::skin_matrices(
+                model.skeleton, animation::sample(model.skeleton, clip, part * clip.duration));
+            const animation::Box bounds = animation::moved_bounds(model.skeleton, joints);
+            REQUIRE_FALSE(bounds.empty());
+            animation::Box exact;
+            for (std::size_t v = 0; v < model.mesh.skin.size(); ++v) {
+                const aurore::assets::MeshSkinVertex& skin = model.mesh.skin[v];
+                const glm::vec4 stored(position(model, v), 1.0F);
+                aurore::core::Vec3 moved{0.0F};
+                for (std::size_t i = 0; i < 4; ++i) {
+                    if (skin.weights[i] > 0.0F) {
+                        moved +=
+                            skin.weights[i] * aurore::core::Vec3(joints[skin.joints[i]] * stored);
+                    }
+                }
+                exact.add(moved);
+            }
+            for (int axis = 0; axis < 3; ++axis) {
+                outside = std::max({outside, bounds.min[axis] - exact.min[axis],
+                                    exact.max[axis] - bounds.max[axis]});
+                loosest = std::max({loosest, exact.min[axis] - bounds.min[axis],
+                                    bounds.max[axis] - exact.max[axis]});
+            }
+        }
+    }
+    CAPTURE(outside, loosest);
+    CHECK(outside < kRounding);
+    CHECK(loosest < 0.25F); // close enough to cull with
 }

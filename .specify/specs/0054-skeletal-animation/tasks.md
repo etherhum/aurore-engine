@@ -39,7 +39,7 @@ Status: APPROVED
   `golden compare`, fifteen cases passed: grass 141, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical, only the known import warnings. Not run: the second comparison with shader validation, Windows and clang-tidy (the last two in CI).
   PR: https://github.com/etherhum/aurore-engine/pull/101
 
-- [ ] T003 — Fit it into the scene.
+- [x] T003 — Fit it into the scene.
   Weight: heavy
   Host: mac
   Depends on: T002
@@ -48,6 +48,10 @@ Status: APPROVED
   Read: engine/scene_renderer/src/features/cover_feature.cpp, engine/scene_renderer/src/features/shadow_feature.cpp, engine/scene_renderer/src/scene_logic.cpp (cull_draws), editor/frame_selection.cpp, editor/viewport_pick.cpp.
   Acceptance: The bounds contain every moved vertex in all clips. A raised arm casts its shadow, can be clicked and does not vanish at the edge of the view. Rain stops on the moved body and wets it, and fog covers it. At rest the map from above is drawn at most ten times per second.
   Validation: M with -L animation, -L scene_renderer and -L editor, MG, U, P.
+  Evidence: M2 Pro, 2026-12-28, bcb4570e, macos-debug: CTest `editor` 798/798, `animation|scene_renderer|assets` 588/589 (the new map test lacked real buffers), then `animation|scene_renderer` 296/296 with it fixed. The bounds hold every vertex of the 43 clips at four times each and are at most 15 cm looser than the exact box. A changing pose draws the map 8 to 10 times in a second. `aurore_gpu_tests "[gpu][skinning]"` 2/2 with shader validation: the entity id that a click reads and the height in the map are where the joints put the mesh, and not where it is stored.
+  U: one editor session on a copy, shader validation on, no validation message: a raised arm casts its shadow and stays at the edge of the view, framing goes from 0.91 m standing to 0.12 m lying, rain makes the body shine, fog covers it. No click by hand in the view; the dry ground under an arm was too faint to judge by eye, so the GPU case stands for it.
+  `golden compare`, fifteen cases passed: foliage 2, grass 144, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical, only the known import warnings. Not run: the second comparison with shader validation, Windows.
+  PR: https://github.com/etherhum/aurore-engine/pull/102
 
 - [ ] T004 — Save the animator and the new speeds.
   Weight: heavy

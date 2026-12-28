@@ -36,12 +36,14 @@ struct WorldBox {
     return corners;
 }
 
-// The corners of the mesh that the entity draws. The bounds are those of its sub-mesh; an entity
+// The corners of the mesh that the entity draws. The bounds are those of its sub-mesh, or of the
+// whole model in a pose; an entity
 // whose first_index selects none, or whose asset is not loaded, has none. nullopt too when a corner
 // is not finite (a corrupt transform), so that it does not poison a union.
 [[nodiscard]] std::optional<BoxCorners> mesh_corners(const ecs::Registry& registry,
                                                      const editor::SceneAssets& scene_assets,
-                                                     ecs::Entity entity) {
+                                                     ecs::Entity entity,
+                                                     std::span<const PosedModel> poses) {
     if (!registry.has<world::MeshRenderer>(entity)) {
         return std::nullopt;
     }
@@ -53,7 +55,10 @@ struct WorldBox {
         return std::nullopt;
     }
     const core::Mat4& world = registry.get<world::WorldTransform>(entity).matrix;
-    BoxCorners corners = corners_of(sub_mesh->bounds.min, sub_mesh->bounds.max);
+    const PosedModel* const pose = pose_of(registry, poses, entity);
+    BoxCorners corners = pose != nullptr && !pose->bounds.empty()
+                             ? corners_of(pose->bounds.min, pose->bounds.max)
+                             : corners_of(sub_mesh->bounds.min, sub_mesh->bounds.max);
     for (core::Vec3& corner : corners) {
         corner = core::Vec3(world * glm::vec4(corner, 1.0F));
         if (!core::is_finite(corner)) {
@@ -80,7 +85,8 @@ void add(WorldBox& box, std::span<const core::Vec3> points) {
 // reaches below an entity lacking a Transform. `seen` guards a malformed hierarchy
 // (KI-0016: drag-drop can currently create a parent cycle) against endless traversal.
 [[nodiscard]] WorldBox subtree_box(const ecs::Registry& registry,
-                                   const editor::SceneAssets& scene_assets, ecs::Entity root) {
+                                   const editor::SceneAssets& scene_assets, ecs::Entity root,
+                                   std::span<const PosedModel> poses) {
     WorldBox box;
     std::vector<ecs::Entity> pending{root};
     std::unordered_set<std::uint64_t> seen;
@@ -91,7 +97,7 @@ void add(WorldBox& box, std::span<const core::Vec3> points) {
             !seen.insert(entity_key(entity)).second) {
             continue;
         }
-        if (const auto corners = mesh_corners(registry, scene_assets, entity)) {
+        if (const auto corners = mesh_corners(registry, scene_assets, entity, poses)) {
             add(box, *corners);
         }
         if (registry.has<world::Children>(entity)) {
@@ -140,14 +146,15 @@ struct Sphere {
 
 std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
                                      const editor::SceneAssets& scene_assets, ecs::Entity entity,
-                                     const FrameCamera& camera) {
-    return frame_entities(registry, scene_assets, std::span(&entity, 1), camera);
+                                     const FrameCamera& camera, std::span<const PosedModel> poses) {
+    return frame_entities(registry, scene_assets, std::span(&entity, 1), camera, poses);
 }
 
 std::optional<FrameFit> frame_entities(const ecs::Registry& registry,
                                        const editor::SceneAssets& scene_assets,
                                        std::span<const ecs::Entity> entities,
-                                       const FrameCamera& camera) {
+                                       const FrameCamera& camera,
+                                       std::span<const PosedModel> poses) {
     WorldBox all;
     std::optional<FrameFit> fit;
     std::size_t framed = 0;
@@ -155,7 +162,7 @@ std::optional<FrameFit> frame_entities(const ecs::Registry& registry,
         if (!registry.valid(entity) || !registry.has<world::WorldTransform>(entity)) {
             continue;
         }
-        const WorldBox box = subtree_box(registry, scene_assets, entity);
+        const WorldBox box = subtree_box(registry, scene_assets, entity, poses);
         const Sphere sphere = entity_sphere(registry, box, entity);
         const std::optional<FrameFit> own = fit_sphere(sphere.center, sphere.radius, camera);
         if (!own) {
@@ -176,15 +183,15 @@ std::optional<FrameFit> frame_entities(const ecs::Registry& registry,
 }
 
 std::optional<BoxCorners> selection_box(const ecs::Registry& registry,
-                                        const editor::SceneAssets& scene_assets,
-                                        ecs::Entity entity) {
+                                        const editor::SceneAssets& scene_assets, ecs::Entity entity,
+                                        std::span<const PosedModel> poses) {
     if (!registry.valid(entity) || !registry.has<world::WorldTransform>(entity)) {
         return std::nullopt;
     }
-    if (const auto corners = mesh_corners(registry, scene_assets, entity)) {
+    if (const auto corners = mesh_corners(registry, scene_assets, entity, poses)) {
         return corners;
     }
-    if (const WorldBox box = subtree_box(registry, scene_assets, entity); box.any) {
+    if (const WorldBox box = subtree_box(registry, scene_assets, entity, poses); box.any) {
         return corners_of(box.min, box.max);
     }
     const core::Vec3 center(registry.get<world::WorldTransform>(entity).matrix[3]);

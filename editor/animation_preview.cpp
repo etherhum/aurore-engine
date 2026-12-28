@@ -1,5 +1,6 @@
 #include "animation_preview.hpp"
 
+#include <aurore/animation/bounds.hpp>
 #include <aurore/animation/sampling.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/world/components.hpp>
@@ -112,12 +113,14 @@ std::vector<PosedModel> AnimationPreview::poses(const ecs::Registry& registry,
         if (clip == nullptr || !registry.valid(shown.model.entity)) {
             continue;
         }
-        poses.push_back(
-            {.entity = shown.model.entity,
-             .mesh = shown.model.mesh,
-             .joints = animation::skin_matrices(
-                 *animation.skeleton,
-                 animation::sample(*animation.skeleton, *clip, time_of(shown, clip->duration)))});
+        const animation::Skeleton& skeleton = *animation.skeleton;
+        std::vector<core::Mat4> joints = animation::skin_matrices(
+            skeleton, animation::sample(skeleton, *clip, time_of(shown, clip->duration)));
+        const animation::Box bounds = animation::moved_bounds(skeleton, joints);
+        poses.push_back({.entity = shown.model.entity,
+                         .mesh = shown.model.mesh,
+                         .joints = std::move(joints),
+                         .bounds = bounds});
     }
     return poses;
 }

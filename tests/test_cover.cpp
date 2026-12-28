@@ -5,6 +5,7 @@
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -180,6 +181,59 @@ TEST_CASE("the map from above is drawn again only when it moves or its content c
         REQUIRE_FALSE(renderer.set_quality(quality_profile(QualityLevel::Low)).has_value());
     }
     CHECK(f.run(renderer) == 1);
+    CHECK(f.run(renderer) == 0);
+}
+
+TEST_CASE("a pose draws the map from above again at most ten times per second",
+          "[scene_renderer][cover][animation]") {
+    Fixture f;
+    SceneRenderer renderer(f.device, Fixture::desc());
+    std::array joints{core::Mat4{1.0F}};
+    const auto stream = [&] {
+        return f.device.create_buffer({.size = 4096, .usage = rhi::BufferUsage::StorageBuffer});
+    };
+    const std::array skinned{SkinnedMesh{.key = 1,
+                                         .position_buffer = stream(),
+                                         .attribute_buffer = stream(),
+                                         .weight_buffer = stream(),
+                                         .vertex_count = 24,
+                                         .joints = joints}};
+    f.draws[0].skinned = 0;
+    f.input.skinned = skinned;
+    f.input.time_seconds = 5.0;
+    CHECK(f.run(renderer) == 1);
+    CHECK(f.run(renderer) == 0); // the same pose
+
+    int drawn = 0;
+    for (int frame = 1; frame <= 64; ++frame) { // a second
+        f.input.time_seconds = 5.0 + (frame / 64.0);
+        joints[0][3].y = static_cast<float>(frame);
+        drawn += f.run(renderer);
+    }
+    CHECK(drawn <= 10);
+    CHECK(drawn >= 8);
+
+    // The pose it stops in is drawn too, and a change of anything else does not wait.
+    f.input.time_seconds = 8.0;
+    CHECK(f.run(renderer) == 1);
+    f.input.time_seconds = 9.0;
+    CHECK(f.run(renderer) == 0);
+    joints[0][3].y = 1.0F;
+    CHECK(f.run(renderer) == 1);
+    joints[0][3].y = 2.0F;
+    CHECK(f.run(renderer) == 0);
+    f.draws[0].model = glm::translate(core::Mat4{1.0F}, {5.0F, 1.0F, 0.0F});
+    CHECK(f.run(renderer) == 1);
+    joints[0][3].y = 3.0F;
+    f.input.time_seconds = 2.0; // the clock of another scene
+    CHECK(f.run(renderer) == 1);
+
+    // Far from the camera no pose matters.
+    f.draws[0] = box_at({500.0F, 0.0F, 0.0F});
+    f.draws[0].skinned = 0;
+    CHECK(f.run(renderer) == 1);
+    joints[0][3].y = 4.0F;
+    f.input.time_seconds = 4.0;
     CHECK(f.run(renderer) == 0);
 }
 

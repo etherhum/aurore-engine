@@ -9,6 +9,7 @@
 #include <span>
 
 #include "scene_assets.hpp"
+#include "scene_draws.hpp"
 
 namespace aurore::editor {
 
@@ -63,7 +64,8 @@ struct FrameFit {
 // Frames `entity` and its descendants. Every valid mesh bound in the subtree
 // contributes the world-space box of its eight local corners (through the current
 // WorldTransform, so rotation, non-uniform and reflected scale are all covered
-// conservatively); the fit is the sphere around the union box. A subtree without any
+// conservatively); the fit is the sphere around the union box. A mesh that one of `poses` moves has
+// the bounds of that pose. A subtree without any
 // valid bounds centres on the entity's world position with kFrameFallbackRadius, or, for a
 // point light, with its range as the radius (ADR-0020 section 7).
 //
@@ -73,14 +75,16 @@ struct FrameFit {
 // world::propagate_world_transforms(), on the frame being framed.
 [[nodiscard]] std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
                                                    const editor::SceneAssets& scene_assets,
-                                                   ecs::Entity entity, const FrameCamera& camera);
+                                                   ecs::Entity entity, const FrameCamera& camera,
+                                                   std::span<const PosedModel> poses = {});
 
 // Frames several entities, each as above: the sphere around all their boxes. An entity that
 // frame_entity refuses is left out; nullopt when none is left. One entity gives frame_entity's fit.
 [[nodiscard]] std::optional<FrameFit> frame_entities(const ecs::Registry& registry,
                                                      const editor::SceneAssets& scene_assets,
                                                      std::span<const ecs::Entity> entities,
-                                                     const FrameCamera& camera);
+                                                     const FrameCamera& camera,
+                                                     std::span<const PosedModel> poses = {});
 
 // The box that marks a selected entity in the view, by its world-space corners: bit 0 of the index
 // is the far side on x, bit 1 on y and bit 2 on z. That of its mesh, turned with it; without a mesh
@@ -90,6 +94,7 @@ using BoxCorners = std::array<core::Vec3, 8>;
 inline constexpr float kPointBoxHalfSize = 0.15F;
 [[nodiscard]] std::optional<BoxCorners> selection_box(const ecs::Registry& registry,
                                                       const editor::SceneAssets& scene_assets,
-                                                      ecs::Entity entity);
+                                                      ecs::Entity entity,
+                                                      std::span<const PosedModel> poses = {});
 
 } // namespace aurore::editor

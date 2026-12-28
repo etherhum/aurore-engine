@@ -2,6 +2,7 @@
 
 // engine/animation - the joints of a skinned model (ADR-0057). It knows no entity, file or GPU.
 
+#include <aurore/animation/bounds.hpp>
 #include <aurore/core/math.hpp>
 
 #include <cstddef>
@@ -31,6 +32,7 @@ struct Joint {
     // From the model's space to the joint's, for the pose in which the mesh is stored: the matrix
     // of the moved joint times this one moves a vertex. Identity for a joint without vertices.
     core::Mat4 inverse_bind{1.0F};
+    Box vertices{}; // around the stored vertices that it moves, in the model's space
 };
 
 // The nodes of the file above the skeleton are joints too, so that a scale up there still counts.

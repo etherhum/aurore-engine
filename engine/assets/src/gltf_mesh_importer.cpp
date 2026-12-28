@@ -1039,6 +1039,19 @@ ParsedModel parse_model(const std::filesystem::path& path, const std::vector<std
     return parsed;
 }
 
+// The box of each joint around the vertices of `mesh` that it moves.
+void add_joint_boxes(const MeshData& mesh, animation::Skeleton& skeleton) {
+    for (std::size_t v = 0; v < mesh.skin.size(); ++v) {
+        const auto& [x, y, z] = mesh.positions[v];
+        const MeshSkinVertex& skin = mesh.skin[v];
+        for (std::size_t i = 0; i < std::size(skin.weights); ++i) {
+            if (skin.weights[i] > 0.0F) {
+                skeleton.joints[skin.joints[i]].vertices.add({x, y, z});
+            }
+        }
+    }
+}
+
 } // namespace
 
 ImportedModel import_gltf_mesh(const std::filesystem::path& path) {
@@ -1054,6 +1067,7 @@ ImportedModel import_gltf_mesh(const std::filesystem::path& path) {
     result.mesh.sub_meshes = std::move(geometry.sub_meshes);
     result.nodes = std::move(parsed.nodes);
     result.skeleton = std::move(parsed.skeleton);
+    add_joint_boxes(result.mesh, result.skeleton);
     result.clips = std::move(parsed.clips);
     result.warnings = std::move(parsed.warnings);
 
