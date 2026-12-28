@@ -14,9 +14,9 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0025-spotlights
 - Task: 0025:T005
 - Execution host: mac
-- Phase: implementation
+- Phase: validation
 - Branch: feature/0025-t005-spot-shadow-coverage
-- Integration base: d403d6e94437d500d039df02c8fc873b95f4fda8
+- Integration base: c08ebcda72b540f4f7a62025994c462986ed2d61
 - Checkpoint: HEAD
 - Blocked by: none
 - Resume: Run `/next`: continue 0025:T005 (Complete the shadows: fog, plants and cost) [Host: mac] on branch `feature/0025-t005-spot-shadow-coverage`.
