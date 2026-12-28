@@ -594,3 +594,11 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Was:** with `cloud_scene.json` open and drawn, loading `starter_scene.json` stopped the editor with "render graph: a handle does not belong to this graph". Work that was not saved was lost.
 - **Cause:** under clouds the sky's light goes evenly from one environment to the next ("Sky light fade"). A frame without a sky imports no environment, but a fade under way still added its pass, with empty handles.
 - **Now:** only a frame that the sky lights has the pass; the fade goes on when the sky is back. `tests/test_scene_renderer_clouds.cpp` covers it.
+
+## KI-0032 — A running character ends about a millimetre apart on the two hosts
+
+- **Status:** accepted by the human on 2026-12-28 ("Accept the drift"), low. Found by [0054:T009](../.specify/specs/0054-skeletal-animation/tasks.md) on the RX 7900 XTX.
+- **Effect:** on the uneven ground of `particle_scene.json` the character of `character_run` stands about 1 mm aside after 48 ticks, and the camera follows it. The edges of the leaves then differ: the worst FLIP tile is 0.221, over the limit of 0.075. Each host repeats its own image exactly. On flat ground (`character_walk`, `character_jump`) and at rest (`character_idle`) the images stay under the limit.
+- **Cause:** floating point in Jolt, which is built without its cross-platform mode. Skinning and drawing agree: with the start moved by 1.3 mm on Windows, the tile is 0.063. Debug and Release on the same PC differ too.
+- **Limit:** `hosts_differ` in [suite.json](../tests/golden/suite.json) names this issue for `character_run`. On a Mac its FLIP value is reported and does not decide; the exact Mac set still does.
+- **Exit:** `CROSS_PLATFORM_DETERMINISTIC` in the [Jolt overlay](../vcpkg-overlays/joltphysics/portfile.cmake), if replays must match between hosts. Tried on Windows: Debug and Release then draw the four character cases byte for byte alike, equal to today's Debug references, and `aurore_bench_physics_forest` shows no measurable cost. Not tried on a Mac.

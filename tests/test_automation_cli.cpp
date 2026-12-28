@@ -360,6 +360,19 @@ TEST_CASE("Golden images on a Mac match their own set and look like the Windows 
     CHECK(noon(drifted).at("changed") == 0);
     CHECK(noon(drifted).at("flip_worst_tile").at("value") > drifted.reply.at("max_flip_tile"));
 
+    // A known issue may name why the hosts differ: the value is reported, the Mac set decides.
+    const auto file = repository.root / "tests/golden/suite.json";
+    auto suite = json::parse(content(file));
+    suite["noon"]["hosts_differ"] = "KI-0032";
+    std::ofstream(file) << suite.dump();
+    const auto known = repository.noon("noon");
+    CHECK(known.code == 0);
+    CHECK(noon(known).at("windows") == "does not decide: KI-0032");
+    CHECK(noon(known).at("flip_worst_tile").at("value") > known.reply.at("max_flip_tile"));
+    CHECK(repository.noon("sunset").code == 1);
+    suite["noon"].erase("hosts_differ");
+    std::ofstream(file) << suite.dump();
+
     // Shader validation changes pixels, so only what is visible counts.
     repository.references("noon", "sunset");
     CHECK(repository.noon("noon").code == 1);
@@ -370,8 +383,6 @@ TEST_CASE("Golden images on a Mac match their own set and look like the Windows 
     CHECK(repository.noon("sunset", "MTL_SHADER_VALIDATION=1").code == 1);
 
     // A case may allow its Mac set more than the Windows set (KI-0029).
-    const auto file = repository.root / "tests/golden/suite.json";
-    auto suite = json::parse(content(file));
     suite["noon"]["metal"] = {{"max_changed", 1920 * 1080}, {"max_error", 255}};
     std::ofstream(file) << suite.dump();
     const auto allowed = repository.noon("noon");
