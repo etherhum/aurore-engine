@@ -14,9 +14,9 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0025-spotlights
 - Task: 0025:T004
 - Execution host: mac
-- Phase: implementation
+- Phase: validation
 - Branch: feature/0025-t004-spot-shadows
-- Integration base: 317a808405de9c90ac3db431579c936a17b5f38c
+- Integration base: bb3af66a627bc3907473bd553ea886a000527c64
 - Checkpoint: HEAD
 - Blocked by: none
 - Resume: Run `/next`: continue 0025:T004 (Cast shadows on surfaces) [Host: mac] on branch `feature/0025-t004-spot-shadows`.
