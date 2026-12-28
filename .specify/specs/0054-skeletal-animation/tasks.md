@@ -121,7 +121,7 @@ Status: APPROVED
   Frame times at 1920x1080, High, with and without the character: forest 15.9 and 15.7 ms at rest, 16.5 and 15.9 ms in motion; course 3.1 and 2.8 ms (mac-frame-times.md). Not run: Vulkan on Windows (T009), clang-tidy and the sanitizers (CI).
   PR: https://github.com/etherhum/aurore-engine/pull/107
 
-- [ ] T009 — Prove it on Windows.
+- [~] T009 — Prove it on Windows.
   Weight: heavy
   Host: windows
   Depends on: T008
