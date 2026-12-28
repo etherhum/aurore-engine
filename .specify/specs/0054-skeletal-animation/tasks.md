@@ -107,7 +107,7 @@ Status: APPROVED
   U: a scenario on a copy with Metal API and shader validation, no message: a jump at rest, a jump at the run with a second one at once, and a fall of 3 m look right. The course has no stairs: the test adds ten of 0.2 m. No golden comparison: no committed scene has an Animator. Not run: Windows, clang-tidy and the sanitizers (CI).
   PR: https://github.com/etherhum/aurore-engine/pull/106
 
-- [~] T008 — Set the look, in both scenes.
+- [x] T008 — Set the look, in both scenes.
   Weight: heavy
   Host: mac
   Depends on: T007
@@ -116,6 +116,10 @@ Status: APPROVED
   Read: tests/test_particle_scene.cpp, tests/test_character_course.cpp, tools/aurore_cli/golden.cpp, tests/golden/suite.json, docs/performance/mac-frame-times.md.
   Acceptance: The human accepts idle, walk, run, jump, landing, feet and shadow in motion, and the references, with those of `particle_scene.json` that change. The human sees the frame times with and without the character.
   Validation: M, MG with the new cases, U watched by the human, P.
+  Evidence: M2 Pro, 2026-12-28, e320da73, macos-debug: CTest `animation|simulation|physics|editor|world` 1130/1130 and the golden tool's tests. The mannequin walks at 1.6 m/s and runs at 5.5 m/s. Found and fixed: a character at rest slid down a slope by about 5 cm/s, which also drew the map from above in every frame; a test holds it. The maintainer watched both scenes in a Release editor and accepted the look, the four references and the frame times.
+  MG: all 19 cases pass, also with Metal shader validation and without a message. No reference of `particle_scene.json` changed: its views do not show the player. The four new cases gave the same pixels in repeated runs. The 15 others ran before the slope fix, which only acts in Play; the four new ones ran after it.
+  Frame times at 1920x1080, High, with and without the character: forest 15.9 and 15.7 ms at rest, 16.5 and 15.9 ms in motion; course 3.1 and 2.8 ms (mac-frame-times.md). Not run: Vulkan on Windows (T009), clang-tidy and the sanitizers (CI).
+  PR: https://github.com/etherhum/aurore-engine/pull/107
 
 - [ ] T009 — Prove it on Windows.
   Weight: heavy

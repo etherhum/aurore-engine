@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0054-skeletal-animation
 - Task: 0054:T008
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0054-t008-look
 - Integration base: ffba851bba5b3afd402260320a33610720e1028e
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0054:T008 (Set the look, in both scenes) [Host: mac] on branch `feature/0054-t008-look`.
+- Resume: Run `/next`: deliver 0054:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0054-t008-look`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0054:T008 (Set the look, in both scenes) [Host: mac] on branch `feature/0054-t008-look`.
+**Only allowed action:** `/next` — deliver 0054:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0054-t008-look`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
