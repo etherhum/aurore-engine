@@ -28,9 +28,10 @@ struct AboveView {
     float texel_size = 0.0F; // m
 };
 
-// A view that only takes the depth of what is drawn into it: a sun cascade, by its index, or this
-// one, the map from above.
+// A view that only takes the depth of what is drawn into it: a sun cascade, by its index, this one,
+// the map from above, or a spot's shadow map, from kFirstSpotView on.
 inline constexpr std::uint32_t kAboveView = shadows::kCascadeCount;
+static_assert(kFirstSpotView == kAboveView + 1);
 
 // One frame as the modules read it. SceneRenderer fills it and keeps it unchanged in place until
 // the frame's graph has been executed, so a pass may refer to it.
@@ -50,9 +51,10 @@ struct FrameView {
     float shadow_distance = kDefaultShadowDistance;
     bool shadows_active = false; // ShadowFeature draws them, with these cascades
     std::span<const shadows::ShadowCascadeData> cascades{}; // as many as the quality asks for
-    std::optional<AboveView> above{};                       // CoverFeature draws the map from above
-    bool ground_active = false; // CoverFeature has a ground map for this frame
-    bool fog_volumes = false;   // the fog passes run, if the view has prepasses
+    SpotViews spot_views{};           // the spots' shadow maps that SpotShadowFeature draws
+    std::optional<AboveView> above{}; // CoverFeature draws the map from above
+    bool ground_active = false;       // CoverFeature has a ground map for this frame
+    bool fog_volumes = false;         // the fog passes run, if the view has prepasses
     bool near_clouds = false; // the fog volume of this frame also takes the clouds near the camera
     // The distance up to which the volume that the post pass reads holds the clouds: the march
     // starts there. 0 when it holds none.
@@ -94,6 +96,7 @@ struct FrameView {
 // The graph resources the frame's passes hand on. One that this frame does not have is invalid.
 struct FrameTextures {
     render_graph::GraphImageHandle shadow_map{};
+    render_graph::GraphImageHandle spot_shadow_map{};
     render_graph::GraphBufferHandle cluster_ranges{};
     render_graph::GraphBufferHandle light_indices{};
     std::vector<render_graph::GraphBufferHandle> moved_vertices{}; // skinning_feature.hpp
@@ -123,9 +126,12 @@ struct FrameTextures {
     render_graph::GraphImageHandle ground_map{}; // the same without the plants
 };
 
-// The view-projection of a cascade or of kAboveView, by columns.
+// The view-projection of a view that only takes depth, by columns.
 [[nodiscard]] inline const float* depth_view_matrix(const FrameView& frame,
                                                     std::uint32_t view) noexcept {
+    if (view >= kFirstSpotView) {
+        return glm::value_ptr(*frame.spot_views[view - kFirstSpotView]);
+    }
     return view == kAboveView ? glm::value_ptr(frame.above->view_projection)
                               : &frame.cascades[view].view_projection[0];
 }

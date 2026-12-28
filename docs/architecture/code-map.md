@@ -47,7 +47,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1779 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 25 | 3863 | 46k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 58 | 10746 | 145k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 62 | 11230 | 151k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | animation, ecs, world, physics, input | 12 | 1665 | 20k |
@@ -58,11 +58,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 211 | 30228 | 364k |
+| `editor/` | 211 | 30285 | 364k |
 | `tools/` | 38 | 4177 | 47k |
 | `samples/` | 6 | 1944 | 27k |
-| `tests/` | 255 | 79047 | 1003k |
-| `shaders/` | 102 | 7968 | 104k |
+| `tests/` | 256 | 79444 | 1009k |
+| `shaders/` | 103 | 8032 | 105k |
 
 ### Most-included project headers
 
@@ -72,9 +72,9 @@ Changing one needs a grep of its includers.
 |---|---|
 | `aurore/world/components.hpp` | 105 |
 | `aurore/scene_io/scene.hpp` | 89 |
-| `aurore/core/logging.hpp` | 70 |
+| `aurore/core/logging.hpp` | 71 |
 | `editor/edit_history.hpp` | 68 |
-| `aurore/core/math.hpp` | 64 |
+| `aurore/core/math.hpp` | 66 |
 | `aurore/rhi/device.hpp` | 62 |
 | `aurore/core/utf8.hpp` | 61 |
 | `aurore/ecs/registry.hpp` | 61 |
@@ -89,7 +89,7 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2173 |
+| `editor/editor_app.cpp` | 2177 |
 | `editor/edit_history.cpp` | 1363 |
 | `engine/residency/src/residency_manager.cpp` | 1207 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 1102 |

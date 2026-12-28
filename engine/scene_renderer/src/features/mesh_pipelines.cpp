@@ -7,16 +7,21 @@
 
 namespace aurore::scene_renderer {
 
+bool reads_spot_shadows(const FrameView& frame) noexcept {
+    return frame.view.prepasses && frame.stats.spot_shadows > 0;
+}
+
 std::size_t lit_mode(const FrameView& frame) noexcept {
     if (frame.heatmap) {
         return 2;
     }
-    return frame.shadows_active ? 0 : 1;
+    return (reads_spot_shadows(frame) ? 3U : 0U) + (frame.shadows_active ? 0U : 1U);
 }
 
 shader_system::ShaderDefines terrain_frag_defines(LitMode mode, bool entity_id) {
     return {{"DEBUG_HEATMAP", mode.heatmap ? "1" : "0"},
             {"ENABLE_SHADOWS", mode.shadows ? "1" : "0"},
+            {"SPOT_SHADOWS", mode.spot_shadows ? "1" : "0"},
             {"ENTITY_ID_OUTPUT", entity_id ? "1" : "0"}};
 }
 
@@ -159,8 +164,8 @@ gpu_layouts::LitPushConstants lit_push_constants(const FrameView& frame) {
 
 void read_scene_light(render_graph::PassDesc& pass, const FrameTextures& textures) {
     for (const render_graph::GraphImageHandle image :
-         {textures.shadow_map, textures.cloud_shadow, textures.environment_specular,
-          textures.environment_brdf, textures.cover_map}) {
+         {textures.shadow_map, textures.spot_shadow_map, textures.cloud_shadow,
+          textures.environment_specular, textures.environment_brdf, textures.cover_map}) {
         if (image.valid()) {
             pass.images.push_back({.image = image});
         }

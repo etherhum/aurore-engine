@@ -8,6 +8,7 @@
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/skinning_logic.hpp>
+#include <aurore/scene_renderer/spot_shadow_logic.hpp>
 
 #include <array>
 #include <cstddef>
@@ -35,6 +36,10 @@ enum class ViewMode : std::uint8_t {
 // sun has cast_shadows set. The unlit view records no pre-pass, so it must never select the
 // shadowed pipeline variant or fit cascades (ADR-0020 section 6).
 [[nodiscard]] bool shadows_for_view(ViewMode mode, bool sun_casts_shadows) noexcept;
+// The same for the spots that ask for a shadow: all of `spots` when lit, else none.
+[[nodiscard]] std::span<const scene_renderer::SpotShadowRequest>
+spot_shadows_for_view(ViewMode mode,
+                      std::span<const scene_renderer::SpotShadowRequest> spots) noexcept;
 
 // Whether `mode` draws the environment as its background: only when lit, and only while the scene
 // asks for it. The unlit view keeps its flat clear colour (ADR-0023 section 7).

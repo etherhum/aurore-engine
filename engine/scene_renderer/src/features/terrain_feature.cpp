@@ -43,12 +43,11 @@ TerrainParams TerrainFeature::prepare(FrameView& frame, const TerrainInput* terr
         index_buffers_ = terrain->index_buffers;
         index_counts_ = terrain->index_counts;
         record = make_terrain_params(terrain->material); // its layers (0037:T002a)
-        TerrainInput shadowed = *terrain;
-        shadowed.casts_shadow = terrain->casts_shadow && frame.shadows_active;
         std::vector<InstanceData>& instances = frame.plan.instances;
-        plan_ = plan_terrain(shadowed, frame.camera, frame.cascades,
+        plan_ = plan_terrain(*terrain, frame.camera, frame.cascades,
                              static_cast<std::uint32_t>(instances.size()), frame.quality.terrain,
-                             frame.above.has_value() ? &frame.above->view_projection : nullptr);
+                             frame.above.has_value() ? &frame.above->view_projection : nullptr,
+                             frame.spot_views);
         instances.insert(instances.end(), plan_.instances.begin(), plan_.instances.end());
     }
     frame.stats.terrain_chunks_drawn = static_cast<std::uint32_t>(plan_.view.size());
@@ -56,6 +55,9 @@ TerrainParams TerrainFeature::prepare(FrameView& frame, const TerrainInput* terr
     frame.stats.terrain_shadow_chunks = 0;
     for (const std::vector<TerrainChunkDraw>& cascade : plan_.cascades) {
         frame.stats.terrain_shadow_chunks += static_cast<std::uint32_t>(cascade.size());
+    }
+    for (const std::vector<TerrainChunkDraw>& spot : plan_.spots) {
+        frame.stats.terrain_shadow_chunks += static_cast<std::uint32_t>(spot.size());
     }
     return record;
 }
@@ -83,8 +85,10 @@ void TerrainFeature::draw(rhi::CommandList& cmd, const FrameView& frame) const {
 
 void TerrainFeature::draw_shadow(rhi::CommandList& cmd, const FrameView& frame,
                                  std::uint32_t view) const {
-    const std::vector<TerrainChunkDraw>& chunks =
-        view == kAboveView ? plan_.above : plan_.cascades[view];
+    const std::vector<TerrainChunkDraw>& chunks = view >= kFirstSpotView
+                                                      ? plan_.spots[view - kFirstSpotView]
+                                                  : view == kAboveView ? plan_.above
+                                                                       : plan_.cascades[view];
     if (chunks.empty()) {
         return;
     }

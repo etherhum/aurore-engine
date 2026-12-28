@@ -2,7 +2,8 @@
 // lit_common.slang's sun, shadows, sky, lamps and wetness, and the sun through it from behind. Its
 // midrib and side veins are computed, so it needs no texture.
 //
-// ENABLE_SHADOWS as in lit_common.slang. No entity id: picking sees what is behind a leaf.
+// ENABLE_SHADOWS and SPOT_SHADOWS as in lit_common.slang. No entity id: picking sees what is behind
+// a leaf.
 #define DEBUG_HEATMAP 0
 #include "lit_common.slang"
 import layouts.leaves;

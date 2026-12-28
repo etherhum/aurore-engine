@@ -100,6 +100,8 @@ void check_frame_block(const ReflectionData& reflection) {
          {"shadow_cascades", BindingKind::ReadOnlyBuffer},
          {"shadow_map", BindingKind::SampledTexture, TextureShape::Texture2DArray},
          {"shadow_sampler", BindingKind::Sampler},
+         {"spot_shadows", BindingKind::ReadOnlyBuffer},
+         {"spot_shadow_map", BindingKind::SampledTexture, TextureShape::Texture2DArray},
          {"environment", BindingKind::ReadOnlyBuffer},
          {"environment_diffuse", BindingKind::ReadOnlyBuffer},
          {"clear_sky_diffuse", BindingKind::ReadOnlyBuffer},
@@ -1151,6 +1153,7 @@ TEST_CASE(
         {"envfrag_default", {}},
         {"envfrag_shadows", {{"ENABLE_SHADOWS", "1"}}},
         {"envfrag_no_shadows", {{"ENABLE_SHADOWS", "0"}}},
+        {"envfrag_spot_shadows", {{"SPOT_SHADOWS", "1"}}},
         {"envfrag_heatmap", {{"DEBUG_HEATMAP", "1"}}},
     };
     for (const Permutation& permutation : permutations) {

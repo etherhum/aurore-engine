@@ -19,6 +19,12 @@ bool shadows_for_view(ViewMode mode, bool sun_casts_shadows) noexcept {
     return mode == ViewMode::Lit && sun_casts_shadows;
 }
 
+std::span<const scene_renderer::SpotShadowRequest>
+spot_shadows_for_view(ViewMode mode,
+                      std::span<const scene_renderer::SpotShadowRequest> spots) noexcept {
+    return mode == ViewMode::Lit ? spots : std::span<const scene_renderer::SpotShadowRequest>{};
+}
+
 bool background_for_view(ViewMode mode, bool scene_shows_background) noexcept {
     return mode == ViewMode::Lit && scene_shows_background;
 }

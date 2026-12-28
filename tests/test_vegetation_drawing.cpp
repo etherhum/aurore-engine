@@ -965,10 +965,10 @@ TEST_CASE("a renderer without the vegetation pass creates no FOLIAGE or grass pi
     SceneRendererDesc preview = scene_desc();
     preview.light_culling = false;
     SceneRenderer without(without_device, preview);
-    // The lit pipelines (8 variants x 3 modes) and the two casters again, FOLIAGE, the grass
+    // The lit pipelines (8 variants x 5 modes) and the two casters again, FOLIAGE, the grass
     // blades' pipeline per mode (0038:T003b) and their caster (0038:T005b).
     CHECK(with_device.graphics_pipelines_created() ==
-          without_device.graphics_pipelines_created() + (kLitVariantCount * 3) + 2 + 3 + 1);
+          without_device.graphics_pipelines_created() + (kLitVariantCount * 5) + 2 + 5 + 1);
 }
 
 TEST_CASE("A tree's trunk body is placed, turned and scaled like the drawn plant",

@@ -168,7 +168,9 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   terrain, sky, fog and vegetation scenes.
 - **Revisit:** reopen if a scene shows acne or
   peter-panning at a cascade scale (then tune the texel multiple or add a per-cascade depth
-  bias). Point/spot shadows are deferred product scope.
+  bias). The shadows of spots follow the same rule (`spot_shadow_offset`, 0025:T004): under a cone
+  of about 150 degrees an inner corner shows faint teeth a few centimeters high, and a bias against
+  them opens a gap at a character's heel. Shadows of point lights are deferred product scope.
 
 ## KI-0006 — Finite ECS generation counters
 

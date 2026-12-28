@@ -32,6 +32,7 @@
 #include "features/shadow_feature.hpp"
 #include "features/skinning_feature.hpp"
 #include "features/sky_environment_feature.hpp"
+#include "features/spot_shadow_feature.hpp"
 #include "features/terrain_feature.hpp"
 #include "features/vegetation_feature.hpp"
 
@@ -65,6 +66,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
 
     skinning_feature_ = std::make_unique<SkinningFeature>(device_, shaders);
     shadow_feature_ = std::make_unique<ShadowFeature>(device_, shaders, desc.shadows);
+    spot_shadow_feature_ = std::make_unique<SpotShadowFeature>(device_, desc.shadows);
     light_culling_feature_ =
         std::make_unique<LightCullingFeature>(device_, shaders, desc.light_culling);
     atmosphere_feature_ = std::make_unique<AtmosphereFeature>(device_, shaders, desc.atmosphere);
@@ -100,6 +102,7 @@ void SceneRenderer::create_frame_resources() {
     };
     record_offsets_ = {};
     record_offsets_.cascades = place(sizeof(ShadowFeature::Cascades));
+    record_offsets_.spot_shadows = place(sizeof(SpotShadowFeature::Records));
     record_offsets_.environment = place(sizeof(lighting::EnvironmentParams));
     record_offsets_.atmosphere = place(sizeof(lighting::AtmosphereParams));
     record_offsets_.fog = place(sizeof(lighting::FogParams));
@@ -288,6 +291,8 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
             std::span(shadow_feature_->cascades()).first(frame_->quality.shadows.cascades);
     }
 
+    spot_shadow_feature_->prepare(*frame_, input);
+
     atmosphere_record_ = atmosphere_feature_->prepare(*frame_, sky);
 
     frame_->stats.fog_active = false;
@@ -355,7 +360,8 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         throw std::invalid_argument("scene_renderer: more than kMaxMaterials materials");
     }
     frame_->plan = plan_draws(skinning_feature_->prepare(frame_->stats, input));
-    frame_->culling = cull_draws(frame_->plan.draws, frame_->camera, frame_->cascades);
+    frame_->culling =
+        cull_draws(frame_->plan.draws, frame_->camera, frame_->cascades, frame_->spot_views);
     cover_feature_->prepare(*frame_, input);
     terrain_record_ = terrain_feature_->prepare(*frame_, input.terrain);
     vegetation_feature_->prepare(*frame_, input);
@@ -408,6 +414,8 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     };
     put(record_offsets_.cascades, shadow_feature_->cascades().data(),
         sizeof(ShadowFeature::Cascades));
+    put(record_offsets_.spot_shadows, spot_shadow_feature_->records().data(),
+        sizeof(SpotShadowFeature::Records));
     put(record_offsets_.environment, &environment_record_.params,
         sizeof(environment_record_.params));
     put(record_offsets_.atmosphere, &atmosphere_record_, sizeof(atmosphere_record_));
@@ -473,6 +481,8 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         {"shadow_cascades", record(record_offsets_.cascades, sizeof(ShadowFeature::Cascades))},
         {"shadow_map", rhi::SampledTextureView{.image = shadow_feature_->shadow_map()}},
         {"shadow_sampler", rhi::StaticSampler::ShadowCompare},
+        {"spot_shadows", record(record_offsets_.spot_shadows, sizeof(SpotShadowFeature::Records))},
+        {"spot_shadow_map", rhi::SampledTextureView{.image = spot_shadow_feature_->shadow_map()}},
         {"environment", record(record_offsets_.environment, sizeof(lighting::EnvironmentParams))},
         {"environment_diffuse",
          sky_diffuse_ ? rhi::BufferRange{.buffer = sky_environment_feature_->diffuse()}
@@ -518,6 +528,10 @@ const FrameStats& SceneRenderer::frame_stats() const noexcept {
     return frame_->stats;
 }
 
+std::span<const std::uint64_t> SceneRenderer::spots_without_shadow() const noexcept {
+    return spot_shadow_feature_->without_shadow();
+}
+
 std::span<const rhi::BindGroupResource> SceneRenderer::frame_block() {
     ensure_frame_uploaded();
     return frame_block_;
@@ -559,6 +573,11 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
                                         grass_feature_->draw_shadow(cmd, *frame_, cascade);
                                         terrain_feature_->draw_shadow(cmd, *frame_, cascade);
                                     });
+        spot_shadow_feature_->add_passes(graph, textures, *frame_,
+                                         [this](rhi::CommandList& cmd, std::uint32_t spot) {
+                                             shadow_feature_->draw_meshes(cmd, *frame_, spot);
+                                             terrain_feature_->draw_shadow(cmd, *frame_, spot);
+                                         });
         cover_feature_->add_passes(
             graph, textures, *frame_,
             [this](rhi::CommandList& cmd) {

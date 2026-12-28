@@ -18,13 +18,14 @@ class TerrainFeature {
 public:
     TerrainFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders, bool entity_ids);
 
-    // Picks the chunks of the view and of each cascade, appends their instances to the frame's
-    // plan and returns the terrain's material record (zeroed without a terrain). Nothing of
-    // `terrain` is kept by reference; null, or one that is not drawable, draws nothing.
+    // Picks the chunks of the view, of each cascade and of each spot's shadow map, appends their
+    // instances to the frame's plan and returns the terrain's material record (zeroed without a
+    // terrain). Nothing of `terrain` is kept by reference; null, or one that is not drawable, draws
+    // nothing.
     [[nodiscard]] TerrainParams prepare(FrameView& frame, const TerrainInput* terrain);
 
     void draw(rhi::CommandList& cmd, const FrameView& frame) const;
-    // Into a cascade or kAboveView.
+    // Into a view that only takes depth (frame_view.hpp).
     void draw_shadow(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t view) const;
 
 private:

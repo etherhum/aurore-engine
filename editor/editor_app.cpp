@@ -1618,13 +1618,16 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     terrain_feed_.update(editor_scene_->registry(), terrain_textures_);
     const auto make_light_summary = [&] {
         const scene_renderer::FrameStats& stats = renderer_->frame_stats();
-        return editor::LightSummary{.directional = light_feed_.directional,
-                                    .point = light_feed_.point,
-                                    .spot = light_feed_.spot,
-                                    .ignored_directional = stats.ignored_directional,
-                                    .ignored_punctual = stats.ignored_punctual,
-                                    .clusters_overflow = stats.clusters_overflow,
-                                    .unusable = light_feed_.unusable};
+        return editor::LightSummary{
+            .directional = light_feed_.directional,
+            .point = light_feed_.point,
+            .spot = light_feed_.spot,
+            .ignored_directional = stats.ignored_directional,
+            .ignored_punctual = stats.ignored_punctual,
+            .clusters_overflow = stats.clusters_overflow,
+            .unusable = light_feed_.unusable,
+            .without_shadow =
+                editor::light_labels(editor_scene_->registry(), renderer_->spots_without_shadow())};
     };
 
     // Orbit-camera update (T004b) - gated on the Viewport panel
@@ -2063,6 +2066,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             .render_width = static_cast<std::uint32_t>(view_panel_->width()),
             .render_height = static_cast<std::uint32_t>(view_panel_->height()),
             .lights = light_feed_.lights,
+            .spot_shadows = editor::spot_shadows_for_view(view_mode, light_feed_.spot_shadows),
             .draws = draw_list_,
             .skinned = skinned_meshes_,
             .materials = residency_.material_table().records(),

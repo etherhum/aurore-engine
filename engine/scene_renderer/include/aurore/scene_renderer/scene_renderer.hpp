@@ -26,6 +26,7 @@
 #include <aurore/scene_renderer/particle_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/skinning_logic.hpp>
+#include <aurore/scene_renderer/spot_shadow_logic.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
 
 #include <array>
@@ -75,6 +76,9 @@ struct FrameInput {
     std::uint32_t render_width = 0;
     std::uint32_t render_height = 0;
     std::span<const lighting::LightData> lights;
+    // The spots of `lights` that ask for a shadow, whatever `shadows_enabled` says (ADR-0058
+    // Decision 6). At most kSpotShadowCount of those in view have one, the nearest.
+    std::span<const SpotShadowRequest> spot_shadows{};
     std::span<const Draw> draws;
     // The meshes in a pose of their own that `draws` name (ADR-0057). Not retained past
     // begin_frame.
@@ -161,7 +165,8 @@ struct FrameStats {
     // The meshes the camera's view draws, and those its frustum culling leaves out.
     std::uint32_t draws_submitted = 0;
     std::uint32_t draws_culled = 0;
-    // The same for the shadow casters, summed over the cascades; 0 without shadows.
+    // The same for the shadow casters, summed over the cascades and the spots' maps; 0 without
+    // shadows.
     std::uint32_t shadow_draws_submitted = 0;
     std::uint32_t shadow_draws_culled = 0;
     // The meshes that this frame moves by their joints (ADR-0057).
@@ -184,6 +189,7 @@ struct FrameStats {
     // Some cluster is reached by more lights than it lists, so some are missing there.
     bool clusters_overflow = false;
     bool shadows_active = false;
+    std::uint32_t spot_shadows = 0; // the spots that have a shadow map
     // True when this frame bound a usable environment (false when none was supplied or the frame
     // does not upload the environment).
     bool environment_active = false;
@@ -245,7 +251,7 @@ struct FrameStats {
     bool cover_drawn = false;
     std::uint32_t instance_capacity = 0;
     // The terrain's chunks (0037:T002): drawn by the camera's view (each at one level), left out of
-    // it by frustum culling, and drawn into the shadow cascades (summed over the cascades).
+    // it by frustum culling, and drawn into the shadow cascades and the spots' maps (summed).
     std::uint32_t terrain_chunks_drawn = 0;
     std::uint32_t terrain_chunks_culled = 0;
     std::uint32_t terrain_shadow_chunks = 0;
@@ -284,6 +290,7 @@ struct ViewDesc {
 // The feature modules and what they share (src/features/, ADR-0044 Decision 3).
 struct FrameView;
 class ShadowFeature;
+class SpotShadowFeature;
 class SkinningFeature;
 class LightCullingFeature;
 class AtmosphereFeature;
@@ -331,11 +338,11 @@ public:
 
     // Adds the frame's passes to `graph`, in this order: the sky environment's build steps,
     // vegetation culling, grass generation, the atmosphere's lookups, sky view and aerial
-    // perspective, the shadow cascades, light culling, the fog, the scene into transient HDR and
-    // depth targets, the clouds, the particles, and the post pass that resolves the clouds, the
-    // fog, the aerial perspective, the particles and ACES into `view.color`. Only what the frame
-    // needs is added; a zero render size adds no scene and no post pass. The graph places every
-    // barrier.
+    // perspective, the shadow cascades, the spots' shadow maps, light culling, the fog, the scene
+    // into transient HDR and depth targets, the clouds, the particles, and the post pass that
+    // resolves the clouds, the fog, the aerial perspective, the particles and ACES into
+    // `view.color`. Only what the frame needs is added; a zero render size adds no scene and no
+    // post pass. The graph places every barrier.
     //
     // Call inside the render_frame callback, after begin_frame and at most once per frame; compile
     // and execute the graph in the same callback. Throws std::invalid_argument, adding nothing,
@@ -356,6 +363,9 @@ public:
     [[nodiscard]] CoverMap cover_map() const noexcept;
 
     [[nodiscard]] const FrameStats& frame_stats() const noexcept;
+    // The keys of the spots that asked for a shadow in this frame and light something in view, but
+    // have none (FrameInput::spot_shadows), the nearest first. Until the next begin_frame.
+    [[nodiscard]] std::span<const std::uint64_t> spots_without_shadow() const noexcept;
 
 private:
     void create_resources(const SceneRendererDesc& desc);
@@ -377,6 +387,7 @@ private:
     std::unique_ptr<FrameView> frame_;
     std::unique_ptr<SkinningFeature> skinning_feature_;
     std::unique_ptr<ShadowFeature> shadow_feature_;
+    std::unique_ptr<SpotShadowFeature> spot_shadow_feature_;
     std::unique_ptr<LightCullingFeature> light_culling_feature_;
     std::unique_ptr<AtmosphereFeature> atmosphere_feature_;
     std::unique_ptr<SkyEnvironmentFeature> sky_environment_feature_;
@@ -402,6 +413,7 @@ private:
     // has finished. A frame without an environment, a sky or a fog volume names the black images.
     struct FrameRecordOffsets { // of each record in a slice; the lights and materials vary in use
         std::size_t cascades = 0;
+        std::size_t spot_shadows = 0;
         std::size_t environment = 0;
         std::size_t atmosphere = 0;
         std::size_t fog = 0;

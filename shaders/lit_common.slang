@@ -2,7 +2,8 @@
 // (ADR-0035 section 2 and its consequence "shares the lighting code through a common Slang module
 // rather than copying it", 0037:T002a). Moved unchanged from textured_mesh.frag.slang; included
 // (never compiled alone) after the includer has set its permutation keys:
-//   DEBUG_HEATMAP, ENABLE_SHADOWS (see textured_mesh.frag.slang).
+//   DEBUG_HEATMAP, ENABLE_SHADOWS (see textured_mesh.frag.slang) and SPOT_SHADOWS: the spots that
+//   have a shadow map read it. Compiled out, it costs a frame without such a spot nothing.
 // It declares the push constants, the scene and frame blocks (scene_block.slang, frame_block.slang)
 // and the bindless texture table, and ends with shade_surface(), the lit colour of one surface point.
 // Reading the material inputs (the scene block's materials or terrain) stays in the includer.
@@ -96,6 +97,10 @@ static const float kShadowNormalOffsetTexels = 2.0;
 // (scene_renderer::kShadowFadeFraction).
 static const float kShadowFadeFraction = 0.1;
 
+#ifndef SPOT_SHADOWS
+#define SPOT_SHADOWS 0
+#endif
+
 [[vk::push_constant]]
 LitPushConstants pc;
 
@@ -107,6 +112,9 @@ LitPushConstants pc;
 #include "wet_surface.slang"
 #include "tone_mapping.slang"
 #include "punctual_light.slang"
+#if SPOT_SHADOWS
+#include "spot_shadow.slang"
+#endif
 
 // Cook-Torrance BRDF for one light's already-attenuated radiance
 // (spec 0007 T006, factored into a function in T010 so it can be
@@ -382,7 +390,12 @@ float4 shade_material(LitSurface surface, float4 frag_coord) {
         const float3 to_light = light.position_or_direction - worldPosition;
         const float dist = length(to_light);
         const float3 toward_light = to_light / max(dist, 1e-4);
-        const float attenuation = punctual_light_attenuation(light, toward_light, dist);
+        float attenuation = punctual_light_attenuation(light, toward_light, dist);
+#if SPOT_SHADOWS
+        if (light.shadow_index != kNoLightShadow && attenuation > 0.0) {
+            attenuation *= spot_shadow_visibility(light, worldPosition, surface.geometric_normal);
+        }
+#endif
         color += evaluate_brdf(N, V, toward_light, albedo, roughness, metallic,
                                light.color * light.intensity * attenuation);
     }
