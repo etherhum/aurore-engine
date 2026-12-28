@@ -16,7 +16,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Execution host: mac
 - Phase: implementation
 - Branch: feature/0025-t002-cone-light
-- Integration base: b5238a66a8f2ac1948cd5f47ae52b31cd312957c
+- Integration base: 5b608ce0695e38f6620a4271a9a745c4ebf5e622
 - Checkpoint: HEAD
 - Blocked by: none
 - Resume: Run `/next`: continue 0025:T002 (Light surfaces with a soft cone) [Host: mac] on branch `feature/0025-t002-cone-light`.
