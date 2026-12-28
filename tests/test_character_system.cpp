@@ -513,6 +513,21 @@ TEST_CASE("A character reaches its speed and stops within the set time, on slope
     CHECK_THAT(speeds[119], WithinAbs(reference[119], 1e-3));
 }
 
+TEST_CASE("A character at rest does not slide down a slope", "[character]") {
+    const float degrees = GENERATE(0.0F, 15.0F, 40.0F);
+    const float acceleration = GENERATE(0.0F, 2.0F, 12.0F);
+    CAPTURE(degrees, acceleration);
+    // It stands from the start, then after a walk along the slope.
+    std::vector<ActionState> ticks(60);
+    ticks.resize(120, moving(1.0F, 0.0F));
+    ticks.resize(420);
+    const std::vector<float> speeds = speeds_on_slope(
+        degrees, CharacterController{.walk_speed = 1.0F, .acceleration = acceleration}, ticks);
+    CHECK(speeds[59] < 1e-3F);
+    CHECK(speeds[119] > 0.2F);
+    CHECK(speeds[419] < 1e-3F);
+}
+
 TEST_CASE("An obstacle takes the speed of an accelerating character", "[character]") {
     const CharacterController controller{.walk_speed = 5.0F, .acceleration = 10.0F};
     World world;

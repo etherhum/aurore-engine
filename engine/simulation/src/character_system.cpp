@@ -250,7 +250,11 @@ void CharacterSystem::before_tick(const input::ActionState& tick_actions) {
         state.velocity = {kept.x, state.velocity.y, kept.z};
     }
     requested_ = character_velocity(state, tick_actions, controller_, reference_yaw_);
-    backend_.set_character_velocity(character_, requested_);
+    // At rest it presses straight onto the ground: a downward velocity would slide it down a slope.
+    const bool rests =
+        on_ground && horizontal(requested_) == core::Vec3{0.0F} && requested_.y < 0.0F;
+    backend_.set_character_velocity(character_,
+                                    rests ? requested_.y * state.ground_normal : requested_);
     walked_from_ = on_ground ? std::optional(now) : std::nullopt;
     move_direction_ = planar_move_direction(tick_actions.move, reference_yaw_);
 }

@@ -205,7 +205,8 @@ renders through it), a tunnel left of the side wall whose roof underside is 2.2 
 It is written
 by the hidden test `[course-generate]` in `tests/test_character_course.cpp` (run it only to change
 the course on purpose); the other cases there play the committed file on the real physics
-backend. Open it with File > Load; the editor never writes it unless saved over.
+backend. Open it with File > Load; the editor never writes it unless saved over. 0054:T008 gave the
+player, which had no body, the [mannequin](#charactersmannequin) and its speeds.
 
 ### `Scenes/starter_scene.json` (0033:T001a, ADR-0030 sections 1 and 3)
 
@@ -254,7 +255,8 @@ Added 2026-12-27, project-authored from the content above. `Scenes/vegetation_sc
 grass, with a grove of its trees around the player, a shelter (four posts and a roof) and the ready
 weather states in autumn colours, with thinner clouds in the storm and the snow. In Play a sequence
 goes from calm to a storm to snow and back in 95 s. The generator in `tests/test_particle_scene.cpp`
-rebuilds it byte for byte with its three sidecar files.
+rebuilds it byte for byte with its three sidecar files. 0054:T008 put the
+[mannequin](#charactersmannequin) in place of the player's boxes.
 
 ## Characters (0054:T001, ADR-0057)
 
@@ -271,6 +273,10 @@ The `_RM` file with root motion, the FBX files and the setup pictures are not co
 `Mannequin_Main.material.json` and `Mannequin_Joints.material.json` are project-authored. They hold
 the colours and the roughness of the file's own two materials, which the importer ignores (KI-0011):
 the first belongs to `Primitive 0`, the second to `Primitive 1`.
+
+In the scenes it plays `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Jump_Start`, `Jump_Loop` and
+`Jump_Land`, walks at 1.6 m/s, runs at 5.5 m/s and reaches a speed at 12 m/s²
+(`tests/sandbox_character.hpp`).
 
 Licence: `License.txt` in the download says "CC0 1.0 Universal (CC0 1.0) Public Domain Dedication".
 Credit is not required; courtesy credit: "Universal Animation Library by Quaternius, CC0".

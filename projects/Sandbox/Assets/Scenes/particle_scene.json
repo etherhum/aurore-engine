@@ -120,15 +120,23 @@
     },
     {
       "components": {
+        "Animator": {
+          "fall": "Jump_Loop",
+          "idle": "Idle_Loop",
+          "jump": "Jump_Start",
+          "land": "Jump_Land",
+          "run": "Jog_Fwd_Loop",
+          "walk": "Walk_Loop"
+        },
         "CharacterController": {
-          "acceleration": 0.0,
+          "acceleration": 12.0,
           "height": 1.7999999523162842,
           "jump_height": 1.0,
           "max_slope_degrees": 45.0,
           "radius": 0.30000001192092896,
-          "run_speed": 5.0,
+          "run_speed": 5.5,
           "step_height": 0.30000001192092896,
-          "walk_speed": 5.0
+          "walk_speed": 1.600000023841858
         },
         "Name": "Player",
         "Transform": {
@@ -156,66 +164,85 @@
     },
     {
       "components": {
-        "MeshRenderer": {
-          "first_index": 0,
-          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        "MaterialRef": {
+          "material": "c376a886-af66-4cdb-8f31-ca4293798ff6"
         },
-        "Name": "Torso",
+        "MeshRenderer": {
+          "first_index": 17196,
+          "mesh": "a3d0604d-4168-4978-acdc-d115899a5340"
+        },
+        "Name": "Mannequin Joints",
         "Transform": {
           "position": [
             0.0,
-            0.699999988079071,
+            0.0,
             0.0
           ],
           "rotation": [
+            0.0,
+            0.0,
             1.0,
-            0.0,
-            0.0,
             0.0
           ],
           "scale": [
-            0.4000000059604645,
-            1.399999976158142,
-            0.23999999463558197
+            1.0,
+            1.0,
+            1.0
           ]
         }
       },
-      "guid": "5445525200000004",
+      "guid": "544552520000000f",
       "id": 3,
       "parent_ref": 2
     },
     {
       "components": {
+        "MaterialRef": {
+          "material": "7cca1678-f068-4c64-ab26-a258d9f25652"
+        },
         "MeshRenderer": {
           "first_index": 0,
-          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+          "mesh": "a3d0604d-4168-4978-acdc-d115899a5340"
         },
-        "Name": "Head",
+        "Name": "Mannequin",
         "Transform": {
           "position": [
             0.0,
-            1.600000023841858,
+            0.0,
             0.0
           ],
           "rotation": [
+            0.0,
+            0.0,
             1.0,
-            0.0,
-            0.0,
             0.0
           ],
           "scale": [
-            0.30000001192092896,
-            0.30000001192092896,
-            0.30000001192092896
+            1.0,
+            1.0,
+            1.0
           ]
         }
       },
-      "guid": "5445525200000005",
+      "guid": "544552520000000e",
       "id": 4,
       "parent_ref": 2
     },
     {
       "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            2.4000000953674316,
+            0.05999999865889549,
+            2.4000000953674316
+          ],
+          "shape": "box"
+        },
         "MaterialRef": {
           "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
         },
@@ -223,12 +250,18 @@
           "first_index": 0,
           "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
         },
-        "Name": "Visor",
+        "Name": "Shelter Roof",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
         "Transform": {
           "position": [
-            0.0,
-            1.6200000047683716,
-            -0.16500000655651093
+            3.5,
+            3.0320310592651367,
+            -6.0
           ],
           "rotation": [
             1.0,
@@ -237,15 +270,15 @@
             0.0
           ],
           "scale": [
-            0.20000000298023224,
-            0.07999999821186066,
-            0.05000000074505806
+            4.800000190734863,
+            0.11999999731779099,
+            4.800000190734863
           ]
         }
       },
-      "guid": "5445525200000006",
+      "guid": "544552520000000d",
       "id": 5,
-      "parent_ref": 2
+      "parent_ref": null
     },
     {
       "components": {
@@ -1463,58 +1496,6 @@
       },
       "guid": "544552520000000c",
       "id": 11,
-      "parent_ref": null
-    },
-    {
-      "components": {
-        "Collider": {
-          "center": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "half_extents": [
-            2.4000000953674316,
-            0.05999999865889549,
-            2.4000000953674316
-          ],
-          "shape": "box"
-        },
-        "MaterialRef": {
-          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
-        },
-        "MeshRenderer": {
-          "first_index": 0,
-          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
-        },
-        "Name": "Shelter Roof",
-        "RigidBody": {
-          "friction": 0.5,
-          "mass": 1.0,
-          "motion_type": "static",
-          "restitution": 0.0
-        },
-        "Transform": {
-          "position": [
-            3.5,
-            3.0320310592651367,
-            -6.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.800000190734863,
-            0.11999999731779099,
-            4.800000190734863
-          ]
-        }
-      },
-      "guid": "544552520000000d",
-      "id": 12,
       "parent_ref": null
     }
   ],

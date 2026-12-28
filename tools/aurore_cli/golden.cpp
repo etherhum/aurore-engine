@@ -2,8 +2,10 @@
 
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -77,15 +79,35 @@ int limit(const Json& value, int maximum) {
     return value.get<int>();
 }
 
-void capture(const fs::path& project, const fs::path& out, const Json& fixture,
-             const GoldenRequest& request) {
+// The frames of a case, the last one captured. A case with `play` starts Play and holds the input
+// of each of its steps for a number of frames; the others show the scene as it was saved.
+Json scenario_of(const Json& fixture) {
+    auto frames = Json::array({{{"frame", 0}, {"commands", fixture.at("commands")}}});
+    int last = 8;
+    if (fixture.contains("play")) {
+        last = 1;
+        frames.push_back({{"frame", last}, {"commands", {{{"name", "play.play"}}}}});
+        for (const Json& step : fixture.at("play")) {
+            const int held = limit(step.at("frames"), 600);
+            for (int i = 0; i < held; ++i) {
+                frames.push_back(
+                    {{"frame", ++last}, {"input", step.value("input", Json::object())}});
+            }
+        }
+        ++last;
+    }
+    frames.push_back({{"frame", last}, {"capture", true}, {"heatmap", fixture.at("heatmap")}});
+    return frames;
+}
+
+// The image of the case.
+fs::path capture(const fs::path& project, const fs::path& out, const Json& fixture,
+                 const GoldenRequest& request) {
     const auto scene = fixture.at("scene").get<std::string>();
     check_name(scene);
     const auto source = project / "Assets" / "Scenes" / (scene + ".json");
     const auto script = out / "scenario.json";
-    const auto frames =
-        Json::array({{{"frame", 0}, {"commands", fixture.at("commands")}},
-                     {{"frame", 8}, {"capture", true}, {"heatmap", fixture.at("heatmap")}}});
+    const auto frames = scenario_of(fixture);
     fs::create_directory(out);
     std::ofstream file(script);
     file << frames.dump(2);
@@ -102,6 +124,7 @@ void capture(const fs::path& project, const fs::path& out, const Json& fixture,
     if (!file || launch_editor(options) != 0) {
         throw std::runtime_error("replay failed, see " + utf8(out / "editor.log"));
     }
+    return out / std::format("frame-{:05}.png", frames.back().at("frame").get<int>());
 }
 
 void write_map(const fs::path& path, const PixelDiff& diff, Json& result, const char* key) {
@@ -117,9 +140,10 @@ void write_map(const fs::path& path, const PixelDiff& diff, Json& result, const 
 // Windows they are one set and the pixels decide. Elsewhere both do (ADR-0052 Decision 2).
 // `windows_pending` names the task that will add the Windows image of a new case: until then only
 // the set of this host decides, and the report says so.
-Json compare(const std::string& name, const fs::path& out, const GoldenSet& set, int count,
+Json compare(const std::string& name, const fs::path& image, const GoldenSet& set, int count,
              int peak, const std::string& windows_pending) {
-    const auto actual = read_png(out / "frame-00008.png");
+    const auto actual = read_png(image);
+    const auto out = image.parent_path();
     const bool own_set = !set.folder.empty();
     const bool with_windows = !own_set || windows_pending.empty();
     const auto windows =
@@ -177,9 +201,9 @@ int golden(std::span<const std::string> args, std::ostream& output) {
         }
         static_cast<void>(editor_program()); // before any copy of the project
         const auto suite = Json::parse(std::ifstream(kSuite / "suite.json"));
-        if (!suite.is_object() || suite.size() < 8 || suite.size() > 16) {
+        if (!suite.is_object() || suite.size() < 8 || suite.size() > 24) {
             throw std::invalid_argument(
-                "expected 8-16 golden cases in tests/golden (run from repository root)");
+                "expected 8-24 golden cases in tests/golden (run from repository root)");
         }
         if (scene && !suite.contains(*scene)) {
             throw std::invalid_argument("unknown golden scene: " + *scene);
@@ -196,6 +220,7 @@ int golden(std::span<const std::string> args, std::ostream& output) {
         const auto project = work / "Sandbox";
         fs::copy("projects/Sandbox", project, fs::copy_options::recursive);
         bool passed = true;
+        std::map<std::string, fs::path> images;
         for (const auto& [name, fixture] : suite.items()) {
             if (scene && name != *scene) {
                 continue;
@@ -209,12 +234,13 @@ int golden(std::span<const std::string> args, std::ostream& output) {
             const int peak = limit(limits.at("max_error"), 255);
             const auto out = work / name;
             std::cerr << "Rendering " << name << '\n';
-            capture(project, out, fixture, request);
+            const auto image = capture(project, out, fixture, request);
             if (update) {
-                static_cast<void>(read_png(out / "frame-00008.png"));
+                static_cast<void>(read_png(image));
+                images[name] = image;
                 continue;
             }
-            auto result = compare(name, out, set, count, peak,
+            auto result = compare(name, image, set, count, peak,
                                   fixture.value("windows_pending", std::string()));
             passed = passed && result.at("passed").get<bool>();
             report["scenes"][name] = std::move(result);
@@ -225,9 +251,8 @@ int golden(std::span<const std::string> args, std::ostream& output) {
         if (update) {
             const auto references = kSuite / set.folder;
             fs::create_directories(references);
-            for (const auto& item : suite.items()) {
-                const auto& name = item.key();
-                fs::copy_file(work / name / "frame-00008.png", references / (name + ".png"),
+            for (const auto& [name, image] : images) {
+                fs::copy_file(image, references / (name + ".png"),
                               fs::copy_options::overwrite_existing);
                 report["updated"].push_back(name);
             }

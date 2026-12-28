@@ -107,7 +107,7 @@ Status: APPROVED
   U: a scenario on a copy with Metal API and shader validation, no message: a jump at rest, a jump at the run with a second one at once, and a fall of 3 m look right. The course has no stairs: the test adds ten of 0.2 m. No golden comparison: no committed scene has an Animator. Not run: Windows, clang-tidy and the sanitizers (CI).
   PR: https://github.com/etherhum/aurore-engine/pull/106
 
-- [ ] T008 — Set the look, in both scenes.
+- [~] T008 — Set the look, in both scenes.
   Weight: heavy
   Host: mac
   Depends on: T007

@@ -69,6 +69,21 @@ Median GPU time of a frame in ms, with the lowest and highest run in brackets. 2
 - **The scene misses the 8.33 ms goal without any particle.** Its leafy trees cost the time: with firs alone a frame takes 7.4 ms, and a forest of 108 trees took 26 ms.
 - Taken from the passes' GPU timers over 240 to 300 frames of a scenario, one run each. The `foliage` view gives 6.7 ms this way, near the 6.3 ms of the first table.
 
+## The animated character
+
+0054:T008, 2026-12-28, while charging, `macos-release`: median GPU time of a frame in ms at 1920x1080, High, in Play, with the mannequin and without its two meshes.
+Two runs of 300 frames each.
+
+| Scene | With | Without |
+| --- | --- | --- |
+| `particle_scene.json`, at rest | 15.9, 16.0 | 15.6, 15.7 |
+| `particle_scene.json`, walking and running | 16.4, 16.6 | 15.9, 15.9 |
+| `character_course.json`, walking and running | 3.1, 3.1 | 2.8, 2.9 |
+
+- **The character** takes 0.2 to 0.3 ms at rest in the forest and 0.5 to 0.7 ms when it moves. Its compute pass takes 0.06 ms at most.
+- **The map from above** is most of it in the forest: 0.38 ms in each frame in which the character moves, and ten times per second at rest. The boxes before it moved the map too.
+- **CPU and wait** of a frame grow by 0.1 ms on the course.
+
 ## Method
 
 A temporary patch logged the CPU and GPU times of each frame and drew into a texture instead of the window, so that nothing waited for the display.

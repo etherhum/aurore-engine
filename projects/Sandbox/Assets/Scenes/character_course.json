@@ -559,15 +559,23 @@
     },
     {
       "components": {
+        "Animator": {
+          "fall": "Jump_Loop",
+          "idle": "Idle_Loop",
+          "jump": "Jump_Start",
+          "land": "Jump_Land",
+          "run": "Jog_Fwd_Loop",
+          "walk": "Walk_Loop"
+        },
         "CharacterController": {
-          "acceleration": 0.0,
+          "acceleration": 12.0,
           "height": 1.7999999523162842,
           "jump_height": 1.0,
           "max_slope_degrees": 45.0,
           "radius": 0.30000001192092896,
-          "run_speed": 5.0,
+          "run_speed": 5.5,
           "step_height": 0.30000001192092896,
-          "walk_speed": 5.0
+          "walk_speed": 1.600000023841858
         },
         "Name": "Player",
         "Transform": {
@@ -838,6 +846,72 @@
       "guid": "434f555200000011",
       "id": 16,
       "parent_ref": null
+    },
+    {
+      "components": {
+        "MaterialRef": {
+          "material": "7cca1678-f068-4c64-ab26-a258d9f25652"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "a3d0604d-4168-4978-acdc-d115899a5340"
+        },
+        "Name": "Mannequin",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "434f555200000012",
+      "id": 17,
+      "parent_ref": 11
+    },
+    {
+      "components": {
+        "MaterialRef": {
+          "material": "c376a886-af66-4cdb-8f31-ca4293798ff6"
+        },
+        "MeshRenderer": {
+          "first_index": 17196,
+          "mesh": "a3d0604d-4168-4978-acdc-d115899a5340"
+        },
+        "Name": "Mannequin Joints",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "434f555200000013",
+      "id": 18,
+      "parent_ref": 11
     }
   ],
   "exposure": {
