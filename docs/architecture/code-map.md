@@ -38,7 +38,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 253 | 3k |
-| `lighting` | core, gpu_layouts, rhi, render_graph | 13 | 2974 | 41k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 13 | 2984 | 42k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2543 | 26k |
@@ -61,7 +61,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 211 | 30228 | 364k |
 | `tools/` | 38 | 4177 | 47k |
 | `samples/` | 6 | 1944 | 27k |
-| `tests/` | 255 | 78978 | 1002k |
+| `tests/` | 255 | 79047 | 1003k |
 | `shaders/` | 102 | 7968 | 104k |
 
 ### Most-included project headers

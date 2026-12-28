@@ -41,7 +41,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Captures with the sun off: floor, wall, terrain, grass, plants and the mannequin are lit inside the cone only, and the edge is sharp when the angles meet. In the heat map a cone of 15 degrees covers a small patch, a point light of its range nearly the view. The warnings for 64 lights and for more than 32 in a place appear, and a Debug frame stays at 8.4 ms with 63 lights. Metal validation is clean. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/112
 
-- [ ] T003 — Show the beam in the fog.
+- [~] T003 — Show the beam in the fog.
   Weight: heavy
   Host: mac
   Depends on: T002

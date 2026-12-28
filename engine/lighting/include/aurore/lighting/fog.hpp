@@ -218,8 +218,9 @@ using gpu_layouts::kFogNoisePeriod;
 // direction the sunlight travels (LightData's direction), `sun_visibility` in [0, 1] the shadow
 // map's verdict, `ambient_radiance` the sky's mean radiance (the isotropic phase integrated over
 // the sphere: the diffuse coefficients' constant term times the environment intensity).
-// `point_light_radiance` (0036:T002b) is the phase-weighted radiance the point lights bring to the
-// point (fog_point_light_radiance summed over the froxel's cluster), added to the incident term.
+// `point_light_radiance` (0036:T002b) is the phase-weighted radiance the point lights and spots
+// bring to the point (fog_light_radiance summed over the froxel's cluster), added to the incident
+// term.
 [[nodiscard]] FogSliceMedium
 fog_point_medium(const FogParams& params, const glm::vec3& position,
                  const glm::vec3& view_direction, const glm::vec3& sun_travel,
@@ -227,12 +228,12 @@ fog_point_medium(const FogParams& params, const glm::vec3& position,
                  const glm::vec3& ambient_radiance, float density_modulation = 1.0F,
                  const glm::vec3& point_light_radiance = glm::vec3(0.0F)) noexcept;
 
-// --- Point lights in the fog (ADR-0034 section 4, 0036:T002b) ------------------------------------
+// --- Point lights and spots in the fog (ADR-0034 section 4, 0036:T002b, 0025:T003) ---------------
 //
-// The injection reads the point lights the clustered culling pass listed for the froxel's cluster
-// cell, the cell the lit shader would read for a surface at the same place on screen and depth, and
-// lights the froxel with each one unshadowed, in physical candela, through the Henyey-Greenstein
-// phase.
+// The injection reads the point lights and spots the clustered culling pass listed for the froxel's
+// cluster cell, the cell the lit shader would read for a surface at the same place on screen and
+// depth, and lights the froxel with each one unshadowed, in physical candela, through the
+// Henyey-Greenstein phase.
 
 // The cluster cell (cluster_config.hpp's grid, index x + y * kClusterGridX + slice * kClusterGridX
 // * kClusterGridY) of the screen position `uv` in [0, 1]^2 (y down, like the fragment coordinate)
@@ -242,13 +243,17 @@ fog_point_medium(const FogParams& params, const glm::vec3& position,
 [[nodiscard]] std::uint32_t fog_cluster_index(const glm::vec2& uv, float view_z, float near_plane,
                                               float far_plane) noexcept;
 
-// The phase-weighted radiance one point light (`light`, LightData of type Point: position, range,
-// colour and candela intensity) brings to `position` seen along the unit `view_direction` (camera
-// to the point): colour * intensity * point_light_attenuation * henyey_greenstein_phase(anisotropy,
-// dot(view_direction, direction from the point to the light)). Zero for another light type.
-[[nodiscard]] glm::vec3 fog_point_light_radiance(const FogParams& params, const LightData& light,
-                                                 const glm::vec3& position,
-                                                 const glm::vec3& view_direction) noexcept;
+// The phase-weighted radiance that a point light or a spot brings to `position`, seen along the
+// unit `view_direction` (camera to the point), through the phase of what floats there: colour,
+// intensity, punctual_light_attenuation and henyey_greenstein_phase of the cosine between the view
+// and the direction to the light. Zero for another light type. The particles take it as it is.
+[[nodiscard]] glm::vec3 punctual_light_scattering(const LightData& light, float anisotropy,
+                                                  const glm::vec3& position,
+                                                  const glm::vec3& view_direction) noexcept;
+// The same in the fog of `params`, times the light's fog strength (ADR-0058 Decision 5).
+[[nodiscard]] glm::vec3 fog_light_radiance(const FogParams& params, const LightData& light,
+                                           const glm::vec3& position,
+                                           const glm::vec3& view_direction) noexcept;
 
 // The front-to-back integration state: the in-scattered radiance gathered so far and the
 // transmittance from the camera.

@@ -384,10 +384,10 @@ std::uint32_t fog_cluster_index(const glm::vec2& uv, float view_z, float near_pl
     return tile_x + (tile_y * kClusterGridX) + (slice * kClusterGridX * kClusterGridY);
 }
 
-glm::vec3 fog_point_light_radiance(const FogParams& params, const LightData& light,
-                                   const glm::vec3& position,
-                                   const glm::vec3& view_direction) noexcept {
-    if (light.type != static_cast<std::uint32_t>(LightType::Point)) {
+glm::vec3 punctual_light_scattering(const LightData& light, float anisotropy,
+                                    const glm::vec3& position,
+                                    const glm::vec3& view_direction) noexcept {
+    if (!is_punctual(light)) {
         return glm::vec3(0.0F);
     }
     const glm::vec3 light_position{light.position_or_direction[0], light.position_or_direction[1],
@@ -396,9 +396,14 @@ glm::vec3 fog_point_light_radiance(const FogParams& params, const LightData& lig
     const float distance = glm::length(to_light);
     const glm::vec3 toward_light = to_light / std::max(distance, 1e-4F);
     const glm::vec3 color{light.color[0], light.color[1], light.color[2]};
-    return color *
-           (light.intensity * point_light_attenuation(distance, light.range) *
-            henyey_greenstein_phase(params.anisotropy, glm::dot(view_direction, toward_light)));
+    return color * (light.intensity * punctual_light_attenuation(light, toward_light, distance) *
+                    henyey_greenstein_phase(anisotropy, glm::dot(view_direction, toward_light)));
+}
+
+glm::vec3 fog_light_radiance(const FogParams& params, const LightData& light,
+                             const glm::vec3& position, const glm::vec3& view_direction) noexcept {
+    return punctual_light_scattering(light, params.anisotropy, position, view_direction) *
+           light.fog_strength;
 }
 
 FogIntegration integrate_fog_segment(const FogIntegration& state, const FogSliceMedium& medium,
