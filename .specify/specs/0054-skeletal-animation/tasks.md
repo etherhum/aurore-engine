@@ -53,7 +53,7 @@ Status: APPROVED
   `golden compare`, fifteen cases passed: foliage 2, grass 144, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical, only the known import warnings. Not run: the second comparison with shader validation, Windows.
   PR: https://github.com/etherhum/aurore-engine/pull/102
 
-- [~] T004 — Save the animator and the new speeds.
+- [x] T004 — Save the animator and the new speeds.
   Weight: heavy
   Host: any
   Depends on: T003
@@ -62,6 +62,10 @@ Status: APPROVED
   Read: engine/scene_io/src/component_serialization.cpp, engine/scene_io/src/scene_migration.cpp, engine/world/src/fields.cpp, editor/inspector_components.cpp, editor/entity_commands.cpp.
   Acceptance: A version 8 scene loads unchanged and its character moves as before. Model and clips survive undo, redo, duplicate, save, load, Play and Stop. An unknown clip name is kept and reported once. A malformed entry gives one warning.
   Validation: M with -L scene_io, -L world, -L simulation and -L editor, U, P.
+  Evidence: M2 Pro, 2026-12-28, macos-debug: CTest `scene_io|world|simulation|editor|animation|assets` 1230/1230 on 978ba5a3, `editor` 802/802 again on b85ddc4f. The migration sets the running speed to the walking speed and the acceleration to 0, and no movement code changed. A character's clips survive undo, redo, duplicate, save, load, Play and Stop in one test. The eight committed scenes differ by the version and the two keys only.
+  U on b85ddc4f, one editor session on a copy, shader validation on, no validation message: the mannequin holds `Idle_Loop`, and the image is byte-identical after redo, save and load, and Stop. "Moonwalk" gives one warning and stays in the file; a number as a clip gives one warning. The version 8 character course migrates and plays. No list clicked by hand: the Inspector test drives them.
+  `golden compare` on 978ba5a3, fifteen cases passed: grass 143, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical. The two speeds have no effect before T005, and Play holds the idle until T006. Not run: clang-tidy, Windows and the sanitizers (CI).
+  PR: https://github.com/etherhum/aurore-engine/pull/103
 
 - [ ] T005 — Walk, run and accelerate.
   Weight: heavy
