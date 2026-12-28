@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0054-skeletal-animation
 - Task: 0054:T007
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0054-t007-air
 - Integration base: cc351a97ad56f2ffcbb016d95566693605f905d5
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0054:T007 (Jump, fall and land) [Host: any] on branch `feature/0054-t007-air`.
+- Resume: Run `/next`: deliver 0054:T007's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t007-air`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0054:T007 (Jump, fall and land) [Host: any] on branch `feature/0054-t007-air`.
+**Only allowed action:** `/next` — deliver 0054:T007's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t007-air`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
