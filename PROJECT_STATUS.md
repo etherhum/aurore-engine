@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0025-spotlights
 - Task: 0025:T005
 - Execution host: mac
-- Phase: validation
+- Phase: publication
 - Branch: feature/0025-t005-spot-shadow-coverage
 - Integration base: c08ebcda72b540f4f7a62025994c462986ed2d61
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0025:T005 (Complete the shadows: fog, plants and cost) [Host: mac] on branch `feature/0025-t005-spot-shadow-coverage`.
+- Resume: Run `/next`: deliver 0025:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t005-spot-shadow-coverage`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0025:T005 (Complete the shadows: fog, plants and cost) [Host: mac] on branch `feature/0025-t005-spot-shadow-coverage`.
+**Only allowed action:** `/next` — deliver 0025:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t005-spot-shadow-coverage`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

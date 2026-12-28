@@ -69,7 +69,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Limits: under a cone of 150 degrees an inner corner shows faint teeth a few centimeters high (KI-0005), and a bias against them opened a gap at the heel. The maps are 1024 texels at every quality, plants cast nothing into them, and the beam in the fog still passes through a pillar: T005. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/114
 
-- [~] T005 — Complete the shadows: fog, plants and cost.
+- [x] T005 — Complete the shadows: fog, plants and cost.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -78,8 +78,10 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Read: engine/scene_renderer/src/vegetation_logic.cpp (add_view_from_above), engine/scene_renderer/src/features/vegetation_feature.cpp, engine/scene_renderer/src/features/cover_feature.cpp (is_due), engine/scene_renderer/src/quality.cpp, shaders/layouts/vegetation.slang.
   Acceptance: A pillar cuts the beam behind it. A tree casts a shadow from a spot. In a scene at rest no spot map is drawn after the first frame, and a moving character has its own drawn again. Each quality level has its map size. The nineteen cases change no pixel.
   Validation: M with -L scene_renderer and -L gpu_layouts, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-28 at 76f4129b on the M2 Pro (Metal, API validation on), whose code 140b974b keeps: macos-debug, 1,106 of 1,106 tests with -L scene_renderer, gpu_layouts, shader_system and editor. They cover: no map drawn at rest, one drawn again for a moving character, the terrain's detail and the quality level, sizes 512/1024/1024/2048. The GPU tests of plants, cover map, particles and scene renderer pass, and the culling shader agrees with its C++ twin for two spots. The golden suite passes: 15 cases change no pixel; grass 144, grass_low 125, foliage 2 and particles_rain 3 pixels, as on this Mac before.
+  Editor captures on a Sandbox copy: a pillar cuts the beam in the fog and the light on the floor, a tree and a shelter in the rain cast from a spot, and a moved character's shadow follows. That a scene at rest draws no map is read from the recorded passes of the tests, not from the editor.
+  Limits: the plants' shadows from spots hold still in the wind, and a plant beyond its draw distance still casts one. Not run: frame times (T006), Vulkan on a GPU (T007); Windows, the project's tidy targets and the sanitizers are left to CI.
+  PR: https://github.com/etherhum/aurore-engine/pull/115
 
 - [ ] T006 — Build the night scene and set the look.
   Weight: heavy
