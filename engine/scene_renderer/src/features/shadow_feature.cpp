@@ -9,6 +9,7 @@
 
 #include "generated_instances.hpp"
 #include "mesh_pipelines.hpp"
+#include "skinning_feature.hpp"
 
 namespace aurore::scene_renderer {
 
@@ -73,6 +74,7 @@ void ShadowFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
                           }};
         if (frame.shadows_active) {
             read_generated_instances(pass, textures);
+            read_moved_vertices(pass, textures);
         }
         graph.add_pass(std::move(pass));
     }

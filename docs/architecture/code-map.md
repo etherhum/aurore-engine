@@ -32,7 +32,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Module | Direct links | Files | Lines | Tokens |
 |---|---|---|---|---|
-| `animation` | core | 3 | 123 | 1k |
+| `animation` | core | 5 | 239 | 2k |
 | `assets` | animation, core, nlohmann_json; private: stb_image, mikktspace, meshoptimizer | 27 | 5189 | 64k |
 | `core` | glm, nlohmann_json; private: enkiTS, spdlog | 19 | 1731 | 18k |
 | `ecs` | core | 7 | 644 | 7k |
@@ -44,10 +44,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2531 | 26k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
-| `residency` | core, assets, rhi, materials | 4 | 1775 | 21k |
+| `residency` | core, assets, rhi, materials | 4 | 1779 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 25 | 3688 | 44k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 54 | 10350 | 140k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 58 | 10694 | 144k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
@@ -58,11 +58,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 202 | 28996 | 348k |
+| `editor/` | 205 | 29464 | 354k |
 | `tools/` | 38 | 4144 | 47k |
 | `samples/` | 6 | 1943 | 27k |
-| `tests/` | 243 | 75634 | 960k |
-| `shaders/` | 98 | 7793 | 102k |
+| `tests/` | 247 | 76390 | 969k |
+| `shaders/` | 101 | 7910 | 103k |
 
 ### Most-included project headers
 
@@ -70,18 +70,18 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/world/components.hpp` | 97 |
-| `aurore/scene_io/scene.hpp` | 85 |
-| `aurore/core/logging.hpp` | 68 |
-| `editor/edit_history.hpp` | 64 |
+| `aurore/world/components.hpp` | 99 |
+| `aurore/scene_io/scene.hpp` | 87 |
+| `aurore/core/logging.hpp` | 69 |
+| `editor/edit_history.hpp` | 65 |
+| `aurore/core/math.hpp` | 61 |
 | `aurore/core/utf8.hpp` | 61 |
-| `aurore/core/math.hpp` | 60 |
-| `aurore/rhi/device.hpp` | 60 |
-| `aurore/core/asset_id.hpp` | 57 |
-| `aurore/ecs/registry.hpp` | 55 |
-| `editor/selection_state.hpp` | 51 |
+| `aurore/rhi/device.hpp` | 61 |
+| `aurore/core/asset_id.hpp` | 58 |
+| `aurore/ecs/registry.hpp` | 56 |
+| `editor/selection_state.hpp` | 52 |
 | `aurore/ecs/view.hpp` | 43 |
-| `aurore/ecs/name.hpp` | 38 |
+| `editor/scene_assets.hpp` | 40 |
 
 ### Largest source files
 
@@ -89,7 +89,7 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2137 |
+| `editor/editor_app.cpp` | 2155 |
 | `editor/edit_history.cpp` | 1352 |
 | `engine/residency/src/residency_manager.cpp` | 1207 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |

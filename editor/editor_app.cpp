@@ -332,6 +332,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     // Inspector; a stroke is finished before anything replaces its scene or history.
     material_context_.terrain_tool = &terrain_tool_;
     material_context_.plant_tool = &plant_tool_;
+    material_context_.animation_preview = &animation_preview_;
 
     // A scene given on the command line replaces the demo scene; run() loads it once the editor
     // is complete, so a failure still tears everything down.
@@ -419,6 +420,10 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     register_particle_commands(
         commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
         [this]() -> EditHistory& { return active_history(); },
+        [this] { return play_session_.playing(); });
+    register_animation_commands(
+        commands_, [this]() -> scene_io::Scene& { return *editor_scene_; }, scene_assets_,
+        [this]() -> AnimationPreview& { return current_animation_preview(); },
         [this] { return play_session_.playing(); });
     apply_user_settings();
     register_session_commands(commands_, *device_, *transients_);
@@ -1084,6 +1089,12 @@ void EditorApp::handle_asset_drop(const AssetDropRequest& drop) {
     }
 }
 
+AnimationPreview& EditorApp::current_animation_preview() {
+    animation_preview_.follow(selection_.all(editor_scene_->registry()), selection_.scene_epoch(),
+                              scene_clock_.seconds());
+    return animation_preview_;
+}
+
 // Play mode controls (ADR-0026 sections 4, 5 and 7): the Play menu, the bar's controls, Ctrl+P
 // and Escape. Each scene swap invalidates picking (the selection epoch changes too); a
 // refusal or failure is the command's result (and the log, PlaySession).
@@ -1105,6 +1116,7 @@ CommandResult EditorApp::play_action() {
     if (started.status == editor::PlayStartStatus::Started) {
         reset_fog_history_ = true;
         restart_particles_ = true;
+        animation_preview_.clear();
         scene_clock_.begin_play();
         invalidate_all_picking();
         input_panel_model_.clear();
@@ -1831,6 +1843,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     // The scene's environment (ADR-0023 section 6): reconcile the GPU build with the scene's
     // value (assignment, load, undo/redo) before its settings show its state.
     environment_state_.sync(*editor_scene_);
+    static_cast<void>(current_animation_preview());
     editor::draw_inspector_panel(
         *editor_scene_, selection_.all(editor_scene_->registry()), selection_.scene_epoch(),
         active_history(), material_context_,
@@ -1969,6 +1982,10 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         editor::collect_scene_draws(editor_scene_->registry(), scene_assets_, view_mode,
                                     draw_material_, error_draw_material_, draw_list_,
                                     &display_world_);
+        const std::vector<editor::PosedModel> poses =
+            current_animation_preview().poses(editor_scene_->registry(), scene_assets_);
+        editor::pose_scene_draws(editor_scene_->registry(), scene_assets_, poses, draw_list_,
+                                 skinned_meshes_);
         editor::append_light_marker_draws(editor_scene_->registry(), scene_assets_,
                                           render_camera.position, draw_material_, draw_list_);
         scene_renderer::EnvironmentFrame environment_frame =
@@ -2029,6 +2046,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             .render_height = static_cast<std::uint32_t>(view_panel_->height()),
             .lights = light_feed_.lights,
             .draws = draw_list_,
+            .skinned = skinned_meshes_,
             .materials = residency_.material_table().records(),
             .terrain = terrain_feed_.input(view_mode),
             .vegetation = vegetation,

@@ -25,6 +25,7 @@
 #include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/particle_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/scene_renderer/skinning_logic.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
 
 #include <array>
@@ -75,6 +76,9 @@ struct FrameInput {
     std::uint32_t render_height = 0;
     std::span<const lighting::LightData> lights;
     std::span<const Draw> draws;
+    // The meshes in a pose of their own that `draws` name (ADR-0057). Not retained past
+    // begin_frame.
+    std::span<const SkinnedMesh> skinned{};
     // The records every material_index of this frame selects from (materials::MaterialTable::
     // records()), copied by begin_frame: each must be below its size, at most
     // gpu_layouts::kMaxMaterials.
@@ -160,6 +164,8 @@ struct FrameStats {
     // The same for the shadow casters, summed over the cascades; 0 without shadows.
     std::uint32_t shadow_draws_submitted = 0;
     std::uint32_t shadow_draws_culled = 0;
+    // The meshes that this frame moves by their joints (ADR-0057).
+    std::uint32_t skinned_meshes = 0;
     // The stored plants this frame culls on the GPU (0 without vegetation), and whether
     // begin_frame rebuilt and uploaded the vegetation buffer (0038:T003).
     std::uint32_t vegetation_instances = 0;
@@ -276,6 +282,7 @@ struct ViewDesc {
 // The feature modules and what they share (src/features/, ADR-0044 Decision 3).
 struct FrameView;
 class ShadowFeature;
+class SkinningFeature;
 class LightCullingFeature;
 class AtmosphereFeature;
 class SkyEnvironmentFeature;
@@ -366,6 +373,7 @@ private:
     rhi::Device& device_;
     // This frame as the modules read it: begin_frame writes it, and add_passes adds the rest.
     std::unique_ptr<FrameView> frame_;
+    std::unique_ptr<SkinningFeature> skinning_feature_;
     std::unique_ptr<ShadowFeature> shadow_feature_;
     std::unique_ptr<LightCullingFeature> light_culling_feature_;
     std::unique_ptr<AtmosphereFeature> atmosphere_feature_;

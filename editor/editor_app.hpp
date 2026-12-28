@@ -24,6 +24,7 @@
 #include <string_view>
 #include <vector>
 
+#include "animation_preview.hpp"
 #include "asset_browser_panel.hpp"
 #include "asset_preview.hpp"
 #include "automation_commands.hpp"
@@ -215,6 +216,9 @@ private:
     TerrainToolState terrain_tool_;
     std::vector<core::Vec3> terrain_brush_ring_;
     PlantToolState plant_tool_;
+    AnimationPreview animation_preview_;
+    // It, brought up to the selection, the scene and the clock of now.
+    [[nodiscard]] AnimationPreview& current_animation_preview();
     ToolState tools_;
     EnvironmentState environment_state_;
     PlaySession play_session_;
@@ -230,6 +234,7 @@ private:
     // The view and what the renderer consumes each frame.
     std::unique_ptr<ViewportPanel> view_panel_;
     std::vector<scene_renderer::Draw> draw_list_;
+    std::vector<scene_renderer::SkinnedMesh> skinned_meshes_;
     DisplayWorld display_world_;
     std::uint32_t last_skipped_draws_ = 0;
     LightFeed light_feed_;

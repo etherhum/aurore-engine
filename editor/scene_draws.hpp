@@ -6,11 +6,13 @@
 
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/scene_renderer/skinning_logic.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "display_world.hpp"
@@ -68,5 +70,19 @@ void collect_scene_draws(ecs::Registry& registry, const editor::SceneAssets& ass
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::Draw>& out,
                          const DisplayWorld* display = nullptr);
+
+// A skinned model in a pose of its own (ADR-0057). It moves the mesh `mesh` of the entity and of
+// its children: a model with several materials has a child for each.
+struct PosedModel {
+    ecs::Entity entity = ecs::kNullEntity;
+    core::AssetId mesh;
+    std::vector<core::Mat4> joints; // animation::skin_matrices
+};
+
+// Fills `skinned` for the renderer and points the draws of each posed model at it. The spans refer
+// to `models`. These draws have no bounds, so nothing culls them (0054:T003 gives them some).
+void pose_scene_draws(const ecs::Registry& registry, const editor::SceneAssets& assets,
+                      std::span<const PosedModel> models, std::vector<scene_renderer::Draw>& draws,
+                      std::vector<scene_renderer::SkinnedMesh>& skinned);
 
 } // namespace aurore::editor

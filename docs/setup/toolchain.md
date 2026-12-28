@@ -175,6 +175,7 @@ Use `aurore [--pid PID] COMMAND`. Without a PID exactly one `aurore_editor.exe` 
 | `entity create [TYPE]`, `entity delete GUID` | Create and select `empty` (default), `directional_light`, `point_light`, `terrain` or `vegetation`. Creation returns `result.data.guid`. Deletion promotes children and supports undo. |
 | `entity set GUID COMPONENT JSON` | Edit one component, e.g. `entity set $guid Light '{"color":[1,0.5,0.25]}'` or `entity set $guid Name '"Sun"'`. |
 | `camera frame [GUID]`, `camera set JSON` | Frame the selected entity or select and frame a GUID. Update orbit fields with e.g. `camera set '{"target":[0,1,0],"distance":6,"yaw":0,"pitch":0.3}'`. Distance 0.5–1000, angles in radians, pitch −1.5 to 1.5. Changes appear next frame. |
+| `run animation.preview JSON` | Show a clip of a skinned model until the selection changes, e.g. `run animation.preview '{"guid":"…","clip":"Walk_Loop","time":0.4}'`. Without `time` it plays; an empty `clip` ends it. An unknown name returns the model's clips. |
 | `play start`, `play pause`, `play step`, `play stop` | Start or resume, pause, advance one paused tick, or restore the authored scene. |
 | `capture [PATH]` | Save the rendered view to a new PNG (default `capture.png` in the client's working directory). The reply includes `result.data.path`, `width` and `height`. |
 | `capture --window [PATH]` | Save the whole editor window, with every panel, in display pixels (default `window.png`). |

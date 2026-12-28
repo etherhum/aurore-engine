@@ -23,6 +23,7 @@
 
 namespace aurore::editor {
 
+class AnimationPreview;
 class EditHistory;
 struct MaterialInspectorContext;
 
@@ -97,6 +98,8 @@ struct MaterialInspectorContext {
     std::string vegetation_status;
     bool vegetation_status_ok = true;
     PlantToolState* plant_tool = nullptr;
+    // The clips on show, owned by `main`; null hides the Animation section.
+    AnimationPreview* animation_preview = nullptr;
     void report(bool ok, std::string message) {
         status_ok = ok;
         status = std::move(message);

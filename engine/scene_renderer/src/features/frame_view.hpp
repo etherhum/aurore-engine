@@ -18,6 +18,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace aurore::scene_renderer {
 
@@ -95,7 +96,8 @@ struct FrameTextures {
     render_graph::GraphImageHandle shadow_map{};
     render_graph::GraphBufferHandle cluster_ranges{};
     render_graph::GraphBufferHandle light_indices{};
-    render_graph::GraphBufferHandle plants{}; // generated_instances.hpp
+    std::vector<render_graph::GraphBufferHandle> moved_vertices{}; // skinning_feature.hpp
+    render_graph::GraphBufferHandle plants{};                      // generated_instances.hpp
     render_graph::GraphBufferHandle grass{};
     // What lights the frame's surfaces and fog, when that is the sky's.
     render_graph::GraphImageHandle environment_specular{};

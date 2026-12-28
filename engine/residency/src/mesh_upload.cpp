@@ -20,15 +20,18 @@ MeshAsset create_mesh_buffers(rhi::Device& device, const MeshData& mesh) {
                                      .memory = rhi::MemoryUsage::GpuOnly});
     };
     MeshBufferGuard guard(device, asset);
-    asset.vertex_buffer =
-        create(std::span(mesh.positions).size_bytes(), rhi::BufferUsage::VertexBuffer);
+    // The compute pass that moves a skinned mesh reads its streams.
+    const rhi::BufferUsage vertices =
+        mesh.skin.empty() ? rhi::BufferUsage::VertexBuffer
+                          : rhi::BufferUsage::VertexBuffer | rhi::BufferUsage::StorageBuffer;
+    asset.vertex_buffer = create(std::span(mesh.positions).size_bytes(), vertices);
     asset.index_buffer =
         create(std::span(mesh.indices).size_bytes(), rhi::BufferUsage::IndexBuffer);
-    asset.attribute_buffer =
-        create(std::span(mesh.attributes).size_bytes(), rhi::BufferUsage::VertexBuffer);
+    asset.attribute_buffer = create(std::span(mesh.attributes).size_bytes(), vertices);
     if (!mesh.skin.empty()) {
         asset.skin_buffer =
             create(std::span(mesh.skin).size_bytes(), rhi::BufferUsage::StorageBuffer);
+        asset.vertex_count = static_cast<std::uint32_t>(mesh.skin.size());
     }
     asset.sub_meshes = mesh.sub_meshes;
     asset.versions = mesh.versions;

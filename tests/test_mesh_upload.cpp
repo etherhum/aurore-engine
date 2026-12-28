@@ -60,6 +60,7 @@ TEST_CASE("a mesh uploads in slices into one buffer per stream, each typed for i
     CHECK(has(device.usage(asset.vertex_buffer), aurore::rhi::BufferUsage::VertexBuffer));
     CHECK(has(device.usage(asset.attribute_buffer), aurore::rhi::BufferUsage::VertexBuffer));
     CHECK(has(device.usage(asset.index_buffer), aurore::rhi::BufferUsage::IndexBuffer));
+    CHECK_FALSE(has(device.usage(asset.vertex_buffer), aurore::rhi::BufferUsage::StorageBuffer));
     CHECK(asset.index_count == 3);
     REQUIRE(asset.sub_meshes.size() == 1);
     CHECK(asset.sub_meshes[0].index_count == 3);
@@ -82,7 +83,12 @@ TEST_CASE("a skinned mesh has a fourth buffer with its joints and weights", "[re
     REQUIRE(skin.size() == 3);
     CHECK(skin[2].joints[1] == 2);
     CHECK(skin[2].weights[0] == 0.75F);
-    CHECK(has(device.usage(asset.skin_buffer), aurore::rhi::BufferUsage::StorageBuffer));
+    CHECK(asset.vertex_count == 3);
+    // The compute pass that moves it reads every stream but the indices.
+    for (const auto buffer : {asset.vertex_buffer, asset.attribute_buffer, asset.skin_buffer}) {
+        CHECK(has(device.usage(buffer), aurore::rhi::BufferUsage::StorageBuffer));
+    }
+    CHECK(has(device.usage(asset.vertex_buffer), aurore::rhi::BufferUsage::VertexBuffer));
     aurore::assets::destroy_mesh_buffers(device, asset);
     CHECK(device.live_buffers() == 0);
 }

@@ -34,6 +34,11 @@ bool draw_character_controller_inspector(ecs::Registry& registry,
 bool draw_camera_inspector(ecs::Registry& registry, std::span<const ecs::Entity> entities,
                            EditHistory& history, MaterialInspectorContext& context);
 
+// inspector_animator.cpp: the preview of a clip, for the selected entities that have a skinned
+// model. Not in the registry of components: it shows a model, whose mesh may be on the children.
+void draw_animation_section(const ecs::Registry& registry, std::span<const ecs::Entity> entities,
+                            MaterialInspectorContext& context);
+
 // inspector_material.cpp
 bool draw_material_inspector(ecs::Registry& registry, std::span<const ecs::Entity> entities,
                              EditHistory& history, MaterialInspectorContext& context);

@@ -21,6 +21,7 @@ endif()
 # the editor and the tests, which no longer compile these sources themselves. It has no
 # ImGui dependency, so the tests build it even when the editor executable is off.
 add_library(aurore_editor_core STATIC
+    animation_preview.cpp
     asset_browser.cpp
     asset_import.cpp
     asset_resolution.cpp
@@ -105,6 +106,7 @@ add_executable(aurore_editor
     editor_app.cpp
     viewport_panel.cpp
     hierarchy_panel.cpp
+    inspector_animator.cpp
     inspector_components.cpp
     inspector_fields.cpp
     inspector_material.cpp

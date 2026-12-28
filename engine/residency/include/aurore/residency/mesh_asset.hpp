@@ -32,6 +32,7 @@ struct MeshAsset {
     std::vector<SubMesh> sub_meshes{};
     std::vector<MeshVersion> versions{};
     rhi::BufferHandle skin_buffer{}; // MeshSkinVertex per vertex; only a skinned mesh has it
+    std::uint32_t vertex_count = 0;  // of a skinned mesh, whose streams a compute pass reads
 };
 
 // The range an entity with `first_index` draws, or nullopt when it draws

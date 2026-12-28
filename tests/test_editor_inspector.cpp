@@ -26,6 +26,8 @@
 #include <string>
 #include <tuple>
 
+#include "../editor/animation_preview.hpp"
+#include "../editor/asset_import.hpp"
 #include "../editor/cloud_authoring.hpp"
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
@@ -460,4 +462,54 @@ TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo ste
     CHECK(session.history.undo_count() == 1);
     REQUIRE(session.history.undo(session.scene, session.selection));
     CHECK(session.saved() == before);
+}
+
+TEST_CASE("the Animation section scrubs and plays a clip without an undo step",
+          "[editor][ui][animation]") {
+    Session session;
+    editor::AnimationPreview preview;
+    session.context.animation_preview = &preview;
+    aurore::test::write_project(session.dir.root, "Animation");
+    session.database.open_project(aurore::assets::load_project(session.dir.root).value());
+    const auto imported =
+        editor::import_model(session.assets, session.scene, session.selection, session.history,
+                             std::filesystem::path(AURORE_SOURCE_DIR) /
+                                 "projects/Sandbox/Assets/Characters/Mannequin/UAL1_Standard.glb");
+    REQUIRE(imported.ok);
+    const auto model =
+        editor::skinned_model(session.scene.registry(), session.assets, imported.root);
+    REQUIRE(model.has_value());
+
+    int scrubbed = 0;
+    int played = 0;
+    for (int row = 0; row < kRows; ++row) {
+        const float y = 30.0F + (static_cast<float>(row) * kRow);
+        session.selection.select(session.scene.registry(), imported.root);
+        preview.follow(session.selection.all(session.scene.registry()),
+                       session.selection.scene_epoch(), 0.0);
+        preview.hold(*model, "Walk_Loop", 0.25F);
+        const std::uint64_t recorded = session.history.pushes();
+        const std::size_t undoable = session.history.undo_count();
+        session.drag(40.0F, y);
+        const editor::AnimationPreview::Shown* const shown = preview.find(imported.root);
+        if (shown == nullptr || shown->clip != "Walk_Loop") {
+            // another clip or none, chosen in the list
+        } else if (shown->playing) {
+            ++played;
+            CHECK(shown->time == 0.25F); // from where it was held
+        } else if (shown->time != 0.25F) {
+            ++scrubbed;
+        } else {
+            if (session.history.pushes() == recorded) {
+                session.drag(40.0F, y); // opens a section that the first one closed
+            }
+            while (session.history.undo_count() > undoable) { // of the transform, above
+                REQUIRE(session.history.undo(session.scene, session.selection));
+            }
+            continue;
+        }
+        CHECK(session.history.pushes() == recorded);
+    }
+    CHECK(scrubbed > 0);
+    CHECK(played > 0);
 }

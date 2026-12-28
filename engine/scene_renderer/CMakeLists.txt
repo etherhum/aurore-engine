@@ -17,6 +17,7 @@ add_library(aurore_scene_renderer STATIC
     src/features/post_feature.cpp
     src/features/scene_opaque_feature.cpp
     src/features/shadow_feature.cpp
+    src/features/skinning_feature.cpp
     src/features/sky_environment_feature.cpp
     src/features/terrain_feature.cpp
     src/features/vegetation_feature.cpp
@@ -24,6 +25,7 @@ add_library(aurore_scene_renderer STATIC
     src/particle_logic.cpp
     src/quality.cpp
     src/scene_logic.cpp
+    src/skinning_logic.cpp
     src/vegetation_logic.cpp
     src/grass_logic.cpp
     src/scene_renderer.cpp
@@ -59,6 +61,7 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/textured_mesh.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/light_culling.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/shadow_depth.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/skinning.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/shadow_alpha.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/shadow_alpha.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/terrain.vert.slang"
