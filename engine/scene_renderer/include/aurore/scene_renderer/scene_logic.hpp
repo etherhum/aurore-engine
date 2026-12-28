@@ -166,21 +166,21 @@ struct DrawPlan {
 [[nodiscard]] DrawPlan plan_draws(std::span<const Draw> input);
 
 // The light array as the GPU sees it: `lights[0]` is always a directional light (the sun),
-// then point lights, at most lighting::kMaxLights entries.
+// then point lights and spots, at most lighting::kMaxLights entries.
 struct LightSet {
     std::vector<lighting::LightData> lights;
     // False: no directional light was supplied and lights[0] is a zero-intensity placeholder
     // (so the shader's unconditional sun read is defined and only ambient light remains).
     bool has_sun = false;
     // Supplied lights the renderer cannot use: directional lights after the sun (the shader
-    // has one sun) and point lights beyond the 63 that fit next to it.
+    // has one sun) and point lights and spots beyond the 63 that fit next to it.
     std::uint32_t ignored_directional = 0;
-    std::uint32_t ignored_point = 0;
+    std::uint32_t ignored_punctual = 0;
 };
 
 // Builds the LightSet from the caller's lights in priority order (the editor passes them in
-// entity-index order): the first directional light is the sun, the next point lights follow
-// in input order.
+// entity-index order): the first directional light is the sun, the next point lights and
+// spots follow in input order.
 [[nodiscard]] LightSet prepare_lights(std::span<const lighting::LightData> input);
 
 // Couples the sun to the sky (ADR-0033 section 5, 0035:T002). Fills the frame rows of `params`:
@@ -244,9 +244,9 @@ inline constexpr float kSceneDepthClear = 0.0F;
 
 // The clustered lights' depth range (ADR-0036 section 4): the far end of the logarithmic slices
 // the culling pass, the lit shader and the fog injection share, kept off a long far plane so the
-// slices do not coarsen. It is the farthest reach of `lights`' point lights from the camera
-// (distance plus range), at least kMinClusterRange (the far plane before ADR-0036), and at most
-// the camera's far plane. No point light reaches a surface beyond it, so the lit result is
+// slices do not coarsen. It is the farthest reach of `lights`' point lights and spots from the
+// camera (distance plus range), at least kMinClusterRange (the far plane before ADR-0036), and at
+// most the camera's far plane. No point light reaches a surface beyond it, so the lit result is
 // unchanged; the lit shader and the fog skip the point lights there.
 inline constexpr float kMinClusterRange = 100.0F;
 [[nodiscard]] float cluster_range(const core::Camera& camera,

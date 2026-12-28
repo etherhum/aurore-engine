@@ -377,8 +377,7 @@ long field_offset(const nlohmann::json& reflection, const std::string& buffer,
 TEST_CASE("every shader that reads the light array lays LightData out like the C++ struct",
           "[shader_system][shader_ports][scene_renderer]") {
     // GPU element stride is the struct's last field end rounded up to its largest alignment, so
-    // matching every field offset (the pad included: a float3 pad is aligned to 16 and moved to
-    // 48, making the stride 64 instead of 48 and corrupting every light after the first) proves
+    // matching every field offset (the last one included, which ends the 64 bytes) proves
     // lights[i] is read from the offset the scene renderer wrote it to.
     using aurore::lighting::LightData;
     const auto frag =
@@ -401,8 +400,10 @@ TEST_CASE("every shader that reads the light array lays LightData out like the C
               static_cast<long>(offsetof(LightData, intensity)));
         CHECK(field_offset(reflection, "lights", "type") ==
               static_cast<long>(offsetof(LightData, type)));
-        CHECK(field_offset(reflection, "lights", "_pad2") ==
-              static_cast<long>(offsetof(LightData, _pad2)));
+        CHECK(field_offset(reflection, "lights", "direction") ==
+              static_cast<long>(offsetof(LightData, direction)));
+        CHECK(field_offset(reflection, "lights", "shadow_index") ==
+              static_cast<long>(offsetof(LightData, shadow_index)));
     }
 }
 

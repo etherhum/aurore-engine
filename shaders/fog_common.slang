@@ -3,6 +3,7 @@
 // mirrors its CPU reference in engine/lighting/src/fog.cpp (the test oracle) and keeps its name.
 import layouts.fog;
 import layouts.lighting;
+#include "punctual_light.slang"
 
 static const float kFogPi = 3.14159265358979;
 static const float kFogMaxAnisotropy = 0.99;
@@ -140,15 +141,6 @@ uint fog_cluster_index(float2 uv, float view_z, float near_plane, float far_plan
         slice = min(uint(max(log_ratio, 0.0) * float(kClusterGridZ)), kClusterGridZ - 1);
     }
     return tile_x + tile_y * kClusterGridX + slice * kClusterGridX * kClusterGridY;
-}
-
-// point_light_attenuation (0036:T002b): the lit shader's windowed inverse-square falloff.
-float point_light_attenuation(float distance, float range) {
-    const float d = max(distance, 0.0);
-    const float dist_over_range = saturate(d / max(range, 1e-4));
-    const float window = dist_over_range * dist_over_range;
-    const float fade = saturate(1.0 - window * window);
-    return fade * fade / (d * d + 1.0);
 }
 
 // The noise's period in lattice cells (lighting::kFogNoisePeriod).

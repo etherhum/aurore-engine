@@ -3,6 +3,7 @@
 #include <aurore/gpu_layouts/frame.hpp>
 #include <aurore/gpu_layouts/lighting.hpp>
 #include <aurore/lighting/cluster_config.hpp>
+#include <aurore/lighting/light_culling.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
 #include <aurore/shader_system/shader_library.hpp>
@@ -369,7 +370,10 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     frame_->stats.draws_skipped = frame_->plan.skipped;
     frame_->stats.has_sun = frame_->lights.has_sun;
     frame_->stats.ignored_directional = frame_->lights.ignored_directional;
-    frame_->stats.ignored_point = frame_->lights.ignored_point;
+    frame_->stats.ignored_punctual = frame_->lights.ignored_punctual;
+    frame_->stats.clusters_overflow =
+        light_culling_feature_->enabled() &&
+        lighting::clusters_overflow(frame_->lights.lights, cluster_view(*frame_));
     frame_->stats.shadows_active = frame_->shadows_active;
     frame_uploaded_ = false;
 }

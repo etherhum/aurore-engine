@@ -8,8 +8,8 @@ namespace aurore::lighting {
 
 // The clustered-forward limits shared with the shaders (shaders/layouts/lighting.slang): the live
 // light cap, the grid (screen tiles X and Y, logarithmic depth slices Z; research.md Questions 1
-// and 2) and the point lights one cluster references. Compile-time constants, easily raised: not
-// yet configurable per camera or quality tier.
+// and 2) and the point lights and spots one cluster references. Compile-time constants, easily
+// raised: not yet configurable per camera or quality tier.
 using gpu_layouts::kClusterGridX;
 using gpu_layouts::kClusterGridY;
 using gpu_layouts::kClusterGridZ;

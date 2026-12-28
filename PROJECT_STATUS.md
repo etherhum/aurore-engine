@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M23
 - Feature: 0025-spotlights
-- Task: 0025:T001
+- Task: 0025:T002
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0025-t001-spot
-- Integration base: 61f1eb68be2cb36794a230283ed0415092a07465
+- Branch: feature/0025-t002-cone-light
+- Integration base: 5b608ce0695e38f6620a4271a9a745c4ebf5e622
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0025:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t001-spot`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0025:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t002-cone-light`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0025:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t001-spot`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0025:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t002-cone-light`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

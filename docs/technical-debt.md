@@ -289,7 +289,7 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   - Nothing checks on the CPU that the lit shader's and the background shader's yaw rotations agree (`environment_direction` is shared, so they cannot diverge today).
   - Resize, minimize and project-change release of the environment have no CPU test (the T006 soak covered minimize/restore; a project is opened once per process).
   - `assets::clamp_radiance_to_half_range`, `lighting::half_bits_to_float`, `lighting::equirect_uv` and `lighting::evaluate_diffuse_sh` have no product caller (tests and the CPU reference only); `EnvironmentState` keeps the decoded float image of the one resident environment (6 MiB at 1024 wide, 24 MiB at 2048 wide, measured) for the diffuse projection only.
-  - `engine/lighting/src/light_data.cpp` is an empty scaffold from spec 0008; M23 changes `LightData` and should delete or fill it.
+  - `engine/lighting/src/light_data.cpp` was an empty scaffold from spec 0008. **Resolved by 0025:T002:** it holds the falloff of the lights.
   - Not measured: Release or clang timings, a 4096-wide environment, the thumbnail cost with an environment (waived), displays other than 100% scale.
 - **Resolution / exit:** fix each with a behavioural test when the owning code is next changed (M23 touches `LightData`, the light shaders and the editor's light surface); none blocks a feature.
 - **Reason deferred / trigger:** bounded-scope convergence (no new mechanism in a closing task).

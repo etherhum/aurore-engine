@@ -384,14 +384,6 @@ std::uint32_t fog_cluster_index(const glm::vec2& uv, float view_z, float near_pl
     return tile_x + (tile_y * kClusterGridX) + (slice * kClusterGridX * kClusterGridY);
 }
 
-float point_light_attenuation(float distance, float range) noexcept {
-    const float d = std::max(distance, 0.0F);
-    const float dist_over_range = std::clamp(d / std::max(range, 1e-4F), 0.0F, 1.0F);
-    const float window = dist_over_range * dist_over_range;
-    const float fade = std::clamp(1.0F - (window * window), 0.0F, 1.0F);
-    return fade * fade / ((d * d) + 1.0F);
-}
-
 glm::vec3 fog_point_light_radiance(const FogParams& params, const LightData& light,
                                    const glm::vec3& position,
                                    const glm::vec3& view_direction) noexcept {

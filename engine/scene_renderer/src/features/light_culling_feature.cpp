@@ -13,6 +13,14 @@ namespace aurore::scene_renderer {
 
 namespace rg = render_graph;
 
+lighting::ClusterView cluster_view(const FrameView& frame) noexcept {
+    return {.view = frame.camera.view(),
+            .near_plane = frame.camera.near_plane,
+            .far_plane = frame.cluster_range, // the clusters' depth range (ADR-0036 section 4)
+            .tan_half_fov_y = std::tan(frame.camera.fov_radians * 0.5F),
+            .aspect = frame.camera.aspect};
+}
+
 LightCullingFeature::LightCullingFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders,
                                          bool enabled) {
     const auto create_storage = [&](std::size_t size) {
@@ -38,7 +46,7 @@ LightCullingFeature::LightCullingFeature(rhi::Device& device, shader_system::Sha
 
 void LightCullingFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
                                      const FrameView& frame) const {
-    if (!pipeline_.get().valid()) {
+    if (!enabled()) {
         return;
     }
     // Every graph leaves them where fragment shaders read them, as their first upload does.
@@ -64,12 +72,12 @@ void LightCullingFeature::dispatch(rhi::CommandList& cmd, const FrameView& frame
                     {"cluster_ranges", rhi::BufferRange{.buffer = cluster_ranges_.get()}},
                     {"light_indices", rhi::BufferRange{.buffer = light_indices_.get()}}});
     gpu_layouts::CullingPushConstants push{};
-    const core::Mat4 view = frame.camera.view();
-    std::memcpy(push.view, glm::value_ptr(view), sizeof(push.view));
-    push.near_plane = frame.camera.near_plane;
-    push.far_plane = frame.cluster_range; // the clusters' depth range (ADR-0036 section 4)
-    push.tan_half_fov_y = std::tan(frame.camera.fov_radians * 0.5F);
-    push.aspect = frame.camera.aspect;
+    const lighting::ClusterView view = cluster_view(frame);
+    std::memcpy(push.view, glm::value_ptr(view.view), sizeof(push.view));
+    push.near_plane = view.near_plane;
+    push.far_plane = view.far_plane;
+    push.tan_half_fov_y = view.tan_half_fov_y;
+    push.aspect = view.aspect;
     push.light_count = static_cast<std::uint32_t>(frame.lights.lights.size());
     cmd.push_constants(pipeline, &push, sizeof(push));
     cmd.dispatch(lighting::kClusterGridX, lighting::kClusterGridY, lighting::kClusterGridZ);

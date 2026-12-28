@@ -27,7 +27,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   The marker was clicked in the session left open for the human: its log shows a click on the barrel, then one on the cone that selects the spot again. The position was compared with a capture of the same view. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/111
 
-- [ ] T002 — Light surfaces with a soft cone.
+- [x] T002 — Light surfaces with a soft cone.
   Weight: heavy
   Host: mac
   Depends on: T001
@@ -36,8 +36,10 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Read: shaders/layouts/lighting.slang, shaders/light_culling.comp.slang, shaders/lit_common.slang (shade_material), editor/light_feed.cpp, engine/scene_renderer/src/scene_logic.cpp (prepare_lights, cluster_range), tests/test_light_data.cpp, tests/test_gpu_layouts.cpp, samples/lighting_demo/main.cpp, KI-0018, TD-0011.
   Acceptance: A spot lights a floor, a wall, the terrain, plants and the character inside its cone only, and its edge goes from sharp to soft with the inner angle. Against the twin, no cluster that a cone reaches is missed, for narrow, wide, near and distant cones. The heat map shows a narrow cone in far fewer clusters than a point light of the same range. The nineteen cases change no pixel.
   Validation: M with -L lighting, -L scene_renderer, -L gpu_layouts and -L editor, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-28, M2 Pro, `macos-debug` on this branch. 1,168 tests with the labels lighting, scene_renderer, gpu_layouts, editor and shader_system passed. No lit place misses its cluster, for cones of 1 to 170 degrees at 0.5 to 280 m. On the GPU the lists of all 3,456 clusters are those of the twin, and so is the falloff at 4,096 places.
+  `golden compare`, nineteen cases passed: foliage 2, grass 144, grass_low 125 and particles_rain 3 pixels, as in 0054, the others identical. The rain image is byte for byte that of the code before this task. Only the test for the overlap warning changed after that run; four cases ran again.
+  Captures with the sun off: floor, wall, terrain, grass, plants and the mannequin are lit inside the cone only, and the edge is sharp when the angles meet. In the heat map a cone of 15 degrees covers a small patch, a point light of its range nearly the view. The warnings for 64 lights and for more than 32 in a place appear, and a Debug frame stays at 8.4 ms with 63 lights. Metal validation is clean. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
+  PR: https://github.com/etherhum/aurore-engine/pull/112
 
 - [ ] T003 — Show the beam in the fog.
   Weight: heavy

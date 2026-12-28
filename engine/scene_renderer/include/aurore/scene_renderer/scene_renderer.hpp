@@ -180,7 +180,9 @@ struct FrameStats {
     std::uint32_t draws_skipped = 0;
     bool has_sun = false;
     std::uint32_t ignored_directional = 0;
-    std::uint32_t ignored_point = 0;
+    std::uint32_t ignored_punctual = 0; // point lights and spots past the 63 beside the sun
+    // Some cluster is reached by more lights than it lists, so some are missing there.
+    bool clusters_overflow = false;
     bool shadows_active = false;
     // True when this frame bound a usable environment (false when none was supplied or the frame
     // does not upload the environment).

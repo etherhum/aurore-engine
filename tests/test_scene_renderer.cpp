@@ -138,7 +138,7 @@ TEST_CASE("prepare_lights puts the first directional light at slot 0", "[scene_r
     CHECK(set.lights[1].position_or_direction[0] == Approx(1.0F));
     CHECK(set.lights[2].position_or_direction[0] == Approx(2.0F));
     CHECK(set.ignored_directional == 0);
-    CHECK(set.ignored_point == 0);
+    CHECK(set.ignored_punctual == 0);
 }
 
 TEST_CASE("prepare_lights supplies a zero-intensity sun when none is given", "[scene_renderer]") {
@@ -170,7 +170,7 @@ TEST_CASE("prepare_lights ignores extra directional lights and point lights past
         REQUIRE(set.lights.size() == 2);
         CHECK(set.lights[0].intensity == Approx(1.0F));
         CHECK(set.ignored_directional == 2);
-        CHECK(set.ignored_point == 0);
+        CHECK(set.ignored_punctual == 0);
     }
     SECTION("exactly kMaxLights fit, one more is ignored") {
         std::vector<lighting::LightData> input = {directional(1.0F)};
@@ -180,16 +180,28 @@ TEST_CASE("prepare_lights ignores extra directional lights and point lights past
         }
         LightSet set = prepare_lights(input);
         CHECK(set.lights.size() == lighting::kMaxLights);
-        CHECK(set.ignored_point == 0);
+        CHECK(set.ignored_punctual == 0);
 
         input.push_back(point(999.0F));
         input.push_back(point(1000.0F));
         set = prepare_lights(input);
         CHECK(set.lights.size() == lighting::kMaxLights);
-        CHECK(set.ignored_point == 2);
+        CHECK(set.ignored_punctual == 2);
         // The first points are kept in order, the overflow is dropped from the end.
         CHECK(set.lights.back().position_or_direction[0] ==
               Approx(static_cast<float>(lighting::kMaxLights - 2)));
+    }
+    SECTION("spots share the places with the point lights, in input order") {
+        lighting::LightData spot = point(1.0F);
+        spot.type = static_cast<std::uint32_t>(lighting::LightType::Spot);
+        std::vector<lighting::LightData> input = {point(0.0F), spot};
+        LightSet set = prepare_lights(input);
+        REQUIRE(set.lights.size() == 3);
+        CHECK(set.lights[2].type == spot.type);
+        input.resize(lighting::kMaxLights + 1, spot);
+        set = prepare_lights(input);
+        CHECK(set.lights.size() == lighting::kMaxLights);
+        CHECK(set.ignored_punctual == 2);
     }
     SECTION("a missing sun leaves room for 63 point lights") {
         std::vector<lighting::LightData> input;
@@ -199,7 +211,7 @@ TEST_CASE("prepare_lights ignores extra directional lights and point lights past
         }
         const LightSet set = prepare_lights(input);
         CHECK(set.lights.size() == lighting::kMaxLights);
-        CHECK(set.ignored_point == 1);
+        CHECK(set.ignored_punctual == 1);
         CHECK_FALSE(set.has_sun);
     }
 }
@@ -566,7 +578,7 @@ TEST_CASE("the cascades cover the shadow distance, not the whole view",
     CHECK(longer.back().far_split_depth == Approx(400.0F));
 }
 
-TEST_CASE("the clusters' range follows the point lights, not the far plane",
+TEST_CASE("the clusters' range follows the point lights and spots, not the far plane",
           "[scene_renderer][view_range]") {
     core::Camera camera;
     camera.position = core::Vec3{0.0F, 0.0F, 0.0F};
@@ -579,6 +591,8 @@ TEST_CASE("the clusters' range follows the point lights, not the far plane",
     // A point light 300 m away with a 20 m range reaches 320 m.
     lights.push_back(point(300.0F));
     lights.back().range = 20.0F;
+    CHECK(cluster_range(camera, lights) == Approx(320.0F));
+    lights.back().type = static_cast<std::uint32_t>(lighting::LightType::Spot);
     CHECK(cluster_range(camera, lights) == Approx(320.0F));
     // Never past the far plane.
     camera.far_plane = 250.0F;
