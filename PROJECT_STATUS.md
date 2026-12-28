@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0025-spotlights
 - Task: 0025:T001
 - Execution host: mac
-- Phase: awaiting_verification
+- Phase: publication
 - Branch: feature/0025-t001-spot
 - Integration base: 61f1eb68be2cb36794a230283ed0415092a07465
 - Checkpoint: HEAD
-- Blocked by: a click on the spot's marker in the live editor, by the human
-- Resume: Run `/next`: continue 0025:T001 (Place, aim and save a spotlight) [Host: any] on branch `feature/0025-t001-spot`.
+- Blocked by: none
+- Resume: Run `/next`: deliver 0025:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t001-spot`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0025:T001 (Place, aim and save a spotlight) [Host: any] on branch `feature/0025-t001-spot`.
+**Only allowed action:** `/next` — deliver 0025:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t001-spot`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

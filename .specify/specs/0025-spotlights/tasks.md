@@ -13,7 +13,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
 
 ## Atomic tasks
 
-- [~] T001 — Place, aim and save a spotlight.
+- [x] T001 — Place, aim and save a spotlight.
   Weight: heavy
   Host: any
   Depends on: none
@@ -24,8 +24,8 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Validation: M with -L world, -L scene_io and -L editor, U, P.
   Evidence: 2026-12-28, M2 Pro, `macos-debug` on this branch. 1,108 tests with the labels world, scene_io, editor and automation passed: every drag on a spot is at most one undo step, a group shares an edit, and the inner angle stops at the outer one. The eight committed scenes load from version 9 with the same values and are saved as version 10. `fog`, `clusters`, `courtyard` and `noon` change no pixel, with clean Metal validation.
   In the live editor on a copy of `fog_scene`, five runs of create, edit, undo, redo, Play, Stop, save and load kept every value (a duplicate's values were checked by the unit test only), and an inner angle of 100 over an outer one of 80 was refused with its cause. The marker, the outline and the count line were read in captures of the window. One earlier run ended with a GPU timeout that did not come back (KI-0033).
-  Pending: a click on the marker, by the human. Not run: Windows, whose build CI checks.
-  PR: pending
+  The marker was clicked in the session left open for the human: its log shows a click on the barrel, then one on the cone that selects the spot again. The position was compared with a capture of the same view. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
+  PR: https://github.com/etherhum/aurore-engine/pull/111
 
 - [ ] T002 — Light surfaces with a soft cone.
   Weight: heavy
