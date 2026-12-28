@@ -268,9 +268,9 @@ void CharacterSystem::after_tick() {
     move_direction_ = core::Vec3{0.0F, 0.0F, 0.0F};
 }
 
-core::Vec3 CharacterSystem::velocity() const {
-    return entity_ != ecs::kNullEntity ? backend_.get_character_state(character_).velocity
-                                       : core::Vec3{0.0F};
+physics::CharacterState CharacterSystem::state() const {
+    return entity_ != ecs::kNullEntity ? backend_.get_character_state(character_)
+                                       : physics::CharacterState{};
 }
 
 void CharacterSystem::reset() {

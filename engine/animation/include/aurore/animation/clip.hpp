@@ -33,6 +33,9 @@ struct Gait {
     float speed = 0.0F;
     // The part of the clip, in [0, 1), at which the first foot in the order of the joints lands.
     float landing = 0.0F;
+    // The part of the clip at which a foot that stands at its start leaves its place, so that a
+    // jump can begin after its crouch. 0 when none does.
+    float take_off = 0.0F;
 };
 
 // A property without a track keeps its rest value.

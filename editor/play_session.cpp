@@ -223,7 +223,7 @@ void PlaySession::run_tick(ecs::Registry& registry, const input::ActionState& ti
     characters_->after_tick();
     cameras_->follow(characters_->character_entity());
     poses_.after_tick(registry, characters_->character_entity(), cameras_.get());
-    animations_.after_tick(registry, characters_->character_entity(), characters_->velocity(),
+    animations_.after_tick(registry, characters_->character_entity(), characters_->state(),
                            clip_source_);
 }
 

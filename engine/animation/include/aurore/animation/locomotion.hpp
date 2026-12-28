@@ -38,10 +38,6 @@ inline constexpr float kLocomotionFadeSeconds = 0.2F;
 [[nodiscard]] LocomotionState advance(const LocomotionState& state, const LocomotionClips& clips,
                                       float speed, float seconds) noexcept;
 
-// Between the states of two ticks: `from` at alpha 0 and `to` at 1.
-[[nodiscard]] LocomotionState blend(const LocomotionState& from, const LocomotionState& to,
-                                    float alpha) noexcept;
-
 // Between two poses of one skeleton, joint by joint.
 [[nodiscard]] std::vector<JointTransform>
 blend(std::vector<JointTransform> from, const std::vector<JointTransform>& to, float weight);

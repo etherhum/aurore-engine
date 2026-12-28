@@ -94,7 +94,7 @@ Status: APPROVED
   For T008: between walk and run the blended feet sink up to 5 cm lower than at the walk; the model looks along +Z and a character walks along -Z, so its parts need a half-turn.
   PR: https://github.com/etherhum/aurore-engine/pull/105
 
-- [ ] T007 — Jump, fall and land.
+- [~] T007 — Jump, fall and land.
   Weight: heavy
   Host: any
   Depends on: T006

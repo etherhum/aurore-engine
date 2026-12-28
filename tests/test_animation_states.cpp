@@ -1,5 +1,6 @@
-#include <aurore/animation/locomotion.hpp>
+#include <aurore/animation/character_motion.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/physics/character.hpp>
 #include <aurore/simulation/animation_states.hpp>
 #include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
@@ -19,9 +20,9 @@ namespace {
 const animation::Clip kIdle{.name = "idle", .duration = 4.0F};
 const animation::Clip kWalk{.name = "walk", .duration = 1.0F, .gait = {.speed = 2.0F}};
 
-std::optional<animation::LocomotionClips> clips(const ecs::Registry& /*registry*/,
-                                                ecs::Entity /*entity*/) {
-    return animation::LocomotionClips{.idle = &kIdle, .walk = &kWalk, .run = &kWalk};
+std::optional<animation::CharacterClips> clips(const ecs::Registry& /*registry*/,
+                                               ecs::Entity /*entity*/) {
+    return animation::CharacterClips{.ground = {.idle = &kIdle, .walk = &kWalk, .run = &kWalk}};
 }
 
 ecs::Entity model(ecs::Registry& registry, float scale) {
@@ -41,27 +42,35 @@ TEST_CASE("a model walks with the character that it stands on", "[simulation][an
     const ecs::Entity other = model(registry, 1.0F);
 
     AnimationStates states;
-    CHECK(states.state(character, 1.0F) == animation::LocomotionState{});
-    // The fall adds nothing to the steps.
+    const auto now = [&](ecs::Entity entity) { return states.of(entity).current; };
+    CHECK(now(character) == animation::CharacterMotion{});
     constexpr int kTicks = 15;
+    const physics::CharacterState body{.velocity = {0.0F, -9.0F, 2.0F},
+                                       .ground = physics::GroundState::OnGround};
     for (int tick = 0; tick < kTicks; ++tick) {
-        states.after_tick(registry, character, {0.0F, -9.0F, 2.0F}, clips);
+        states.after_tick(registry, character, body, clips);
     }
-    CHECK(states.state(character, 1.0F).cycle == Approx(0.25F)); // 0.5 m of 2 m
-    CHECK(states.state(character, 1.0F).moving == 1.0F);
-    CHECK(states.state(below, 1.0F).cycle == Approx(0.125F)); // twice as large, half the steps
-    CHECK(states.state(other, 1.0F).moving == 0.0F);
-    CHECK(states.state(other, 1.0F).idle == Approx(0.25F / 4.0F));
-    // Between the ticks.
-    CHECK(states.state(character, 0.5F).cycle == Approx(0.25F - (0.5F / 60.0F)));
+    // The speed downwards adds nothing to the steps.
+    CHECK(now(character).ground.cycle == Approx(0.25F)); // 0.5 m of 2 m
+    CHECK(now(character).ground.moving == 1.0F);
+    CHECK(now(below).ground.cycle == Approx(0.125F)); // twice as large, half the steps
+    CHECK(now(other).ground.moving == 0.0F);
+    CHECK(now(other).ground.idle == Approx(0.25F / 4.0F));
+    // The tick before.
+    CHECK(states.of(character).previous.ground.cycle == Approx(0.25F - (1.0F / 60.0F)));
+
+    // In the air the character alone is there.
+    states.after_tick(registry, character, {.ground = physics::GroundState::InAir}, clips);
+    CHECK(now(character).air > 0.0F);
+    CHECK(now(below).air > 0.0F);
+    CHECK(now(other).air == 0.0F);
 
     // Without its model it is forgotten, and so is everything at a reset.
-    states.after_tick(registry, character, {2.0F, 0.0F, 0.0F},
-                      [&](const ecs::Registry& all, ecs::Entity entity) {
-                          return entity == character ? std::nullopt : clips(all, entity);
-                      });
-    CHECK(states.state(character, 1.0F) == animation::LocomotionState{});
-    CHECK(states.state(other, 1.0F).idle > 0.0F);
+    states.after_tick(registry, character, body, [&](const ecs::Registry& all, ecs::Entity entity) {
+        return entity == character ? std::nullopt : clips(all, entity);
+    });
+    CHECK(now(character) == animation::CharacterMotion{});
+    CHECK(now(other).ground.idle > 0.0F);
     states.reset();
-    CHECK(states.state(other, 1.0F) == animation::LocomotionState{});
+    CHECK(now(other) == animation::CharacterMotion{});
 }

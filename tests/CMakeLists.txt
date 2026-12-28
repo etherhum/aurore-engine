@@ -111,6 +111,7 @@ add_executable(aurore_cpu_tests
     test_gltf_skin.cpp
     test_animation_sampling.cpp
     test_locomotion.cpp
+    test_character_motion.cpp
     test_skinning.cpp
     test_shader_reflection.cpp
     test_shader_permutation.cpp
