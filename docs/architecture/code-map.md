@@ -59,9 +59,9 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
 | `editor/` | 211 | 30285 | 364k |
-| `tools/` | 38 | 4177 | 47k |
+| `tools/` | 38 | 4181 | 48k |
 | `samples/` | 6 | 1944 | 27k |
-| `tests/` | 256 | 79741 | 1012k |
+| `tests/` | 257 | 79979 | 1015k |
 | `shaders/` | 103 | 8085 | 106k |
 
 ### Most-included project headers
@@ -70,17 +70,17 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/world/components.hpp` | 105 |
-| `aurore/scene_io/scene.hpp` | 89 |
+| `aurore/world/components.hpp` | 106 |
+| `aurore/scene_io/scene.hpp` | 90 |
 | `aurore/core/logging.hpp` | 71 |
-| `aurore/core/math.hpp` | 68 |
+| `aurore/core/math.hpp` | 69 |
 | `editor/edit_history.hpp` | 68 |
 | `aurore/rhi/device.hpp` | 62 |
+| `aurore/core/asset_id.hpp` | 61 |
 | `aurore/core/utf8.hpp` | 61 |
 | `aurore/ecs/registry.hpp` | 61 |
-| `aurore/core/asset_id.hpp` | 60 |
 | `editor/selection_state.hpp` | 53 |
-| `aurore/ecs/view.hpp` | 47 |
+| `aurore/ecs/view.hpp` | 48 |
 | `editor/scene_assets.hpp` | 43 |
 
 ### Largest source files

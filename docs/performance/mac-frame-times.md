@@ -100,3 +100,18 @@ scripts/dev.sh build --preset macos-release
 ```bash
 scripts/dev.sh editor --preset macos-release --scene Assets/Scenes/vegetation_scene.json
 ```
+
+## Spots
+
+0025:T006, 2026-12-29, on battery, `macos-release`: median GPU time of a frame in ms at 1920x1080, High, in the yard of `spotlight_scene.json` with its three spots replaced by a grid of spots of 80 degrees, 3.4 m high.
+Two runs of 320 frames each, which differ by 0.05 ms at most, with the method below the first table.
+
+| Spots | Without shadows | With shadows | With shadows, the character moving |
+| --- | --- | --- | --- |
+| 0 | 2.3 | - | - |
+| 4 | 2.4 | 2.5 | 2.6 |
+| 16 (four have a shadow) | 2.7 | 2.8 | 2.9 |
+
+- **The scene as committed**, three spots with shadows: 2.5 ms at rest and 2.7 ms in Play, where its view is another one.
+- **Drawing the maps again** takes 0.01 ms for this character. At rest none is drawn.
+- **The fog** is a third of each frame (its injection takes 0.7 to 0.9 ms), more than the light of 16 spots on the surfaces adds.

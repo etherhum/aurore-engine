@@ -175,7 +175,7 @@ struct Light {
 // The defaults of a freshly created light of `type`, from samples/lighting_demo: its sun (warm
 // white, 0.6 K lux, shadowed) and its point lights (white, 6 K candela, range 2.2 m, no shadow;
 // point-light shadows are out of scope), K = core::kRelativeIntensityScale. A spot is a point light
-// that reaches 10 m, with a shadow (working values, 0025:T006).
+// that reaches 10 m, with a shadow.
 [[nodiscard]] constexpr Light default_light(LightType type) noexcept {
     if (type == LightType::Point) {
         return Light{.type = LightType::Point,

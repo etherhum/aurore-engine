@@ -611,3 +611,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Effect:** the editor logged `The GPU failed, the device is lost` (`MTL4CommandQueueErrorDomain` error 1, a timeout) and ended, some 1,200 frames after its start and two seconds after a capture of its window, during an undo. Unsaved work is lost.
 - **Not reproduced:** the same steps passed in 5 runs with a spot and in one with a point light, and 4,400 frames passed without them. Metal's API validation reported nothing. The change under test adds no pass, shader or buffer layout.
 - **Revisit:** when it is seen again. Keep the editor's log and note what else used the GPU.
+
+## KI-0034 — A dark scene with fog opens grey for a second and a half
+
+- **Status:** open, found by [0025:T006](../.specify/specs/0025-spotlights/tasks.md) on 2026-12-29 on the M2 Pro.
+- **Effect:** the first fog frame after a scene opens is lit by the ambient light of a scene without a sky (`kAmbientColor` in `fog_inject.comp.slang`), since the light of the computed sky is not there yet. The fog's history then keeps it: at 1500 lux and EV 12 the sky starts grey and takes some 90 frames to reach its dark blue. By day the difference is 3 levels of 255 in the sky of `fog_scene`. Play and Stop are not touched: they start a new history when the sky's light exists.
+- **Golden images:** the cases with fog that capture frame 8 hold part of this light, on both hosts. The cases of `spotlight_scene` capture frame 150 instead (`frame` in [suite.json](../tests/golden/suite.json)).
+- **Exit:** start a new fog history when the environment's light appears. It changes the references of the fog cases on both hosts, so it needs a Windows machine and a look at the images.
