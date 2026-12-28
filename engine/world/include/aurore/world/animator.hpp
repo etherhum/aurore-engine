@@ -11,12 +11,12 @@ namespace aurore::world {
 // several materials has. An empty name is a role without a clip; a name that the model does not
 // have is kept. Both play the role's fallback.
 struct Animator {
-    std::string idle;
-    std::string walk;
-    std::string run;
-    std::string jump;
-    std::string fall;
-    std::string land;
+    std::string idle{};
+    std::string walk{};
+    std::string run{};
+    std::string jump{};
+    std::string fall{};
+    std::string land{};
     friend bool operator==(const Animator&, const Animator&) = default;
 };
 
