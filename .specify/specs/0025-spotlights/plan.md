@@ -1,6 +1,6 @@
 # Plan: 0025 - Spotlights
 
-Status: DRAFT (2026-12-28) — [decision batch](spec.md#decisions), [ADR-0058](../../../docs/decisions/ADR-0058-spotlights.md)
+Status: APPROVED (2026-12-28) — [decision batch](spec.md#decisions), [ADR-0058](../../../docs/decisions/ADR-0058-spotlights.md)
 
 ## Design
 

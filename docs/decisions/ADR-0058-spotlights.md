@@ -1,9 +1,9 @@
 # ADR-0058: Spotlights
 
-Status: PROPOSED (2026-12-28)
+Status: ACCEPTED (2026-12-28)
 
 - **Research:** [0025 research](../../.specify/specs/0025-spotlights/research.md).
-- **Decision batch:** [0025 spec](../../.specify/specs/0025-spotlights/spec.md#decisions), D1 to D6.
+- **Decision batch:** [0025 spec](../../.specify/specs/0025-spotlights/spec.md#decisions), D1 to D6, answered by the human on 2026-12-28 and recorded there verbatim.
 - **Amends:** [ADR-0032](ADR-0032-nature-atmosphere-priority.md) (M23 before M25), [ADR-0016](ADR-0016-scene-authoring-priority.md) (its "unshadowed first" and the approval of the light's GPU layout, item 7), [ADR-0020](ADR-0020-editor-lit-scene-rendering.md) section 5 (a third light type), [ADR-0034](ADR-0034-volumetric-fog-hdr-post.md) (spots in the fog, a strength per light), [ADR-0009](ADR-0009-scene-serialization-hierarchy.md) (scene version).
 
 ## Context

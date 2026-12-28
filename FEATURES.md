@@ -658,13 +658,13 @@ Bundle (COMPLETE 2026-11-28): `.specify/specs/0023-asset-browser-placement/` (sp
 
 Bundle (COMPLETE 2026-12-01): `.specify/specs/0024-hdr-skylight/` (spec R1-R10, plan, research with the T000 decision packet, tasks T000, T001, T001a, T002, T003, T003a, T004-T007). T000 recorded the human's architecture approval ([ADR-0023](docs/decisions/ADR-0023-hdr-skylight.md): Radiance `.hdr` only through stb with no new dependency, a fourth `environment` asset kind, a GPU compute build of the specular chain and the BRDF lookup in a blocking one-shot job with the 9 diffuse numbers on the CPU, additive RHI calls and device-global set-0 bindings 7-9, previews isolated from the environment, one optional scene-level environment entry with yaw only, intensity as the only brightness control and an opt-in background, no new module) and is delivered (PR#139, reviewed b943854a, merge 1f9aab3c, run 46156159264; verified 2026-11-28 with gh/git, branch absent); T001 (the sampled-image RHI path: `Format::R16G16B16A16_SFLOAT`, `Device::create_sampled_image`, `bind_environment`/`update_environment`, set-0 bindings 7-9 with placeholders) is delivered (PR#140), T001a (the compute side: `Device::run_compute_job` over a second descriptor set, the subresource-range `transition_image` and `ResourceState::ComputeShaderReadOnly`) is delivered (PR#141), T002 (the `environment` asset kind, the Radiance decoder and the licensed sample sky) is delivered via PR#142; T003 (the GPU environment build, the CPU diffuse projection and the resource owner) is delivered via PR#143; T003a (the lit shader lights with a bound environment through `FrameInput`) is delivered via PR#144; T004 (the scene-level environment authored in the Scene window, undoable, saved with the scene and built on load, no background pass yet) is delivered via PR#145; T005 (the optional environment background in the Renderer tab, never picked, and the preview isolation proof) is delivered via PR#146; T006 (the full live acceptance) is delivered via PR#147; T007 (the convergence, the DoD record and the M23 handoff: the 0025 spotlights bundle and the MAINT-0028 environment import command, which closes KI-0020) is delivered via PR#148.
 
-### M23 / Phase 8c — Spotlights (feature 0025 reservation)
+### M23 / Phase 8c — Spotlights (feature 0025)
 
-- [ ] F2501 — Unshadowed spot position/direction/range/cone falloff,
-      shading/culling, editor authoring and persistence first.
+- [ ] F2501 — Cone lights with a soft edge, placed and edited in the editor and
+      saved with the scene: on surfaces, in the fog and on particles, with
+      shadows for up to four at a time.
 
-Bundle (DRAFT and DEFERRED by ADR-0024 on 2026-12-03, deferred again by ADR-0032 on 2026-12-05 until after the nature and atmosphere block; prepared 2026-12-01 by 0024:T007): `.specify/specs/0025-spotlights/` (spec R1-R10, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved). Optional spot shadows and
-point shadows remain separate unscheduled follow-ons, not this stage. It follows the human-scheduled maintenance item MAINT-0028 (`.specify/specs/0028-environment-import/`, File > Import Environment...).
+Bundle (APPROVED 2026-12-28, [ADR-0058](docs/decisions/ADR-0058-spotlights.md)): [0025-spotlights](.specify/specs/0025-spotlights/spec.md) with R1-R10 and tasks T001-T008. Shadows of point lights remain unscheduled.
 
 ### M24 / Phase 13a-authoring — Collision authoring (feature 0026 reservation)
 

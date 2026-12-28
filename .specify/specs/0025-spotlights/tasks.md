@@ -2,7 +2,7 @@
 
 Milestone: M23
 Feature-ID: F2501
-Status: DRAFT
+Status: APPROVED
 
 The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them and starts again at T001.
 
@@ -18,7 +18,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Host: any
   Depends on: none
   Requirements: spec.md R1, R2, R3, R10; D2, D3, D4, D5, D6
-  Scope: The type `Spot` with its fields, scene version 10 with its migration, the command, menu entry and Hierarchy button, the marker, the outline of the selected light, framing. It lights nothing yet, and the light count says so.
+  Scope: The type `Spot` with its fields, scene version 10 with its migration, the command, menu entry and Hierarchy button, the marker, the outline of the selected light, framing, the amendments of ADR-0009 and ADR-0020. It lights nothing yet, and the light count says so.
   Read: engine/world/include/aurore/world/components.hpp (Light), engine/world/src/fields.cpp, engine/scene_io/src/component_serialization.cpp, engine/scene_io/src/scene_migration.cpp, editor/light_marker.cpp, editor/collider_outline.hpp, editor/menu_bar.cpp, editor/entity_ops.cpp, editor/frame_selection.cpp.
   Acceptance: A spot is created, moved, turned and edited with one undo step per edit, alone and in a group. The outline follows the angles and the range, and the marker can be clicked. Save, load, duplicate, Play and Stop keep every value. An inner angle above the outer one cannot be entered, and a file with one is refused with its cause. Committed scenes of version 9 load with the same values.
   Validation: M with -L world, -L scene_io and -L editor, U, P.
@@ -42,7 +42,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Host: mac
   Depends on: T002
   Requirements: spec.md R5, R10; D5
-  Scope: Spots and the fog strength in the fog injection and its C++ twin, spots in the light of the particles, a look at a cone of 5 degrees at 20 m and at a moving light.
+  Scope: Spots and the fog strength in the fog injection and its C++ twin, spots in the light of the particles, a look at a cone of 5 degrees at 20 m and at a moving light, the amendment of ADR-0034.
   Read: shaders/fog_inject.comp.slang, shaders/particles.comp.slang (scattered_light), engine/lighting/src/fog.cpp (fog_point_light_radiance), tests/test_fog.cpp, tests/test_particles.cpp.
   Acceptance: The beam in the fog has the edge of the light on the ground. A fog strength of 0 removes the beam and leaves the ground as bright, and 1 changes no point light. Rain and dust light up inside the cone only. What a thin or a fast beam looks like is recorded.
   Validation: M with -L lighting and -L scene_renderer, MG, U, P.

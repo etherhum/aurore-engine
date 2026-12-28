@@ -1,6 +1,6 @@
 # Spec: 0025 - Spotlights (M23 / Phase 8c-spotlights)
 
-Status: DRAFT (2026-12-28)
+Status: APPROVED (2026-12-28)
 
 ## Objective and decision batch
 
@@ -14,16 +14,16 @@ Status: DRAFT (2026-12-28)
 
 | ID | Question | Options | Recommendation | Answer (verbatim, date) |
 |---|---|---|---|---|
-| D1 | Do spotlights cast shadows? | (a) yes, up to four at a time, on surfaces and in the fog; (b) not in this milestone | (a): without them a beam goes through walls, which the fog makes obvious | pending |
-| D2 | How is the soft edge set? | (a) an outer and an inner angle; (b) one angle and a softness in percent | (a): as in glTF, Unity and Filament | pending |
-| D3 | What does the intensity mean? | (a) candela, as for point lights; (b) lumens, spread over the cone | (a): one unit for both, and a wider cone does not dim the middle | pending |
-| D4 | How is the cone edited in the view? | (a) an outline of the selected light, numbers in the Inspector; (b) the same, with handles on the outline to drag | (a): handles are a new kind of tool and can follow | pending |
-| D5 | Does each light have its own strength in the fog? | (a) yes, for spots and points, 1 by default; (b) no, the fog alone decides | (a): a beam can then stand out without thicker fog everywhere | pending |
-| D6 | How are the new values saved? | (a) scene version 10 with a migration; (b) a new type in version 9 | (a): an older build refuses the file instead of losing its spots | pending |
+| D1 | Do spotlights cast shadows? | (a) yes, up to four at a time, on surfaces and in the fog; (b) not in this milestone | (a): without them a beam goes through walls, which the fog makes obvious | "Yes, up to four (Recommended)" (2026-12-28) |
+| D2 | How is the soft edge set? | (a) an outer and an inner angle; (b) one angle and a softness in percent | (a): as in glTF, Unity and Filament | "Outer and inner angle (Recommended)" (2026-12-28) |
+| D3 | What does the intensity mean? | (a) candela, as for point lights; (b) lumens, spread over the cone | (a): one unit for both, and a wider cone does not dim the middle | "Candela, like points (Recommended)" (2026-12-28) |
+| D4 | How is the cone edited in the view? | (a) an outline of the selected light, numbers in the Inspector; (b) the same, with handles on the outline to drag | (a): handles are a new kind of tool and can follow | "Outline + Inspector (Recommended)" (2026-12-28) |
+| D5 | Does each light have its own strength in the fog? | (a) yes, for spots and points, 1 by default; (b) no, the fog alone decides | (a): a beam can then stand out without thicker fog everywhere | "Yes, spots and points (Recommended)" (2026-12-28) |
+| D6 | How are the new values saved? | (a) scene version 10 with a migration; (b) a new type in version 9 | (a): an older build refuses the file instead of losing its spots | "Scene version 10 (Recommended)" (2026-12-28) |
 
 ### Bundle
 
-- **ADR:** [0058](../../../docs/decisions/ADR-0058-spotlights.md) (PROPOSED 2026-12-28).
+- **ADR:** [0058](../../../docs/decisions/ADR-0058-spotlights.md) (ACCEPTED 2026-12-28).
 - **Milestone:** M23, one feature 0025-spotlights (F2501). [Plan and demo](plan.md#human-demo), [tasks](tasks.md).
 - **First task for `/next`:** 0025:T001.
 - **Still needs the human:** the look, the references and the frame times in T006, the Windows PC in T007.

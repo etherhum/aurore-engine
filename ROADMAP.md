@@ -157,7 +157,7 @@ reference-scene acceptance were inserted below before the controller; ADR-0024 (
 | 5 / M20 / 12d-materials | 0022-textured-pbr-material-assets | Persistent material/texture references, assignment and inspector; base-color, normal, roughness, metallic and AO maps; normals/UVs/tangents, sRGB color versus linear data maps and mipmaps. PNG/JPEG/u8 ordinary images first; preserve the distinction from float HDR IBL. Small licensed rock/wood/metal/calibration content, CC0 recommended. |
 | 6 / M21 / 12b-browser | 0023-asset-browser-placement | Searchable mesh/material/texture catalog, rendered thumbnails and preview pane reusing the renderer; viewport asset drag/drop with explicit placement rule and create-selected entity. A basic list may arrive earlier; hierarchy reparent drag/drop is not asset instancing. |
 | 7 / M22 / 12e-skylight | 0024-hdr-skylight | Preserve float HDR environment data; actual diffuse/specular IBL with roughness filtering and BRDF support, intensity/orientation authoring. Visible environment optional; sky-image-only is not lighting. Exposure controls require a design gate; no mandatory autoexposure/full GI. |
-| 8 / M23 / 8c (deferred: after the nature and atmosphere block, ADR-0024 and ADR-0032) | 0025-spotlights | Position/direction/range/cone falloff, shading/culling, editor authoring and persistence. Unshadowed spots first; optional spot shadows and point shadows are separate unscheduled follow-ons. |
+| 8 / M23 / 8c (after M51 and before M25, ADR-0032 amendment of 2026-12-28) | [0025-spotlights](.specify/specs/0025-spotlights/spec.md) (approved 2026-12-28, [ADR-0058](docs/decisions/ADR-0058-spotlights.md)) | Cone lights placed and edited in the editor, with soft edges, visible in the fog, with shadows for up to four at a time. Shadows of point lights stay unscheduled. |
 | 9 / M24 / 13a-authoring (first of the playable-character block, ADR-0024) | 0026-collision-authoring | Explicit collision authoring: visible imported meshes are not automatically physical. Preserve approved root-entity/meter/box-sphere/runtime-ID-nonserialization boundaries; the collision-authoring design (one `Collider` component with a shape variant, saved with the scene) was approved by ADR-0025 (2026-12-03); broader colliders (capsule with M28, compound or parented bodies) need their own approval. Editor Play/Stop is M26, a separate milestone (ADR-0024). |
 | 10 / M25 / 12f-reference (the capstone of the nature and atmosphere block after M37, ADR-0032) | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for stage acceptance; the final capstone now follows M30 (ADR-0024). |
 
@@ -292,8 +292,8 @@ gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmospher
 | 6 / M37 / 16a-particles | [0053-particles](.specify/specs/0053-particles/spec.md) (COMPLETE 2026-12-27; design [ADR-0056](docs/decisions/ADR-0056-particles.md)) | GPU particles for the outdoor scene (dust, pollen, leaves), and rain and snow from the weather with wet surfaces. |
 | 7 / M25 / 12f-reference | 0027-reference-scene-acceptance (reserved) | The persistent nature reference scene as the block's capstone. |
 
-M23 (spotlights) stays deferred until after the block. The first milestone of
-Phase 14, M51, came before M25 and M23; later phases keep their order after the block.
+The first milestone of Phase 14, M51, came before M25. M23 (spotlights) follows it, also
+before M25 (2026-12-28); later phases keep their order after the block.
 
 ## Agentic and cross-platform foundation program (2026-12-11, ADR-0038)
 
