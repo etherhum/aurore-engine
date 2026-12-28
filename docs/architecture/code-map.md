@@ -59,7 +59,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
 | `editor/` | 209 | 29956 | 360k |
-| `tools/` | 38 | 4169 | 47k |
+| `tools/` | 38 | 4171 | 47k |
 | `samples/` | 6 | 1944 | 27k |
 | `tests/` | 252 | 78172 | 991k |
 | `shaders/` | 101 | 7910 | 103k |

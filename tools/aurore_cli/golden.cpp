@@ -86,7 +86,9 @@ Json scenario_of(const Json& fixture) {
     int last = 8;
     if (fixture.contains("play")) {
         last = 1;
-        frames.push_back({{"frame", last}, {"commands", {{{"name", "play.play"}}}}});
+        auto commands = Json::array();
+        commands.push_back({{"name", "play.play"}});
+        frames.push_back({{"frame", last}, {"commands", commands}});
         for (const Json& step : fixture.at("play")) {
             const int held = limit(step.at("frames"), 600);
             for (int i = 0; i < held; ++i) {
