@@ -15,6 +15,8 @@ namespace aurore::simulation {
 
 namespace {
 
+constexpr auto kTickSeconds = static_cast<float>(physics::kFixedTickSeconds);
+
 // The size of a model that stands on `entity`, if it moves with `character`: a larger one makes
 // longer steps. nullopt for a model that does not.
 [[nodiscard]] std::optional<float> scale_with(const ecs::Registry& registry, ecs::Entity entity,
@@ -54,9 +56,9 @@ void AnimationStates::after_tick(const ecs::Registry& registry, ecs::Entity char
         const auto known = records_.find(entity);
         const animation::LocomotionState last =
             known != records_.end() ? known->second.current : animation::LocomotionState{};
-        records.emplace(entity, Record{.previous = last,
-                                       .current = animation::advance(last, *played, speed,
-                                                                     physics::kFixedTickSeconds)});
+        records.emplace(entity,
+                        Record{.previous = last,
+                               .current = animation::advance(last, *played, speed, kTickSeconds)});
     }
     records_ = std::move(records);
 }

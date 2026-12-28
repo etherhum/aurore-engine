@@ -174,11 +174,11 @@ TEST_CASE("a role without a clip plays that of its fallback", "[editor][animatio
     const auto names = [&] {
         const auto clips = locomotion_clips(registry, course.assets, course.player);
         REQUIRE(clips.has_value());
-        std::vector<std::string> names;
+        std::vector<std::string> found;
         for (const animation::Clip* const clip : {clips->idle, clips->walk, clips->run}) {
-            names.push_back(clip != nullptr ? clip->name : "");
+            found.push_back(clip != nullptr ? clip->name : "");
         }
-        return names;
+        return found;
     };
     CHECK(names() == std::vector<std::string>{"Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop"});
     animator.run = "not in the file";

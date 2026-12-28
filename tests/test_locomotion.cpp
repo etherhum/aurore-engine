@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <limits>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace aurore;
@@ -43,12 +44,12 @@ std::size_t joint(std::string_view name) {
 
 std::vector<core::Vec3> places(const LocomotionState& state) {
     const Skeleton& skeleton = mannequin().skeleton;
-    std::vector<core::Vec3> places;
+    std::vector<core::Vec3> positions;
     for (const core::Mat4& matrix :
          joint_matrices(skeleton, locomotion_pose(skeleton, clips(), state))) {
-        places.emplace_back(matrix[3]);
+        positions.emplace_back(matrix[3]);
     }
-    return places;
+    return positions;
 }
 
 float farthest(const std::vector<core::Vec3>& a, const std::vector<core::Vec3>& b) {
