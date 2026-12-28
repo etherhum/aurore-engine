@@ -77,7 +77,7 @@ private:
 };
 
 // "animation.preview": shows a clip of the model at "guid", playing, or held at "time". An empty
-// "clip" puts it at rest. Refused in Play. `preview` returns it after its follow().
+// "clip" ends the preview. Refused in Play. `preview` returns it after its follow().
 void register_animation_commands(CommandRegistry& commands, std::function<scene_io::Scene&()> scene,
                                  const SceneAssets& assets,
                                  std::function<AnimationPreview&()> preview,

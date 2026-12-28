@@ -19,7 +19,6 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::string_view kAtRest = "At rest";
 constexpr std::string_view kNoClip = "(none)";
 
 // Why the Animator moves nothing, or nothing when it does.
@@ -129,8 +128,8 @@ void draw_animation_section(const ecs::Registry& registry, std::span<const ecs::
         shown != nullptr && clip != clips.end() ? preview.time_of(*shown, clip->duration) : 0.0F;
 
     if (const kit::Scope list =
-            kit::combo("Preview", clip != clips.end() ? std::string_view(clip->name) : kAtRest)) {
-        if (kit::option(kAtRest, clip == clips.end())) {
+            kit::combo("Preview", clip != clips.end() ? std::string_view(clip->name) : kNoClip)) {
+        if (kit::option(kNoClip, clip == clips.end())) {
             change([&](const SkinnedModel& model) { preview.rest(model.entity); });
             return;
         }

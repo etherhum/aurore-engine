@@ -179,7 +179,7 @@ void register_animation_commands(CommandRegistry& commands, std::function<scene_
                 const auto name = arguments.at("clip").get<std::string>();
                 if (name.empty()) {
                     preview().rest(model->entity);
-                    return CommandResult::success("The model is at rest");
+                    return CommandResult::success("The preview has ended");
                 }
                 const SceneAssets::Animation animation = assets.find_animation(model->mesh);
                 const animation::Clip* const clip = find_clip(animation, name);
