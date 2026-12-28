@@ -1847,6 +1847,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     // value (assignment, load, undo/redo) before its settings show its state.
     environment_state_.sync(*editor_scene_);
     static_cast<void>(current_animation_preview());
+    missing_clips_.report(editor_scene_->registry(), scene_assets_);
     editor::draw_inspector_panel(
         *editor_scene_, selection_.all(editor_scene_->registry()), selection_.scene_epoch(),
         active_history(), material_context_,

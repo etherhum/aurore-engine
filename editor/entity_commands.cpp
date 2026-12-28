@@ -167,6 +167,7 @@ void commit(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
         replace.operator()<world::Collider>();
         replace.operator()<world::CharacterController>();
         replace.operator()<world::Camera>();
+        replace.operator()<world::Animator>();
         history.record_physics(entity, before, capture_physics(registry, entity));
     }
 }

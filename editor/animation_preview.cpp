@@ -2,7 +2,9 @@
 
 #include <aurore/animation/bounds.hpp>
 #include <aurore/animation/sampling.hpp>
+#include <aurore/ecs/view.hpp>
 #include <aurore/scene_io/scene.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/hierarchy_components.hpp>
 
@@ -10,6 +12,7 @@
 #include <cmath>
 #include <utility>
 
+#include "animator_authoring.hpp"
 #include "command_registry.hpp"
 #include "entity_commands.hpp"
 
@@ -43,6 +46,15 @@ model_of_part(const ecs::Registry& registry, const SceneAssets& assets, ecs::Ent
     }
     const auto found = std::ranges::find(*animation.clips, name, &animation::Clip::name);
     return found != animation.clips->end() ? &*found : nullptr;
+}
+
+[[nodiscard]] PosedModel pose(const SkinnedModel& model, const animation::Skeleton& skeleton,
+                              const animation::Clip& clip, float time) {
+    std::vector<core::Mat4> joints =
+        animation::skin_matrices(skeleton, animation::sample(skeleton, clip, time));
+    const animation::Box bounds = animation::moved_bounds(skeleton, joints);
+    return {
+        .entity = model.entity, .mesh = model.mesh, .joints = std::move(joints), .bounds = bounds};
 }
 
 } // namespace
@@ -113,14 +125,18 @@ std::vector<PosedModel> AnimationPreview::poses(const ecs::Registry& registry,
         if (clip == nullptr || !registry.valid(shown.model.entity)) {
             continue;
         }
-        const animation::Skeleton& skeleton = *animation.skeleton;
-        std::vector<core::Mat4> joints = animation::skin_matrices(
-            skeleton, animation::sample(skeleton, *clip, time_of(shown, clip->duration)));
-        const animation::Box bounds = animation::moved_bounds(skeleton, joints);
-        poses.push_back({.entity = shown.model.entity,
-                         .mesh = shown.model.mesh,
-                         .joints = std::move(joints),
-                         .bounds = bounds});
+        poses.push_back(
+            pose(shown.model, *animation.skeleton, *clip, time_of(shown, clip->duration)));
+    }
+    for (const auto& [entity, animator] : ecs::ConstView<world::Animator>(registry)) {
+        const std::optional<SkinnedModel> model = animated_model(registry, assets, entity);
+        if (!model.has_value() || std::ranges::contains(poses, entity, &PosedModel::entity)) {
+            continue;
+        }
+        const SceneAssets::Animation animation = assets.find_animation(model->mesh);
+        if (const animation::Clip* const idle = find_clip(animation, animator.idle)) {
+            poses.push_back(pose(*model, *animation.skeleton, *idle, 0.0F));
+        }
     }
     return poses;
 }
@@ -140,7 +156,7 @@ void register_animation_commands(CommandRegistry& commands, std::function<scene_
                                {.name = "clip",
                                 .type = ArgumentType::String,
                                 .required = true,
-                                .description = "The name of the clip; empty puts it at rest"},
+                                .description = "The name of the clip; empty ends the preview"},
                                {.name = "time",
                                 .type = ArgumentType::Number,
                                 .required = false,
@@ -163,7 +179,7 @@ void register_animation_commands(CommandRegistry& commands, std::function<scene_
                 const auto name = arguments.at("clip").get<std::string>();
                 if (name.empty()) {
                     preview().rest(model->entity);
-                    return CommandResult::success("The model is at rest");
+                    return CommandResult::success("The preview has ended");
                 }
                 const SceneAssets::Animation animation = assets.find_animation(model->mesh);
                 const animation::Clip* const clip = find_clip(animation, name);

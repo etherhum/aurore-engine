@@ -2,6 +2,7 @@
 
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/vegetation_data.hpp>
 
@@ -80,9 +81,9 @@ void to_json(nlohmann::json& j, const Collider& collider);
 [[nodiscard]] std::expected<Collider, std::string> collider_from_json(const nlohmann::json& j);
 
 // CharacterController serialization (0031:T002, ADR-0028 section 4, the optional additive
-// "CharacterController" entry): {"radius", "height", "walk_speed", "jump_height",
-// "max_slope_degrees", "step_height"}, meters, meters per second and degrees. to_json writes every
-// key.
+// "CharacterController" entry): {"radius", "height", "walk_speed", "run_speed", "acceleration",
+// "jump_height", "max_slope_degrees", "step_height"}, meters, seconds and degrees. to_json writes
+// every key.
 void to_json(nlohmann::json& j, const CharacterController& controller);
 
 // Tolerant parse: a missing key takes the CharacterController default and an unknown key is
@@ -104,6 +105,14 @@ void to_json(nlohmann::json& j, const Camera& camera);
 // (checked on the merged values, so a given "near" is checked against the default "far"). Never
 // throws.
 [[nodiscard]] std::expected<Camera, std::string> camera_from_json(const nlohmann::json& j);
+
+// Animator serialization (ADR-0057, the optional "Animator" entry of scene format version 9): the
+// name of a clip for each of kAnimatorRoles, "" for none. to_json writes every key.
+void to_json(nlohmann::json& j, const Animator& animator);
+
+// Tolerant parse: a missing key is a role without a clip and an unknown key is ignored. Unusable:
+// not an object, or a value that is not a string. Never throws.
+[[nodiscard]] std::expected<Animator, std::string> animator_from_json(const nlohmann::json& j);
 
 // Terrain serialization (0037:T001, ADR-0035 section 5, the optional additive "Terrain" entry of
 // scene format version 4): {"sample_count", "spacing", "height_scale", "layers": [4 x
@@ -171,7 +180,8 @@ struct ComponentTypeEntry {
 // layout"), and WorldTransform is derived/recomputed, never serialized.
 // MeshRenderer is registered as of spec 0014-asset-pipeline-foundation
 // T008. The optional Name, Light, MaterialRef, RigidBody, Collider, CharacterController and Camera
-// entries follow it in this order, then Terrain (0037:T001) and Vegetation (0038:T002): eleven.
+// entries follow it in this order, then Terrain (0037:T001), Vegetation (0038:T002) and
+// Animator (0054:T004): twelve.
 [[nodiscard]] const std::vector<ComponentTypeEntry>& component_registry();
 
 } // namespace aurore::scene_io

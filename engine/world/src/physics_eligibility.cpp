@@ -106,13 +106,15 @@ std::string_view physics_ineligibility_message(PhysicsIneligibility reason) noex
 
 bool valid_character_controller(const CharacterController& controller) noexcept {
     return core::is_finite(controller.radius) && core::is_finite(controller.height) &&
-           core::is_finite(controller.walk_speed) && core::is_finite(controller.jump_height) &&
+           core::is_finite(controller.walk_speed) && core::is_finite(controller.run_speed) &&
+           core::is_finite(controller.acceleration) && core::is_finite(controller.jump_height) &&
            core::is_finite(controller.max_slope_degrees) &&
            core::is_finite(controller.step_height) && controller.radius > 0.0F &&
            controller.height >= 2.0F * controller.radius && controller.walk_speed >= 0.0F &&
-           controller.walk_speed <= kMaxCharacterWalkSpeed && controller.jump_height >= 0.0F &&
-           controller.max_slope_degrees > 0.0F && controller.max_slope_degrees < 90.0F &&
-           controller.step_height >= 0.0F;
+           controller.walk_speed <= kMaxCharacterSpeed && controller.run_speed >= 0.0F &&
+           controller.run_speed <= kMaxCharacterSpeed && controller.acceleration >= 0.0F &&
+           controller.jump_height >= 0.0F && controller.max_slope_degrees > 0.0F &&
+           controller.max_slope_degrees < 90.0F && controller.step_height >= 0.0F;
 }
 
 std::expected<CharacterComponents, CharacterIneligibility>

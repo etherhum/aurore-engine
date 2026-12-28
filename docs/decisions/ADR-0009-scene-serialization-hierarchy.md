@@ -147,3 +147,7 @@ The pure v5 to v6 migration replaces ignored `guid` keys with deterministic valu
 ## Amendment (2026-12-27): scene version 8, particles
 
 [ADR-0056](ADR-0056-particles.md) Decision 7. As implemented in 0053:T001: `kSceneFileVersion` is 8, with an optional entry `particles` in the scene and in each weather state, one member per member of `world::ParticleSettings`. The scene's entry is written only when it is not the default; a state always has one. A malformed scene entry gives one warning and is dropped; in a state it drops the whole weather, as its other parts do. The version 7 to 8 migration changes only the version and drops stray keys of this name, so every amount is 0. Older builds refuse version 8.
+
+## Amendment (2026-12-28): scene version 9, characters
+
+[ADR-0057](ADR-0057-skeletal-animation.md) Decisions 3, 6 and 8. As implemented in 0054:T004: `kSceneFileVersion` is 9. An optional component entry `Animator` names a clip for each of `idle`, `walk`, `run`, `jump`, `fall` and `land`, with an empty text for none. A name that the model does not have is kept. `CharacterController` gains `run_speed` (0 to 20 m/s) and `acceleration` (m/s², 0 for at once). A malformed entry gives one warning and the entity loads without it. The version 8 to 9 migration sets `run_speed` to the walking speed and `acceleration` to 0, so characters move as before, and drops stray keys of these names. Older builds refuse version 9.

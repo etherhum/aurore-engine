@@ -1,22 +1,93 @@
 #include <aurore/animation/clip.hpp>
+#include <aurore/world/animator.hpp>
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "animation_preview.hpp"
+#include "animator_authoring.hpp"
+#include "edit_history.hpp"
 #include "inspector_panel.hpp"
 #include "inspector_sections.hpp"
 #include "kit/widgets.hpp"
+#include "material_authoring.hpp"
 
 namespace aurore::editor {
 
 namespace {
 
-constexpr std::string_view kAtRest = "At rest";
+constexpr std::string_view kNoClip = "(none)";
+
+// Why the Animator moves nothing, or nothing when it does.
+[[nodiscard]] std::optional<std::string>
+animator_problem(const ecs::Registry& registry, const SceneAssets& assets, ecs::Entity entity) {
+    if (animated_model(registry, assets, entity).has_value()) {
+        return std::nullopt;
+    }
+    return skinned_model(registry, assets, entity).has_value()
+               ? "Not used: this is a part of a model. Its parent needs the Animator."
+               : "Not used: neither the entity nor its children have a skinned model.";
+}
 
 } // namespace
+
+bool draw_animator_inspector(ecs::Registry& registry, std::span<const ecs::Entity> entities,
+                             EditHistory& history, MaterialInspectorContext& context) {
+    const ecs::Entity main = entities.back();
+    const std::optional<SkinnedModel> model = animated_model(registry, context.assets, main);
+    if (model.has_value()) {
+        kit::text_muted("Model: " + asset_label(context.assets, model->mesh));
+    } else if (const auto problem = animator_problem(registry, context.assets, main)) {
+        kit::paragraph(*problem, kit::style().warning);
+    }
+    const std::vector<animation::Clip>* const clips =
+        model.has_value() ? context.assets.find_animation(model->mesh).clips : nullptr;
+
+    bool changed = false;
+    for (const world::AnimatorRole& role : world::kAnimatorRoles) {
+        const std::string name = registry.get<world::Animator>(main).*role.clip;
+        const bool mixed = std::ranges::any_of(entities, [&](ecs::Entity entity) {
+            return registry.get<world::Animator>(entity).*role.clip != name;
+        });
+        const bool missing = model.has_value() && clip_missing(context.assets, model->mesh, name);
+        const auto choose = [&](std::string_view clip) {
+            const EditHistory::Group step(history);
+            for (const ecs::Entity entity : entities) {
+                changed |= set_animator_clip(registry, history, entity, role, clip);
+            }
+        };
+        std::string shown = name.empty() ? std::string(kNoClip) : name;
+        if (missing) {
+            shown += " (not in the model)";
+        }
+        if (const kit::Scope list = kit::combo(role.label, mixed ? kit::kMixed : shown)) {
+            if (kit::option(kNoClip, !mixed && name.empty())) {
+                choose({});
+            }
+            if (clips != nullptr) {
+                for (const animation::Clip& clip : *clips) {
+                    if (kit::option(clip.name, !mixed && clip.name == name)) {
+                        choose(clip.name);
+                    }
+                }
+            }
+        }
+        const world::AnimatorRole& fallback = world::kAnimatorRoles.at(role.fallback);
+        kit::tooltip(fallback.clip == role.clip
+                         ? std::string("Held outside Play. Without a clip the model is at rest.")
+                         : std::string("Without a clip, that of ") + fallback.label + " plays.");
+    }
+    if (kit::button("Remove Animator")) {
+        const EditHistory::Group step(history);
+        for (const ecs::Entity entity : entities) {
+            changed |= remove_animator(registry, history, entity);
+        }
+    }
+    return changed;
+}
 
 void draw_animation_section(const ecs::Registry& registry, std::span<const ecs::Entity> entities,
                             MaterialInspectorContext& context) {
@@ -57,8 +128,8 @@ void draw_animation_section(const ecs::Registry& registry, std::span<const ecs::
         shown != nullptr && clip != clips.end() ? preview.time_of(*shown, clip->duration) : 0.0F;
 
     if (const kit::Scope list =
-            kit::combo("Preview", clip != clips.end() ? std::string_view(clip->name) : kAtRest)) {
-        if (kit::option(kAtRest, clip == clips.end())) {
+            kit::combo("Preview", clip != clips.end() ? std::string_view(clip->name) : kNoClip)) {
+        if (kit::option(kNoClip, clip == clips.end())) {
             change([&](const SkinnedModel& model) { preview.rest(model.entity); });
             return;
         }

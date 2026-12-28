@@ -5,6 +5,7 @@
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene_io/scene.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/vegetation_data.hpp>
 
@@ -41,8 +42,8 @@ public:
 class SelectionState;
 
 // The physics and Play components of one entity as the history sees them (ADR-0025 section 7, the
-// CharacterController of ADR-0028 section 4 and the Camera of ADR-0029 section 1): nullopt means
-// the component is absent. One
+// CharacterController of ADR-0028 section 4, the Camera of ADR-0029 section 1 and the Animator of
+// ADR-0057): nullopt means the component is absent. One
 // PhysicsEdit holds this state before and after an edit, so adding, removing, a shape change and
 // a value edit are all the same kind of entry.
 struct PhysicsState {
@@ -50,10 +51,10 @@ struct PhysicsState {
     std::optional<world::Collider> collider;
     std::optional<world::CharacterController> character_controller;
     std::optional<world::Camera> camera;
+    std::optional<world::Animator> animator;
 };
 
-// The entity's current RigidBody, Collider, CharacterController and Camera (all nullopt for an
-// invalid entity).
+// The entity's current components of these types (all nullopt for an invalid entity).
 [[nodiscard]] PhysicsState capture_physics(const ecs::Registry& registry, ecs::Entity entity);
 
 // Writes `state` to a valid entity: each component is replaced, added or removed to match.
@@ -195,9 +196,9 @@ public:
     void record_light(ecs::Entity entity, const world::Light& before, const world::Light& after);
 
     // Physics edits (ADR-0025 section 7, ADR-0028 section 4): one PhysicsEdit holds the entity's
-    // RigidBody, Collider and CharacterController before and after an edit that was already
+    // PhysicsState before and after an edit that was already
     // applied (add, remove, shape change, fit, motion type, or a value interaction). Replay writes
-    // the three components back, adding or removing them as the state says.
+    // its components back, adding or removing them as the state says.
     void record_physics(ecs::Entity entity, const PhysicsState& before, const PhysicsState& after);
 
     // Terrain edits (ADR-0035 section 4, 0037:T003). A data edit holds the whole Terrain before and
@@ -431,7 +432,7 @@ private:
         assets::MaterialAsset before;
         assets::MaterialAsset after;
     };
-    // The RigidBody, Collider and CharacterController of one entity (ADR-0025 section 7).
+    // The physics and Play components of one entity (ADR-0025 section 7).
     struct PhysicsEdit {
         ecs::Entity entity;
         PhysicsState before;

@@ -1617,10 +1617,12 @@
     {
       "components": {
         "CharacterController": {
+          "acceleration": 0.0,
           "height": 1.7999999523162842,
           "jump_height": 1.0,
           "max_slope_degrees": 45.0,
           "radius": 0.30000001192092896,
+          "run_speed": 5.0,
           "step_height": 0.30000001192092896,
           "walk_speed": 5.0
         },
@@ -1791,7 +1793,7 @@
       0.30000001192092896
     ]
   },
-  "version": 8,
+  "version": 9,
   "wind": {
     "gustiness": 0.25,
     "velocity": [

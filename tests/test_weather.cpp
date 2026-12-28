@@ -236,7 +236,7 @@ TEST_CASE("the clouds, the particles and the weather survive a save and a load",
     const auto path = scene_path();
     REQUIRE(original.save(path));
     const json written = read_json(path);
-    CHECK(written.at("version") == 8);
+    CHECK(written.at("version") == scene_io::kSceneFileVersion);
     CHECK(written.at("weather").at("states").at(1).at("name") == "Overcast");
     scene_io::Scene loaded;
     REQUIRE(loaded.load(path));
@@ -277,7 +277,7 @@ TEST_CASE("a version 6 scene loads unchanged, without clouds or weather",
     CHECK_FALSE(loaded.weather().has_value());
     CHECK(loaded.wind().velocity[0] == 2.0F);
     REQUIRE(loaded.save(path));
-    expected["version"] = 8;
+    expected["version"] = scene_io::kSceneFileVersion;
     CHECK(read_json(path) == expected);
 }
 

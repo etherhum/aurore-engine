@@ -46,22 +46,22 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1779 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
-| `scene_io` | core, ecs, world, nlohmann_json | 25 | 3688 | 44k |
+| `scene_io` | core, ecs, world, nlohmann_json | 25 | 3776 | 45k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 58 | 10725 | 144k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
 | `stb_image` | - | 1 | 7 | <1k |
-| `world` | core, ecs, physics_types | 25 | 2962 | 37k |
+| `world` | core, ecs, physics_types | 26 | 3023 | 37k |
 
 ### Other trees
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 205 | 29502 | 355k |
+| `editor/` | 207 | 29788 | 358k |
 | `tools/` | 38 | 4144 | 47k |
 | `samples/` | 6 | 1943 | 27k |
-| `tests/` | 247 | 76702 | 973k |
+| `tests/` | 247 | 77001 | 978k |
 | `shaders/` | 101 | 7910 | 103k |
 
 ### Most-included project headers
@@ -72,16 +72,16 @@ Changing one needs a grep of its includers.
 |---|---|
 | `aurore/world/components.hpp` | 99 |
 | `aurore/scene_io/scene.hpp` | 87 |
-| `aurore/core/logging.hpp` | 69 |
-| `editor/edit_history.hpp` | 65 |
+| `aurore/core/logging.hpp` | 70 |
+| `editor/edit_history.hpp` | 67 |
 | `aurore/core/math.hpp` | 62 |
 | `aurore/core/utf8.hpp` | 61 |
 | `aurore/rhi/device.hpp` | 61 |
-| `aurore/core/asset_id.hpp` | 58 |
-| `aurore/ecs/registry.hpp` | 56 |
+| `aurore/core/asset_id.hpp` | 59 |
+| `aurore/ecs/registry.hpp` | 57 |
 | `editor/selection_state.hpp` | 52 |
-| `aurore/ecs/view.hpp` | 43 |
-| `editor/scene_assets.hpp` | 40 |
+| `aurore/ecs/view.hpp` | 45 |
+| `editor/scene_assets.hpp` | 41 |
 
 ### Largest source files
 
@@ -89,8 +89,8 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2158 |
-| `editor/edit_history.cpp` | 1352 |
+| `editor/editor_app.cpp` | 2159 |
+| `editor/edit_history.cpp` | 1368 |
 | `engine/residency/src/residency_manager.cpp` | 1207 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 1098 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |
@@ -100,7 +100,7 @@ Read these in ranges.
 | `engine/rhi/vulkan/src/vulkan_device.cpp` | 766 |
 | `engine/scene_io/src/scene.cpp` | 745 |
 | `editor/kit/widgets.cpp` | 666 |
-| `engine/scene_renderer/src/features/cloud_feature.cpp` | 634 |
+| `engine/scene_io/src/component_serialization.cpp` | 663 |
 
 <!-- code-map:generated:end -->
 

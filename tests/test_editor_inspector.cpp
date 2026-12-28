@@ -6,11 +6,14 @@
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene_io/scene.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/terrain.hpp>
 #include <aurore/world/vegetation.hpp>
 #include <aurore/world/world_transform.hpp>
 
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
@@ -512,4 +515,60 @@ TEST_CASE("the Animation section scrubs and plays a clip without an undo step",
     }
     CHECK(scrubbed > 0);
     CHECK(played > 0);
+}
+
+TEST_CASE("the Inspector chooses the clips of an Animator, one undo step each",
+          "[editor][ui][animation]") {
+    Session session;
+    aurore::test::write_project(session.dir.root, "Animator");
+    session.database.open_project(aurore::assets::load_project(session.dir.root).value());
+    const auto imported =
+        editor::import_model(session.assets, session.scene, session.selection, session.history,
+                             std::filesystem::path(AURORE_SOURCE_DIR) /
+                                 "projects/Sandbox/Assets/Characters/Mannequin/UAL1_Standard.glb");
+    REQUIRE(imported.ok);
+    auto& registry = session.scene.registry();
+    const auto animator = [&]() -> std::optional<world::Animator> {
+        return registry.has<world::Animator>(imported.root)
+                   ? std::optional(registry.get<world::Animator>(imported.root))
+                   : std::nullopt;
+    };
+    REQUIRE(animator() == world::Animator{});
+
+    // A press on each row, then on a line of the list that it may open.
+    std::array<bool, world::kAnimatorRoles.size()> chosen{};
+    bool removed = false;
+    for (int row = 0; row < kRows; ++row) {
+        const float y = 30.0F + (static_cast<float>(row) * kRow);
+        CAPTURE(y);
+        session.selection.select(registry, imported.root);
+        const std::size_t undoable = session.history.undo_count();
+        const auto press = [&](float at) {
+            session.frame(40.0F, at, false);
+            session.frame(40.0F, at, true);
+            session.frame(40.0F, at, false);
+        };
+        press(y);
+        if (!ImGui::GetCurrentContext()->OpenPopupStack.empty()) {
+            press(y + 62.0F);
+        } else if (session.history.undo_count() == undoable) {
+            press(y); // opens a section that the first one closed
+        }
+        session.click_outside();
+        const std::optional<world::Animator> now = animator();
+        if (!now.has_value()) {
+            removed = true;
+        } else if (*now != world::Animator{}) {
+            CHECK(session.history.undo_count() == undoable + 1);
+            for (std::size_t i = 0; i < chosen.size(); ++i) {
+                chosen.at(i) |= !((*now).*world::kAnimatorRoles.at(i).clip).empty();
+            }
+        }
+        while (session.history.undo_count() > undoable) {
+            REQUIRE(session.history.undo(session.scene, session.selection));
+        }
+        CHECK(animator() == world::Animator{});
+    }
+    CHECK(std::ranges::all_of(chosen, [](bool each) { return each; }));
+    CHECK(removed);
 }

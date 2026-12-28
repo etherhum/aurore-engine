@@ -8,6 +8,7 @@
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/physics_sync.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/environment_settings.hpp>
 #include <aurore/world/hierarchy_components.hpp>
@@ -133,6 +134,8 @@ Fixture make_fixture() {
     // The Play character (ADR-0028), standing on the floor away from the falling box.
     f.player = add(scene, Transform{.position = {2.5F, 0.0F, 2.5F}}, "Player");
     registry.emplace<CharacterController>(f.player, CharacterController{.walk_speed = 3.0F});
+    registry.emplace<aurore::world::Animator>(
+        f.player, aurore::world::Animator{.idle = "Idle_Loop", .run = "kept"}); // ADR-0057
     // The Play camera's settings (ADR-0029 section 1), on the character's own entity.
     registry.emplace<aurore::world::Camera>(f.player, aurore::world::Camera{.distance = 5.0F});
     // A small generated terrain (ADR-0035, 0037:T001), its data carried by the copy too.

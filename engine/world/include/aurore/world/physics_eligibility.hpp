@@ -72,8 +72,8 @@ struct CharacterComponents {
     const CharacterController* controller;
 };
 
-// Finite values, radius > 0, height >= 2 * radius, walk_speed in [0, kMaxCharacterWalkSpeed],
-// jump_height >= 0, max_slope_degrees in (0, 90) and step_height >= 0.
+// Finite values, radius > 0, height >= 2 * radius, both speeds in [0, kMaxCharacterSpeed],
+// acceleration >= 0, jump_height >= 0, max_slope_degrees in (0, 90) and step_height >= 0.
 [[nodiscard]] bool valid_character_controller(const CharacterController& controller) noexcept;
 
 [[nodiscard]] std::expected<CharacterComponents, CharacterIneligibility>

@@ -1,6 +1,7 @@
 #include "inspector_panel.hpp"
 
 #include <aurore/ecs/name.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/terrain.hpp>
 #include <aurore/world/vegetation.hpp>
@@ -14,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "animator_authoring.hpp"
 #include "camera_authoring.hpp"
 #include "edit_history.hpp"
 #include "entity_name.hpp"
@@ -41,9 +43,10 @@ bool has_component(const ecs::Registry& registry, ecs::Entity entity) {
 }
 
 // The "Add Component" menu (ADR-0025 section 7, ADR-0028 section 4, ADR-0029 section 1, ADR-0035
-// section 4, ADR-0037 section 7): Rigid Body, Collider > Box/Sphere, Character Controller, Camera,
-// Terrain and Vegetation, each offered only while one of `entities` does not have it (Terrain and
-// Vegetation also only while the scene has none and outside Play, and to the last entity only).
+// section 4, ADR-0037 section 7, ADR-0057): Rigid Body, Collider > Box/Sphere, Character
+// Controller, Animator, Camera, Terrain and Vegetation, each offered only while one of `entities`
+// does not have it (Terrain and Vegetation also only while the scene has none and outside Play, and
+// to the last entity only).
 void draw_add_component_menu(ecs::Registry& registry, std::span<const ecs::Entity> entities,
                              EditHistory& history, MaterialInspectorContext& context) {
     const ecs::Entity entity = entities.back();
@@ -83,6 +86,9 @@ void draw_add_component_menu(ecs::Registry& registry, std::span<const ecs::Entit
     if (kit::menu_item("Character Controller",
                        {.enabled = lacks(std::type_identity<world::CharacterController>{})})) {
         add([&](ecs::Entity each) { return add_character_controller(registry, history, each); });
+    }
+    if (kit::menu_item("Animator", {.enabled = lacks(std::type_identity<world::Animator>{})})) {
+        add([&](ecs::Entity each) { return add_animator(registry, history, each); });
     }
     if (kit::menu_item("Camera", {.enabled = lacks(std::type_identity<world::Camera>{})})) {
         add([&](ecs::Entity each) { return add_camera(registry, history, each); });
@@ -164,6 +170,11 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
             .name = "Character Controller",
             .has = has_component<world::CharacterController>,
             .draw = draw_character_controller_inspector,
+        },
+        ComponentInspectorEntry{
+            .name = "Animator",
+            .has = has_component<world::Animator>,
+            .draw = draw_animator_inspector,
         },
         ComponentInspectorEntry{
             .name = "Camera",

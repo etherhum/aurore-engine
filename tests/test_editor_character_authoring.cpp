@@ -102,7 +102,7 @@ TEST_CASE("an edit of a character keeps every value valid for the scene loader",
     aurore::test::settle_fields(controller);
     CHECK(controller.radius == aurore::world::kMinCharacterRadius);
     CHECK(controller.height == aurore::world::kMaxCharacterHeight);
-    CHECK(controller.walk_speed == aurore::world::kMaxCharacterWalkSpeed);
+    CHECK(controller.walk_speed == aurore::world::kMaxCharacterSpeed);
     CHECK(controller.jump_height == 0.0F);
     CHECK(controller.max_slope_degrees == aurore::world::kMaxCharacterSlopeDegrees);
     CHECK(controller.step_height == aurore::world::kMaxCharacterStepHeight);
@@ -194,7 +194,7 @@ TEST_CASE("One character value interaction is one entry and keeps the other comp
     world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
     CHECK(world.history.undo_count() == 4);
     CHECK(world.registry().get<CharacterController>(entity).walk_speed ==
-          aurore::world::kMaxCharacterWalkSpeed);
+          aurore::world::kMaxCharacterSpeed);
 
     // A drag that returns to where it started records nothing.
     const PhysicsState dragged = world.state(entity);

@@ -5,6 +5,7 @@
 #include <aurore/core/utf8.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 
 #include <cmath>
@@ -183,6 +184,10 @@ EntitySnapshot loaded_model_snapshot(const editor::SceneAssets& manager, core::A
     EntitySnapshot snapshot = build_model_snapshot(*mesh, *nodes, id, file_stem);
     if (snapshot.components.empty()) {
         throw std::runtime_error("the model has no nodes to place");
+    }
+    if (const SceneAssets::Animation animation = manager.find_animation(id);
+        animation.clips != nullptr && !animation.clips->empty()) {
+        world::to_json(snapshot.components["Animator"], world::Animator{});
     }
     return snapshot;
 }

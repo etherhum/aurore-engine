@@ -2,6 +2,7 @@
 #include <aurore/ecs/name.hpp>
 #include <aurore/scene_io/component_serialization.hpp>
 #include <aurore/scene_io/scene.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -108,6 +109,7 @@ TEST_CASE("entity.set changes one serialized component in a single undoable step
     registry.emplace<world::Collider>(world.entity);
     registry.emplace<world::Camera>(world.entity);
     registry.emplace<world::CharacterController>(world.entity);
+    registry.emplace<world::Animator>(world.entity, world::Animator{.idle = "Idle_Loop"});
 
     const json before = world.serialized();
     REQUIRE(commands.get().data.at("components") == before);
@@ -119,7 +121,8 @@ TEST_CASE("entity.set changes one serialized component in a single undoable step
         {"MaterialRef", {{"material", AssetId::generate().to_string()}}},
         {"RigidBody", {{"mass", 4.0}}},
         {"Collider", {{"center", {1.0, 2.0, 3.0}}}},
-        {"CharacterController", {{"walk_speed", 2.0}}},
+        {"CharacterController", {{"walk_speed", 2.0}, {"run_speed", 6.5}, {"acceleration", 12.0}}},
+        {"Animator", {{"walk", "Walk_Loop"}, {"run", "no such clip"}}},
         {"Camera", {{"fov_degrees", 75.0}}},
     };
     for (const auto& [name, value] : edits.items()) {

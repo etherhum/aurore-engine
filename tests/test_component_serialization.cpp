@@ -60,9 +60,9 @@ TEST_CASE("MeshRenderer to_json/from_json round-trip preserves mesh and first_in
     CHECK(round_tripped.first_index == original.first_index);
 }
 
-TEST_CASE("component_registry has the eleven entries in the documented order", "[scene]") {
+TEST_CASE("component_registry has the twelve entries in the documented order", "[scene]") {
     const auto& registry = component_registry();
-    REQUIRE(registry.size() == 11);
+    REQUIRE(registry.size() == 12);
     CHECK(registry[0].name == "Transform");
     CHECK(registry[1].name == "MeshRenderer");
     CHECK(registry[2].name == "Name");
@@ -74,6 +74,7 @@ TEST_CASE("component_registry has the eleven entries in the documented order", "
     CHECK(registry[8].name == "Camera");
     CHECK(registry[9].name == "Terrain");
     CHECK(registry[10].name == "Vegetation");
+    CHECK(registry[11].name == "Animator");
 }
 
 TEST_CASE("component_registry's Transform save/load round-trips through a live Registry",
@@ -686,12 +687,16 @@ TEST_CASE("component_registry's CharacterController save/load round-trips every 
         CharacterController{.radius = 1.0F / 3.0F,
                             .height = 2.0F / 3.0F,
                             .walk_speed = 20.0F,
+                            .run_speed = 0.0F,
+                            .acceleration = 1.0F / 7.0F,
                             .jump_height = 0.0F,
                             .max_slope_degrees = 89.99F,
                             .step_height = 0.0F},
         CharacterController{.radius = 0.25F,
                             .height = 1.7123456F,
                             .walk_speed = 0.0F,
+                            .run_speed = 20.0F,
+                            .acceleration = 1234.5F,
                             .jump_height = 2.345678F,
                             .max_slope_degrees = 0.001F,
                             .step_height = 0.123456F},
@@ -701,20 +706,22 @@ TEST_CASE("component_registry's CharacterController save/load round-trips every 
         CHECK(same_bits(loaded.radius, original.radius));
         CHECK(same_bits(loaded.height, original.height));
         CHECK(same_bits(loaded.walk_speed, original.walk_speed));
+        CHECK(same_bits(loaded.run_speed, original.run_speed));
+        CHECK(same_bits(loaded.acceleration, original.acceleration));
         CHECK(same_bits(loaded.jump_height, original.jump_height));
         CHECK(same_bits(loaded.max_slope_degrees, original.max_slope_degrees));
         CHECK(same_bits(loaded.step_height, original.step_height));
     }
 
-    // Exactly the six documented keys: no runtime character id is ever written.
+    // Exactly the documented keys: no runtime character id is ever written.
     aurore::ecs::Registry registry;
     const aurore::ecs::Entity e = registry.create();
     registry.emplace<CharacterController>(e);
     const nlohmann::json saved = character_entry().save(registry, e);
     REQUIRE(saved.is_object());
-    CHECK(saved.size() == 6);
-    for (const char* key :
-         {"radius", "height", "walk_speed", "jump_height", "max_slope_degrees", "step_height"}) {
+    CHECK(saved.size() == 8);
+    for (const char* key : {"radius", "height", "walk_speed", "run_speed", "acceleration",
+                            "jump_height", "max_slope_degrees", "step_height"}) {
         INFO(key);
         CHECK(saved.contains(key));
     }
@@ -751,6 +758,11 @@ TEST_CASE("a CharacterController entry with an unusable value loads no component
         nlohmann::json{{"height", 0.5}},
         nlohmann::json{{"walk_speed", -1}},
         nlohmann::json{{"walk_speed", 20.5}},
+        nlohmann::json{{"run_speed", -1}},
+        nlohmann::json{{"run_speed", 20.5}},
+        nlohmann::json{{"run_speed", "fast"}},
+        nlohmann::json{{"acceleration", -0.1}},
+        nlohmann::json{{"acceleration", inf}},
         nlohmann::json{{"jump_height", -0.1}},
         nlohmann::json{{"jump_height", true}},
         nlohmann::json{{"max_slope_degrees", 0}},
@@ -763,5 +775,39 @@ TEST_CASE("a CharacterController entry with an unusable value loads no component
         CHECK_NOTHROW(static_cast<void>(loads<CharacterController>(character_entry(), value)));
         CHECK_FALSE(loads<CharacterController>(character_entry(), value));
         CHECK_FALSE(aurore::world::character_controller_from_json(value).has_value());
+    }
+}
+
+// ADR-0057 Decision 3 (0054:T004): the optional "Animator" entry.
+TEST_CASE("an Animator entry keeps every name, also one that no model has", "[scene][animation]") {
+    using aurore::world::Animator;
+    const ComponentTypeEntry& entry = component_registry()[11];
+    const Animator original{.idle = "Idle_Loop",
+                            .walk = "Walk_Loop",
+                            .run = "Sprint_Loop",
+                            .jump = "",
+                            .fall = "no such clip",
+                            .land = "Atterrissage \u00e9t\u00e9"};
+    CHECK(round_trip(entry, original) == original);
+
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity e = registry.create();
+    registry.emplace<Animator>(e, original);
+    const nlohmann::json saved = entry.save(registry, e);
+    CHECK(saved.size() == 6);
+    CHECK(saved.at("jump") == "");
+    CHECK(saved.at("run") == "Sprint_Loop");
+
+    // An absent key is a role without a clip, and an unknown one is ignored.
+    Animator loaded{.idle = "before"};
+    REQUIRE(loads(entry, nlohmann::json{{"walk", "Walk_Loop"}, {"swim", "Swim"}}, &loaded));
+    CHECK(loaded == Animator{.walk = "Walk_Loop"});
+
+    for (const nlohmann::json& value :
+         {nlohmann::json::array(), nlohmann::json("Idle_Loop"), nlohmann::json(nullptr),
+          nlohmann::json{{"idle", 3}}, nlohmann::json{{"idle", "Idle_Loop"}, {"land", nullptr}}}) {
+        CAPTURE(value.dump());
+        CHECK_FALSE(loads<Animator>(entry, value));
+        CHECK_FALSE(aurore::world::animator_from_json(value).has_value());
     }
 }

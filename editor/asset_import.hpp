@@ -41,7 +41,8 @@ class SelectionState;
                                                   core::AssetId id, std::string_view file_stem);
 
 // The snapshot of the model `id` the manager holds (its mesh and node tree), named from
-// `file_stem` like build_model_snapshot. Shared by import_model and place_cataloged_mesh.
+// `file_stem` like build_model_snapshot. The root of a model with clips gets an Animator without
+// any chosen (ADR-0057). Shared by import_model and place_cataloged_mesh.
 // Throws std::runtime_error when the model is not loaded or has no nodes to place.
 [[nodiscard]] EntitySnapshot loaded_model_snapshot(const editor::SceneAssets& manager,
                                                    core::AssetId id, std::string_view file_stem);

@@ -1,5 +1,6 @@
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/skinning_logic.hpp>
+#include <aurore/world/animator.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/hierarchy_components.hpp>
 #include <aurore/world/world_transform.hpp>
@@ -11,16 +12,19 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
 #include "../editor/animation_preview.hpp"
+#include "../editor/animator_authoring.hpp"
 #include "../editor/asset_import.hpp"
 #include "../editor/command_registry.hpp"
 #include "../editor/demo_color.hpp"
 #include "../editor/edit_history.hpp"
 #include "../editor/frame_selection.hpp"
+#include "../editor/play_session.hpp"
 #include "../editor/scene_assets.hpp"
 #include "../editor/scene_draws.hpp"
 #include "../editor/selection_state.hpp"
@@ -254,4 +258,125 @@ TEST_CASE("animation.preview shows a clip, holds it at a time and puts the model
     s.playing = false;
     REQUIRE(run({{"clip", ""}}).ok());
     CHECK(s.poses().empty());
+}
+
+TEST_CASE("a character outside a preview holds the first frame of its idle",
+          "[editor][animation]") {
+    Session s;
+    ecs::Registry& registry = s.scene.registry();
+    // The import gives it an Animator without clips, so it is at rest.
+    REQUIRE(registry.has<world::Animator>(s.first));
+    CHECK(registry.get<world::Animator>(s.first) == world::Animator{});
+    CHECK(s.poses().empty());
+
+    const world::AnimatorRole& idle = world::kAnimatorRoles[0];
+    REQUIRE(set_animator_clip(registry, s.history, s.first, idle, "Idle_Loop"));
+    const std::vector<PosedModel> held = s.poses();
+    REQUIRE(held.size() == 1);
+    CHECK(held[0].entity == s.first);
+    CHECK_FALSE(held[0].bounds.empty());
+    s.now().hold(s.model(s.first), "Idle_Loop", 0.0F);
+    CHECK(s.poses().at(0).joints == held[0].joints);
+    s.seconds = 3.0;
+    s.now().rest(s.first);
+    CHECK(s.poses().at(0).joints == held[0].joints);
+
+    // A preview replaces it, and another character keeps its own.
+    REQUIRE(add_animator(registry, s.history, s.second));
+    REQUIRE(set_animator_clip(registry, s.history, s.second, idle, "Idle_Loop"));
+    s.now().hold(s.model(s.first), "Walk_Loop", 0.3F);
+    const std::vector<PosedModel> both = s.poses();
+    REQUIRE(both.size() == 2);
+    CHECK(both[0].entity == s.first);
+    CHECK(both[0].joints != held[0].joints);
+    CHECK(both[1].entity == s.second);
+    CHECK(both[1].joints == held[0].joints);
+
+    // A part of a model has none of its own.
+    const Entity part = registry.get<world::Children>(s.second).children.at(0);
+    REQUIRE(remove_animator(registry, s.history, s.second));
+    REQUIRE(add_animator(registry, s.history, part));
+    REQUIRE(set_animator_clip(registry, s.history, part, idle, "Idle_Loop"));
+    CHECK_FALSE(animated_model(registry, s.assets, part).has_value());
+    CHECK(s.poses().size() == 1);
+}
+
+TEST_CASE("a clip that the model does not have is kept and reported once", "[editor][animation]") {
+    Session s;
+    ecs::Registry& registry = s.scene.registry();
+    MissingClips missing;
+    CHECK(missing.report(registry, s.assets) == 0); // a role without a clip is no mistake
+    const world::Animator named{.idle = "Idle_Loop", .walk = "Moonwalk", .run = "Moonwalk"};
+    registry.get<world::Animator>(s.first) = named;
+    CHECK(missing.report(registry, s.assets) == 1);
+    CHECK(missing.report(registry, s.assets) == 0);
+    registry.emplace<world::Animator>(s.second, world::Animator{.idle = "Yawn"});
+    CHECK(missing.report(registry, s.assets) == 1);
+    CHECK(missing.report(registry, s.assets) == 0);
+    CHECK(registry.get<world::Animator>(s.first) == named);
+    CHECK(s.poses().size() == 1); // without its idle the second is at rest
+
+    // An entity without a model names clips of nothing.
+    registry.emplace<world::Animator>(registry.create(), world::Animator{.idle = "Any"});
+    CHECK(missing.report(registry, s.assets) == 0);
+}
+
+TEST_CASE("the model and its clips survive undo, duplicate, save, load, Play and Stop",
+          "[editor][animation]") {
+    Session s;
+    const auto registry = [&]() -> ecs::Registry& { return s.scene.registry(); };
+    const core::AssetId mesh = s.model(s.first).mesh;
+    const world::Animator chosen{.idle = "Idle_Loop",
+                                 .walk = "Walk_Loop",
+                                 .run = "Sprint_Loop",
+                                 .jump = "Jump_Start",
+                                 .fall = "Jump_Loop",
+                                 .land = "Jump_Land"};
+    const std::size_t steps = s.history.undo_count();
+    for (const world::AnimatorRole& role : world::kAnimatorRoles) {
+        CHECK_FALSE(clip_missing(s.assets, mesh, chosen.*role.clip));
+        REQUIRE(set_animator_clip(registry(), s.history, s.first, role, chosen.*role.clip));
+        CHECK_FALSE(set_animator_clip(registry(), s.history, s.first, role, chosen.*role.clip));
+    }
+    CHECK(s.history.undo_count() == steps + world::kAnimatorRoles.size());
+    for (std::size_t i = 0; i < world::kAnimatorRoles.size(); ++i) {
+        REQUIRE(s.history.undo(s.scene, s.selection));
+    }
+    CHECK(registry().get<world::Animator>(s.first) == world::Animator{});
+    for (std::size_t i = 0; i < world::kAnimatorRoles.size(); ++i) {
+        REQUIRE(s.history.redo(s.scene, s.selection));
+    }
+    CHECK(registry().get<world::Animator>(s.first) == chosen);
+
+    REQUIRE(remove_animator(registry(), s.history, s.first));
+    CHECK_FALSE(registry().has<world::Animator>(s.first));
+    REQUIRE(s.history.undo(s.scene, s.selection));
+    CHECK(registry().get<world::Animator>(s.first) == chosen);
+
+    const Entity copy = s.history.duplicate(s.scene, s.selection, s.first);
+    REQUIRE(registry().valid(copy));
+    CHECK(registry().get<world::Animator>(copy) == chosen);
+    CHECK(animated_model(registry(), s.assets, copy)->mesh == mesh);
+    REQUIRE(s.history.undo(s.scene, s.selection));
+
+    const std::filesystem::path file = s.project.root / "character.json";
+    REQUIRE(s.scene.save(file));
+    auto loaded = std::make_unique<scene_io::Scene>();
+    REQUIRE(loaded->load(file));
+    const ecs::EntityGuid guid = registry().get<ecs::EntityGuid>(s.first);
+    const Entity again = loaded->registry().find(guid);
+    CHECK(loaded->registry().get<world::Animator>(again) == chosen);
+    CHECK(animated_model(loaded->registry(), s.assets, again)->mesh == mesh);
+
+    PlaySession play;
+    SelectionState selection;
+    REQUIRE(play.play(loaded, selection, [](scene_io::Scene&) {}).status ==
+            PlayStartStatus::Started);
+    const Entity runtime = loaded->registry().find(guid);
+    CHECK(loaded->registry().get<world::Animator>(runtime) == chosen);
+    CHECK(animated_model(loaded->registry(), s.assets, runtime)->mesh == mesh);
+    loaded->registry().get<world::Animator>(runtime).idle = "changed in Play";
+    REQUIRE(play.stop(loaded, selection));
+    const Entity stopped = loaded->registry().find(guid);
+    CHECK(loaded->registry().get<world::Animator>(stopped) == chosen);
 }
