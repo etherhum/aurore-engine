@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M51
 - Feature: 0054-skeletal-animation
-- Task: 0054:T009
-- Execution host: windows
-- Phase: publication
-- Branch: feature/0054-t009-windows-character
-- Integration base: 9c2b076403bc5d9d92cc900e45824f6a9a080902
+- Task: 0054:T010
+- Execution host: mac
+- Phase: implementation
+- Branch: feature/0054-t010-converge
+- Integration base: 56bc0e13d9273ed1bf856241f7bca60a0cf27665
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0054:T009's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0054-t009-windows-character`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0054:T010 (Converge M51) [Host: any] on branch `feature/0054-t010-converge`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0054:T009's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0054-t009-windows-character`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0054:T010 (Converge M51) [Host: any] on branch `feature/0054-t010-converge`.

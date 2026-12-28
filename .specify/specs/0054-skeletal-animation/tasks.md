@@ -135,7 +135,7 @@ Status: APPROVED
   Times at High with and without the character: forest 3.17 and 3.16 ms at rest, 3.16 and 3.12 in motion, course 0.264 and 0.260 (research.md). Not run: `hosts_differ` on a Mac GPU (T010; its test runs in CI), clang-tidy and the sanitizers (CI).
   PR: https://github.com/etherhum/aurore-engine/pull/108
 
-- [ ] T010 — Converge M51.
+- [~] T010 — Converge M51.
   Weight: heavy
   Host: any
   Depends on: T009
