@@ -44,8 +44,9 @@ private:
     void record_drawing(rhi::CommandList& cmd, const FrameView& frame) const;
 
     rhi::Device& device_;
-    OwnedPipeline simulation_pipeline_;              // these are invalid when not enabled
-    std::array<OwnedPipeline, 2> drawing_pipelines_; // without and with the sun's shadows
+    OwnedPipeline simulation_pipeline_; // these are invalid when not enabled
+    // Without and with the sun's shadows (bit 0), and the spots' (bit 1).
+    std::array<OwnedPipeline, 4> drawing_pipelines_;
     OwnedBuffer indices_;
 
     OwnedBuffer slots_;

@@ -40,7 +40,7 @@ public:
     void add_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
                     const FrameView& frame, const DrawCasters& other_casters);
 
-    // The meshes of a cascade, or of kAboveView, inside its rendering.
+    // The meshes of a view that only takes depth (frame_view.hpp), inside its rendering.
     void draw_meshes(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t view) const;
 
     // Those of the last shadowed frame, filled up as fit_shadow_cascades does.

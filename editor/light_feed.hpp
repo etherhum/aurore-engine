@@ -6,10 +6,12 @@
 
 #include <aurore/ecs/registry.hpp>
 #include <aurore/lighting/light_data.hpp>
+#include <aurore/scene_renderer/spot_shadow_logic.hpp>
 #include <aurore/world/components.hpp>
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,8 @@ struct LightFeed {
     std::vector<lighting::LightData> lights;
     // cast_shadows of the first directional light, i.e. the one the renderer uses as the sun.
     bool sun_casts_shadows = false;
+    // The spots of `lights` with cast_shadows, by a key that names their entity.
+    std::vector<scene_renderer::SpotShadowRequest> spot_shadows;
     std::uint32_t directional = 0; // usable directional lights (all but the first are ignored)
     std::uint32_t point = 0;       // usable point lights
     std::uint32_t spot = 0;        // usable spots
@@ -44,6 +48,11 @@ struct LightFeed {
 // world::propagate_world_transforms().
 void collect_light_feed(ecs::Registry& registry, LightFeed& out);
 
+// The labels (entity_label) of the lights with these keys of LightFeed::spot_shadows, in the same
+// order. A key whose entity is gone is left out.
+[[nodiscard]] std::vector<std::string> light_labels(const ecs::Registry& registry,
+                                                    std::span<const std::uint64_t> keys);
+
 // What the status line says about the lights: the counts, with the renderer's own limits
 // (one sun, kMaxLights in all, kMaxLightsPerCluster in one place) reported.
 struct LightSummary {
@@ -54,6 +63,8 @@ struct LightSummary {
     std::uint32_t ignored_punctual = 0; // point lights and spots
     bool clusters_overflow = false;     // more lights overlap in a place than it can have
     std::uint32_t unusable = 0;
+    // The labels of the spots in view that ask for a shadow and have none, the nearest first.
+    std::vector<std::string> without_shadow{};
 };
 
 // "No lights in the scene" when there is no usable light, else a count line such as

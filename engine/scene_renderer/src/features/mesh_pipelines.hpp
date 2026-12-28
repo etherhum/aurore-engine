@@ -21,13 +21,20 @@ namespace aurore::scene_renderer {
 inline constexpr std::uint32_t kPositionStride = 12;
 
 // The modes of a lit pipeline; a frame uses the one lit_mode() picks. The heatmap returns before
-// the shadows are used, so they are compiled out of it.
+// the shadows are used, so they are compiled out of it. The shadows of the spots have modes of
+// their own, so a frame without one shades as if there were none.
 struct LitMode {
     bool heatmap = false;
-    bool shadows = false;
+    bool shadows = false; // of the sun
+    bool spot_shadows = false;
 };
-inline constexpr std::array<LitMode, 3> kLitModes{
-    {{.heatmap = false, .shadows = true}, {}, {.heatmap = true, .shadows = false}}};
+inline constexpr std::array<LitMode, 5> kLitModes{{{.shadows = true},
+                                                   {},
+                                                   {.heatmap = true},
+                                                   {.shadows = true, .spot_shadows = true},
+                                                   {.spot_shadows = true}}};
+// Whether the frame's view draws the shadow maps of the spots, and its surfaces read them.
+[[nodiscard]] bool reads_spot_shadows(const FrameView& frame) noexcept;
 [[nodiscard]] std::size_t lit_mode(const FrameView& frame) noexcept;
 
 // The permutations of terrain.frag (0037:T002a) and, with USE_ALPHA_TEST added, textured_mesh.frag.

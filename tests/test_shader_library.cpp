@@ -137,13 +137,14 @@ TEST_CASE("the build's manifest lists every permutation of a scene shader",
             shaders.load("terrain.vert", {{"SHADOW_DEPTH", shadow}});
         CHECK(rhi::shader_module_error(terrain, rhi::ShaderStage::Vertex, format) == nullptr);
     }
-    for (int mask = 0; mask < 16; ++mask) {
+    for (int mask = 0; mask < 32; ++mask) {
         const auto bit = [mask](int index) { return (mask >> index) % 2 == 0 ? "0" : "1"; };
         const rhi::ShaderModuleDesc lit =
             shaders.load("textured_mesh.frag", {{"DEBUG_HEATMAP", bit(0)},
                                                 {"ENABLE_SHADOWS", bit(1)},
                                                 {"ENTITY_ID_OUTPUT", bit(2)},
-                                                {"USE_ALPHA_TEST", bit(3)}});
+                                                {"USE_ALPHA_TEST", bit(3)},
+                                                {"SPOT_SHADOWS", bit(4)}});
         CHECK(rhi::shader_module_error(lit, rhi::ShaderStage::Fragment, format) == nullptr);
         CHECK(lit.bindings.bindless_set.has_value());
     }

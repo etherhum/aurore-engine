@@ -182,6 +182,100 @@ TEST_CASE("the frame block holds the frame's own lights, cascades and shadow map
     CHECK(test::FrameBlock(device, scene).values().range("lights").offset == records.offset);
 }
 
+TEST_CASE("up to four spots that ask for a shadow have a map, and only a frame with one draws any",
+          "[scene_renderer][shadows][lighting]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, renderer_desc(true));
+    std::vector<lighting::LightData> lights;
+    std::vector<SpotShadowRequest> requests;
+    for (std::uint32_t i = 0; i < 6; ++i) {
+        lighting::LightData light;
+        light.type = static_cast<std::uint32_t>(lighting::LightType::Spot);
+        light.position_or_direction[2] = -2.0F * static_cast<float>(i);
+        light.direction[1] = -1.0F;
+        light.range = 10.0F;
+        const lighting::SpotCone cone = lighting::spot_cone(20.0F, 40.0F);
+        light.cone_scale = cone.scale;
+        light.cone_offset = cone.offset;
+        lights.push_back(light);
+        if (i != 1) { // the second does not ask for one
+            requests.push_back({.light = i, .key = 100 + i});
+        }
+    }
+    const auto labels_of = [&device](SceneRenderer& renderer) {
+        RecordingCommandList cmd;
+        test::ViewGraph(device).record(renderer, cmd);
+        std::vector<std::string> labels;
+        std::ranges::copy_if(cmd.labels, std::back_inserter(labels), [](const std::string& label) {
+            return label.starts_with("Spot shadow");
+        });
+        return labels;
+    };
+    const auto map_of = [&device](SceneRenderer& renderer) {
+        const test::FrameBlock block(device, renderer);
+        return *device.image_desc(block.values().sampled("spot_shadow_map"));
+    };
+    const auto index_of = [&](std::uint32_t light) {
+        const test::FrameBlock block(device, scene);
+        rhi::BufferRange record = block.values().range("lights");
+        record.offset += (light + 1) * sizeof(lighting::LightData); // after the sun
+        return device.read_record<lighting::LightData>(record).shadow_index;
+    };
+
+    FrameInput input = frame_with(lights);
+    scene.begin_frame(input);
+    CHECK(scene.frame_stats().spot_shadows == 0);
+    CHECK(map_of(scene).width == 1);
+    CHECK(index_of(0) == gpu_layouts::kNoLightShadow);
+    CHECK(labels_of(scene).empty());
+
+    input.spot_shadows = requests;
+    scene.begin_frame(input);
+    CHECK(scene.frame_stats().spot_shadows == 4);
+    CHECK_FALSE(scene.frame_stats().shadows_active); // there is no sun
+    CHECK(std::ranges::equal(scene.spots_without_shadow(), std::vector<std::uint64_t>{105}));
+    CHECK(map_of(scene).width == kSpotShadowMapSize);
+    CHECK(map_of(scene).array_layers == kSpotShadowCount);
+    std::vector<std::uint32_t> slots{index_of(0), index_of(2), index_of(3), index_of(4)};
+    std::ranges::sort(slots);
+    CHECK(slots == std::vector<std::uint32_t>{0, 1, 2, 3});
+    CHECK(index_of(1) == gpu_layouts::kNoLightShadow);
+    CHECK(index_of(5) == gpu_layouts::kNoLightShadow);
+    CHECK(labels_of(scene) == std::vector<std::string>{"Spot shadow 0", "Spot shadow 1",
+                                                       "Spot shadow 2", "Spot shadow 3"});
+
+    // Out of view the lights need no map.
+    input.camera.target = {0.0F, 0.0F, 100.0F};
+    scene.begin_frame(input);
+    CHECK(scene.frame_stats().spot_shadows == 0);
+    CHECK(scene.spots_without_shadow().empty());
+    CHECK(labels_of(scene).empty());
+    input.camera.target = {};
+
+    // Once no spot asks for a shadow the maps are gone.
+    input.spot_shadows = {};
+    scene.begin_frame(input);
+    CHECK(map_of(scene).width == 1);
+
+    // One spot: its first frame clears the other layers of the new map, the next draws its own.
+    input.spot_shadows = std::span(requests).first(1);
+    scene.begin_frame(input);
+    CHECK(scene.frame_stats().spot_shadows == 1);
+    CHECK(labels_of(scene).size() == kSpotShadowCount);
+    scene.begin_frame(input);
+    CHECK(labels_of(scene) == std::vector<std::string>{"Spot shadow 0"});
+
+    // A preview has none.
+    SceneRendererDesc preview_desc = renderer_desc(false);
+    preview_desc.shadows = false;
+    SceneRenderer preview(device, preview_desc);
+    input.spot_shadows = requests;
+    preview.begin_frame(input);
+    CHECK(preview.frame_stats().spot_shadows == 0);
+    CHECK(preview.spots_without_shadow().empty());
+    CHECK(labels_of(preview).empty());
+}
+
 TEST_CASE("the clusters start empty, and two renderers share no frame state",
           "[scene_renderer][preview]") {
     test::CountingDevice device;

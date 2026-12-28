@@ -1,8 +1,12 @@
-// layouts/shadows.slang - the sun cascades and the shadow passes' push constants (spec 0009).
+// layouts/shadows.slang - the sun cascades, the spots' shadow maps and the shadow passes' push
+// constants (spec 0009, ADR-0058).
 import attributes;
 import packed;
 
 static const uint kCascadeCount = 4;
+
+// The spots that have a shadow map at a time (ADR-0058 Decision 6).
+static const uint kSpotShadowCount = 4;
 
 // One cascade (an array of kCascadeCount), uploaded every frame. Scalar pads, not a float2 or a
 // float3, so the stride stays 80 (the defect of 0021:T005).
@@ -16,7 +20,16 @@ struct ShadowCascadeData {
     float _pad0;
 };
 
-// shadow_depth.vert.slang and grass_shadow.vert.slang: the cascade's view-projection.
+// The map of one spot (an array of kSpotShadowCount, which LightData::shadow_index indexes).
+struct SpotShadowData {
+    float4x4 view_projection; // from the light, column-major
+    float texel_size;    // m: a texel of the map at a depth of 1 m, and in proportion at others
+    float texel_uv_size; // a texel in the map's [0, 1] coordinates
+    float _pad0;
+    float _pad1;
+};
+
+// shadow_depth.vert.slang and grass_shadow.vert.slang: the view-projection of the map.
 struct ShadowPushConstants {
     float4x4 view_projection;
 };

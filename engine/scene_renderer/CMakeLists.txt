@@ -18,6 +18,7 @@ add_library(aurore_scene_renderer STATIC
     src/features/scene_opaque_feature.cpp
     src/features/shadow_feature.cpp
     src/features/skinning_feature.cpp
+    src/features/spot_shadow_feature.cpp
     src/features/sky_environment_feature.cpp
     src/features/terrain_feature.cpp
     src/features/vegetation_feature.cpp
@@ -26,6 +27,7 @@ add_library(aurore_scene_renderer STATIC
     src/quality.cpp
     src/scene_logic.cpp
     src/skinning_logic.cpp
+    src/spot_shadow_logic.cpp
     src/vegetation_logic.cpp
     src/grass_logic.cpp
     src/scene_renderer.cpp

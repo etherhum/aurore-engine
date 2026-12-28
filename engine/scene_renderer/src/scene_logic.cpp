@@ -103,10 +103,13 @@ LightSet prepare_lights(std::span<const lighting::LightData> input) {
 
     // Slot 0: the first directional light, or a zero-intensity placeholder.
     result.lights.emplace_back();
-    for (const lighting::LightData& light : input) {
+    result.sources.push_back(LightSet::kNoSource);
+    for (std::uint32_t i = 0; i < input.size(); ++i) {
+        const lighting::LightData& light = input[i];
         if (light.type == kDirectional) {
             if (!result.has_sun) {
                 result.lights[0] = light;
+                result.sources[0] = i;
                 result.has_sun = true;
             } else {
                 ++result.ignored_directional;
@@ -119,12 +122,14 @@ LightSet prepare_lights(std::span<const lighting::LightData> input) {
         result.lights[0].intensity = 0.0F;
     }
 
-    for (const lighting::LightData& light : input) {
+    for (std::uint32_t i = 0; i < input.size(); ++i) {
+        const lighting::LightData& light = input[i];
         if (!lighting::is_punctual(light)) {
             continue;
         }
         if (result.lights.size() < lighting::kMaxLights) {
             result.lights.push_back(light);
+            result.sources.push_back(i);
         } else {
             ++result.ignored_punctual;
         }
@@ -368,7 +373,8 @@ bool box_outside_view(const core::Mat4& view_projection, const core::Vec3& bound
 }
 
 DrawCulling cull_draws(std::span<const Draw> draws, const core::Camera& camera,
-                       std::span<const shadows::ShadowCascadeData> cascades) {
+                       std::span<const shadows::ShadowCascadeData> cascades,
+                       const SpotViews& spots) {
     DrawCulling culling;
     culling.views.reserve(draws.size());
     // The matrix the meshes are drawn with.
@@ -385,12 +391,20 @@ DrawCulling cull_draws(std::span<const Draw> draws, const core::Camera& camera,
         } else {
             ++culling.culled;
         }
-        for (std::uint32_t cascade = 0; draw.casts_shadow && cascade < cascades.size(); ++cascade) {
-            if (sees(glm::make_mat4(cascades[cascade].view_projection), false)) {
-                views |= cascade_view(cascade);
+        const auto cast = [&](std::uint32_t view, const core::Mat4& matrix, bool depth_planes) {
+            if (sees(matrix, depth_planes)) {
+                views |= cascade_view(view);
                 ++culling.shadow_drawn;
             } else {
                 ++culling.shadow_culled;
+            }
+        };
+        for (std::uint32_t cascade = 0; draw.casts_shadow && cascade < cascades.size(); ++cascade) {
+            cast(cascade, glm::make_mat4(cascades[cascade].view_projection), false);
+        }
+        for (std::uint32_t spot = 0; draw.casts_shadow && spot < spots.size(); ++spot) {
+            if (spots[spot].has_value()) {
+                cast(kFirstSpotView + spot, *spots[spot], true);
             }
         }
         culling.views.push_back(views);
@@ -401,7 +415,7 @@ DrawCulling cull_draws(std::span<const Draw> draws, const core::Camera& camera,
 TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
                          std::span<const shadows::ShadowCascadeData> cascades,
                          std::uint32_t first_instance, const TerrainQuality& quality,
-                         const core::Mat4* above) {
+                         const core::Mat4* above, const SpotViews& spots) {
     TerrainPlan plan;
     if (!is_drawable(terrain)) {
         return plan;
@@ -452,6 +466,12 @@ TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera
              cascade < cascade_matrices.size() && cascade < plan.cascades.size(); ++cascade) {
             if (!box_outside_view(cascade_matrices[cascade], world_min, world_max, false)) {
                 plan.cascades[cascade].push_back(chunk_draw);
+            }
+        }
+        for (std::size_t spot = 0; spot < spots.size(); ++spot) {
+            if (spots[spot].has_value() &&
+                !box_outside_view(*spots[spot], world_min, world_max, true)) {
+                plan.spots[spot].push_back(chunk_draw);
             }
         }
     }

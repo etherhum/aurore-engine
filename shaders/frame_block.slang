@@ -1,6 +1,7 @@
 // The scene renderer's frame block (ADR-0043 Decisions 2 and 5, 0044:T007): the lights and their
-// clusters, the sun's cascades and shadow map, the environment, the atmosphere, the fog, the clouds'
-// shadows and the map from above of one frame, read by every pass that shades.
+// clusters, the sun's cascades and shadow map, the spots' shadow maps, the environment, the
+// atmosphere, the fog, the clouds' shadows and the map from above of one frame, read by every pass
+// that shades.
 // SceneRenderer::frame_block gives it whole, with black images where a frame has no environment, sky,
 // fog volume, clouds or map. A pass that writes one of these resources (the light culling, the
 // atmosphere lookups, the fog integration, the clouds' shadows, the map from above) does not bind
@@ -21,6 +22,9 @@ struct FrameResources {
     StructuredBuffer<ShadowCascadeData> shadow_cascades;
     DepthTexture2DArray shadow_map; // one layer per cascade
     SamplerComparisonState shadow_sampler;
+    // The maps of the spots, which spot_shadow.slang reads: only in a frame that draws them.
+    StructuredBuffer<SpotShadowData> spot_shadows;
+    DepthTexture2DArray spot_shadow_map; // one layer per record
 
     StructuredBuffer<EnvironmentParams> environment; // one record
     // The diffuse coefficients of an image environment or of the sky (ADR-0033 section 4). Read these,

@@ -13,12 +13,14 @@
 #include <numbers>
 
 #include "../editor/demo_scene.hpp"
+#include "../editor/entity_name.hpp"
 #include "../editor/light_feed.hpp"
 #include "world_fields_support.hpp"
 
 using aurore::ecs::Entity;
 using aurore::editor::collect_light_feed;
 using aurore::editor::light_count_text;
+using aurore::editor::light_labels;
 using aurore::editor::light_warning_text;
 using aurore::editor::LightFeed;
 using aurore::editor::LightSummary;
@@ -277,6 +279,40 @@ TEST_CASE("A spot has a place, a direction and a cone, and one that points nowhe
     CHECK(light.cone_offset == cone.offset);
     CHECK(feed.lights[1].type == kPoint);
     CHECK(light_warning_text(LightSummary{.spot = 1}).empty());
+}
+
+TEST_CASE("The spots that cast shadows are fed by their entity, and one without a map is named",
+          "[editor][lights]") {
+    Scene scene;
+    Light casting = aurore::world::default_light(LightType::Spot);
+    casting.cast_shadows = true;
+    Light plain = casting;
+    plain.cast_shadows = false;
+    Light point = aurore::world::default_light(LightType::Point);
+    point.cast_shadows = true; // a point light has no shadow
+    add_light(scene, plain);
+    add_light(scene, point);
+    const Entity lamp = add_light(scene, casting);
+    const Entity unnamed = add_light(scene, casting);
+    scene.registry().emplace<aurore::ecs::Name>(lamp, aurore::ecs::Name{.value = "Desk lamp"});
+
+    const LightFeed feed = feed_of(scene);
+    REQUIRE(feed.spot_shadows.size() == 2);
+    CHECK(feed.spot_shadows[0].light == 2);
+    CHECK(feed.spot_shadows[1].light == 3);
+
+    const std::vector<std::uint64_t> keys{feed.spot_shadows[1].key, feed.spot_shadows[0].key};
+    const std::vector<std::string> labels = light_labels(scene.registry(), keys);
+    CHECK(labels ==
+          std::vector<std::string>{aurore::editor::unnamed_entity_label(unnamed), "Desk lamp"});
+    CHECK(light_warning_text(LightSummary{.without_shadow = {"Desk lamp", "Beam"}}) ==
+          "no shadow from Desk lamp, Beam (at most 4 spots in view cast one)");
+
+    // Another entity in the same place of the registry is another light.
+    scene.registry().destroy(lamp);
+    const Entity next = add_light(scene, casting);
+    CHECK(next.index == lamp.index);
+    CHECK(light_labels(scene.registry(), keys).size() == 1);
 }
 
 TEST_CASE("The status line says so when there is no light and counts the lights otherwise",

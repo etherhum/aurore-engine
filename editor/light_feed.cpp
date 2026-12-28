@@ -9,6 +9,8 @@
 #include <glm/geometric.hpp>
 #include <glm/glm.hpp>
 
+#include "entity_name.hpp"
+
 namespace aurore::editor {
 
 namespace {
@@ -17,8 +19,12 @@ namespace {
     return std::isfinite(value) && value >= 0.0F;
 }
 
+[[nodiscard]] std::uint64_t light_key(ecs::Entity entity) noexcept {
+    return (std::uint64_t{entity.generation} << 32U) | entity.index;
+}
+
 struct Source {
-    std::uint32_t index = 0;
+    ecs::Entity entity;
     world::Light light;
     core::Mat4 world{1.0F};
 };
@@ -96,13 +102,13 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
         if (!registry.has<world::WorldTransform>(entity)) {
             continue;
         }
-        sources.push_back(Source{.index = entity.index,
+        sources.push_back(Source{.entity = entity,
                                  .light = light,
                                  .world = registry.get<world::WorldTransform>(entity).matrix});
     }
     // The View's order is storage order, not creation order: the sun must not change when
     // unrelated components are added or removed.
-    std::ranges::sort(sources, {}, &Source::index);
+    std::ranges::sort(sources, {}, [](const Source& source) { return source.entity.index; });
 
     out.lights.reserve(sources.size());
     for (const Source& source : sources) {
@@ -118,11 +124,28 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
             ++out.directional;
         } else if (source.light.type == world::LightType::Spot) {
             ++out.spot;
+            if (source.light.cast_shadows) {
+                out.spot_shadows.push_back({.light = static_cast<std::uint32_t>(out.lights.size()),
+                                            .key = light_key(source.entity)});
+            }
         } else {
             ++out.point;
         }
         out.lights.push_back(data);
     }
+}
+
+std::vector<std::string> light_labels(const ecs::Registry& registry,
+                                      std::span<const std::uint64_t> keys) {
+    std::vector<std::string> labels;
+    for (const std::uint64_t key : keys) {
+        const ecs::Entity entity{.index = static_cast<std::uint32_t>(key),
+                                 .generation = static_cast<std::uint32_t>(key >> 32U)};
+        if (registry.valid(entity)) {
+            labels.push_back(entity_label(registry, entity));
+        }
+    }
+    return labels;
 }
 
 std::string light_count_text(const LightSummary& summary) {
@@ -152,6 +175,14 @@ std::string light_warning_text(const LightSummary& summary) {
     if (summary.clusters_overflow) {
         add("more than " + std::to_string(lighting::kMaxLightsPerCluster) +
             " lights overlap in part of the view, some are missing there");
+    }
+    if (!summary.without_shadow.empty()) {
+        std::string names;
+        for (const std::string& name : summary.without_shadow) {
+            names += (names.empty() ? "" : ", ") + name;
+        }
+        add("no shadow from " + names + " (at most " +
+            std::to_string(scene_renderer::kSpotShadowCount) + " spots in view cast one)");
     }
     if (summary.unusable != 0) {
         add(std::to_string(summary.unusable) + " light(s) skipped (invalid value or transform)");

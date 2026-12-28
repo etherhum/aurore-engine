@@ -7,6 +7,7 @@
 #include <aurore/core/camera.hpp>
 #include <aurore/core/light_units.hpp>
 #include <aurore/core/math.hpp>
+#include <aurore/gpu_layouts/shadows.hpp>
 #include <aurore/gpu_layouts/terrain.hpp>
 #include <aurore/gpu_layouts/vegetation.hpp>
 #include <aurore/lighting/atmosphere.hpp>
@@ -21,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <glm/vec2.hpp>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -176,6 +178,9 @@ struct LightSet {
     // has one sun) and point lights and spots beyond the 63 that fit next to it.
     std::uint32_t ignored_directional = 0;
     std::uint32_t ignored_punctual = 0;
+    // For each of `lights`, its index in the caller's; kNoSource for the placeholder.
+    std::vector<std::uint32_t> sources;
+    static constexpr std::uint32_t kNoSource = 0xFFFFFFFFU;
 };
 
 // Builds the LightSet from the caller's lights in priority order (the editor passes them in
@@ -457,8 +462,16 @@ struct TerrainMorphRange {
 [[nodiscard]] bool box_outside_view(const core::Mat4& view_projection, const core::Vec3& bounds_min,
                                     const core::Vec3& bounds_max, bool depth_planes) noexcept;
 
+using gpu_layouts::kSpotShadowCount;
+// The view-projection of each spot's shadow map that a frame draws (spot_shadow_logic.hpp).
+using SpotViews = std::array<std::optional<core::Mat4>, kSpotShadowCount>;
+// The number of the first of them among the views that only take depth, after the cascades and the
+// map from above.
+inline constexpr std::uint32_t kFirstSpotView = shadows::kCascadeCount + 1;
+
 // The views that draw each of a plan's draws (ADR-0044 Decision 5): views[i] has kCameraView when
-// the camera sees draws[i], and cascade_view(c) when it casts a shadow into cascade c.
+// the camera sees draws[i], and cascade_view(c) when it casts a shadow into cascade c, or into the
+// map of a spot by the number of that view.
 inline constexpr std::uint32_t kCameraView = 1U;
 [[nodiscard]] constexpr std::uint32_t cascade_view(std::uint32_t cascade) noexcept {
     return 2U << cascade;
@@ -467,15 +480,16 @@ struct DrawCulling {
     std::vector<std::uint32_t> views;
     std::uint32_t drawn = 0;  // in the camera's view
     std::uint32_t culled = 0; // outside it
-    // Casters, summed over the cascades.
+    // Casters, summed over the cascades and the spots' maps.
     std::uint32_t shadow_drawn = 0;
     std::uint32_t shadow_culled = 0;
 };
 // Tests each draw's bounds, moved by its model matrix, against the camera's frustum and, for a
-// caster, each cascade without its depth planes (box_outside_view). A draw with unknown bounds or a
-// non-finite matrix is in every view.
+// caster, each cascade without its depth planes (box_outside_view) and each spot's map. A draw with
+// unknown bounds or a non-finite matrix is in every view.
 [[nodiscard]] DrawCulling cull_draws(std::span<const Draw> draws, const core::Camera& camera,
-                                     std::span<const shadows::ShadowCascadeData> cascades);
+                                     std::span<const shadows::ShadowCascadeData> cascades,
+                                     const SpotViews& spots = {});
 
 // One chunk drawn at one level, with its instance index in the frame's instance stream.
 struct TerrainChunkDraw {
@@ -493,12 +507,14 @@ struct TerrainPlan {
     std::vector<TerrainChunkDraw> view;
     std::vector<TerrainChunkDraw> above; // in the map from above, shadow casters or not
     std::array<std::vector<TerrainChunkDraw>, shadows::kCascadeCount> cascades;
+    std::array<std::vector<TerrainChunkDraw>, kSpotShadowCount> spots; // in the spots' maps
     std::uint32_t culled = 0; // chunks outside the camera's view
 };
 [[nodiscard]] TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
                                        std::span<const shadows::ShadowCascadeData> cascades,
                                        std::uint32_t first_instance,
                                        const TerrainQuality& quality = {},
-                                       const core::Mat4* above = nullptr);
+                                       const core::Mat4* above = nullptr,
+                                       const SpotViews& spots = {});
 
 } // namespace aurore::scene_renderer

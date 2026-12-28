@@ -35,7 +35,9 @@ LeafFeature::LeafFeature(rhi::Device& device, shader_system::ShaderLibrary& shad
                        attribute(3, 0, rhi::Format::R32G32_UINT, offsetof(Leaf, seed))}};
     drawing.cull_mode = rhi::CullMode::None;
     for (std::size_t shadows = 0; shadows < drawing_pipelines_.size(); ++shadows) {
-        const shader_system::ShaderDefines defines = {{"ENABLE_SHADOWS", shadows != 0 ? "1" : "0"}};
+        const shader_system::ShaderDefines defines = {
+            {"ENABLE_SHADOWS", (shadows & 1U) != 0 ? "1" : "0"},
+            {"SPOT_SHADOWS", (shadows & 2U) != 0 ? "1" : "0"}};
         drawing.fragment_shader = shaders.load("leaves.frag", defines);
         drawing_pipelines_.at(shadows) = {device, device.create_graphics_pipeline(drawing)};
     }
@@ -182,7 +184,9 @@ void LeafFeature::record_drawing(rhi::CommandList& cmd, const FrameView& frame) 
     if (!simulated_) {
         return;
     }
-    const rhi::PipelineHandle pipeline = drawing_pipelines_[frame.shadows_active ? 1 : 0].get();
+    const std::size_t shadows =
+        (frame.shadows_active ? 1U : 0U) + (reads_spot_shadows(frame) ? 2U : 0U);
+    const rhi::PipelineHandle pipeline = drawing_pipelines_.at(shadows).get();
     cmd.bind_pipeline(pipeline);
     cmd.bind_group(pipeline, "frame", frame.frame_block);
     gpu_layouts::LitPushConstants push = lit_push_constants(frame);

@@ -151,6 +151,7 @@ add_executable(aurore_cpu_tests
     test_leaves.cpp
     test_cover.cpp
     test_scene_features.cpp
+    test_spot_shadows.cpp
     test_terrain_drawing.cpp
     test_vegetation_drawing.cpp
     test_grass.cpp
