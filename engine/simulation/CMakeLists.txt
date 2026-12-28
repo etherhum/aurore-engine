@@ -1,8 +1,9 @@
 # engine/simulation - runtime systems that drive scene entities (ADR-0026 section 1; the character
-# system of ADR-0028 section 3, the camera system of ADR-0029 section 2) and the simulation tick clock (ADR-0027 section 5). Links ecs, world, physics and input only: no
+# system of ADR-0028 section 3, the camera system of ADR-0029 section 2) and the simulation tick clock (ADR-0027 section 5). Links ecs, world, physics, input and animation only: no
 # editor, ImGui or renderer concept.
 
 add_library(aurore_simulation STATIC
+    src/animation_states.cpp
     src/camera_system.cpp
     src/character_system.cpp
     src/display_poses.cpp
@@ -17,6 +18,7 @@ target_include_directories(aurore_simulation
 
 target_link_libraries(aurore_simulation
     PUBLIC
+        aurore_animation
         aurore_ecs
         aurore_world
         aurore_physics

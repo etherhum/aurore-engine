@@ -148,6 +148,7 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     paused_ = false;
     clock_.reset();
     poses_.reset();
+    animations_.reset();
     last_tick_actions_ = input::ActionState{};
     stats_ = PlaySessionStats{};
     stats_.bodies = bodies;
@@ -188,6 +189,7 @@ bool PlaySession::stop(std::unique_ptr<scene_io::Scene>& current_scene, Selectio
     handles_.clear();
     paused_ = false;
     poses_.reset();
+    animations_.reset();
 
     selection.scene_replaced();
     selection.select_all(current_scene->registry(), std::move(selected));
@@ -221,6 +223,8 @@ void PlaySession::run_tick(ecs::Registry& registry, const input::ActionState& ti
     characters_->after_tick();
     cameras_->follow(characters_->character_entity());
     poses_.after_tick(registry, characters_->character_entity(), cameras_.get());
+    animations_.after_tick(registry, characters_->character_entity(), characters_->velocity(),
+                           clip_source_);
 }
 
 float PlaySession::display_alpha() const noexcept {

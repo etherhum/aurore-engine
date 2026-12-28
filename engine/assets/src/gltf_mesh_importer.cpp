@@ -1,5 +1,6 @@
 #include "aurore/assets/gltf_mesh_importer.hpp"
 
+#include <aurore/animation/locomotion.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 
@@ -1069,6 +1070,9 @@ ImportedModel import_gltf_mesh(const std::filesystem::path& path) {
     result.skeleton = std::move(parsed.skeleton);
     add_joint_boxes(result.mesh, result.skeleton);
     result.clips = std::move(parsed.clips);
+    for (animation::Clip& clip : result.clips) {
+        clip.gait = animation::measure_gait(result.skeleton, clip);
+    }
     result.warnings = std::move(parsed.warnings);
 
     AURORE_LOG_INFO("Assets", "Imported {}: {} node(s), {} sub-mesh(es), {} vertices, {} indices",

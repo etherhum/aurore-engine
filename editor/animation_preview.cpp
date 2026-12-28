@@ -50,14 +50,18 @@ model_of_part(const ecs::Registry& registry, const SceneAssets& assets, ecs::Ent
 
 [[nodiscard]] PosedModel pose(const SkinnedModel& model, const animation::Skeleton& skeleton,
                               const animation::Clip& clip, float time) {
-    std::vector<core::Mat4> joints =
-        animation::skin_matrices(skeleton, animation::sample(skeleton, clip, time));
+    return posed_model(model, skeleton, animation::sample(skeleton, clip, time));
+}
+
+} // namespace
+
+PosedModel posed_model(const SkinnedModel& model, const animation::Skeleton& skeleton,
+                       std::span<const animation::JointTransform> pose) {
+    std::vector<core::Mat4> joints = animation::skin_matrices(skeleton, pose);
     const animation::Box bounds = animation::moved_bounds(skeleton, joints);
     return {
         .entity = model.entity, .mesh = model.mesh, .joints = std::move(joints), .bounds = bounds};
 }
-
-} // namespace
 
 std::optional<SkinnedModel> skinned_model(const ecs::Registry& registry, const SceneAssets& assets,
                                           ecs::Entity entity) {

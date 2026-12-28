@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M51
 - Feature: 0054-skeletal-animation
-- Task: 0054:T005
+- Task: 0054:T006
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0054-t005-walk-run
-- Integration base: 5bb6a2b704070a2672e2ddc3e0cd0ff3e9d28364
+- Phase: implementation
+- Branch: feature/0054-t006-locomotion
+- Integration base: 0ebfd19c92f0da5af1279688ae0bb63d591854b3
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0054:T005's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t005-walk-run`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0054:T006 (Idle, walk and run by the real speed) [Host: any] on branch `feature/0054-t006-locomotion`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0054:T005's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0054-t005-walk-run`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0054:T006 (Idle, walk and run by the real speed) [Host: any] on branch `feature/0054-t006-locomotion`.

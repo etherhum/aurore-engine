@@ -2,6 +2,7 @@
 #include <aurore/world/animator.hpp>
 
 #include <algorithm>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,6 +31,13 @@ animator_problem(const ecs::Registry& registry, const SceneAssets& assets, ecs::
     return skinned_model(registry, assets, entity).has_value()
                ? "Not used: this is a part of a model. Its parent needs the Animator."
                : "Not used: neither the entity nor its children have a skinned model.";
+}
+
+// At which speed of the character the feet of `clip` stay in place.
+[[nodiscard]] std::string gait_line(const animation::Clip& clip) {
+    return clip.gait.speed > 0.0F
+               ? std::format("{}: feet in place at {:.2f} m/s", clip.name, clip.gait.speed)
+               : clip.name + ": no steps on the spot";
 }
 
 } // namespace
@@ -79,6 +87,15 @@ bool draw_animator_inspector(ecs::Registry& registry, std::span<const ecs::Entit
         kit::tooltip(fallback.clip == role.clip
                          ? std::string("Held outside Play. Without a clip the model is at rest.")
                          : std::string("Without a clip, that of ") + fallback.label + " plays.");
+    }
+    if (clips != nullptr) {
+        for (const std::string& name :
+             {registry.get<world::Animator>(main).walk, registry.get<world::Animator>(main).run}) {
+            const auto clip = std::ranges::find(*clips, name, &animation::Clip::name);
+            if (clip != clips->end()) {
+                kit::text_muted(gait_line(*clip));
+            }
+        }
     }
     if (kit::button("Remove Animator")) {
         const EditHistory::Group step(history);

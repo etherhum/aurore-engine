@@ -80,7 +80,7 @@ Status: APPROVED
   U: one scenario in the editor on a copy, shader validation on, no message: at 2 and 6 m/s with 10 m/s^2 it walks 0.634 m in 19 ticks, stops from the run in 1.75 m, and the Input panel shows `run`. Shift and the east button were tested through SDL's events and a virtual pad, not by hand. No golden comparison: no committed scene and no drawing changed. Not run: Windows, clang-tidy and the sanitizers (CI); a real pad on Windows.
   PR: https://github.com/etherhum/aurore-engine/pull/104
 
-- [ ] T006 — Idle, walk and run by the real speed.
+- [~] T006 — Idle, walk and run by the real speed.
   Weight: heavy
   Host: any
   Depends on: T005

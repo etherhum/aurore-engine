@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/animation/skeleton.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
@@ -33,6 +34,10 @@ struct SkinnedModel {
 [[nodiscard]] std::optional<SkinnedModel>
 skinned_model(const ecs::Registry& registry, const SceneAssets& assets, ecs::Entity entity);
 
+// `model` in `pose`, for the renderer.
+[[nodiscard]] PosedModel posed_model(const SkinnedModel& model, const animation::Skeleton& skeleton,
+                                     std::span<const animation::JointTransform> pose);
+
 // The clips that the editor shows outside Play (0054:T002). It is state of the editor: never saved
 // and without undo. All of it ends with Play, another selection or another scene. A model without
 // one holds the idle of its Animator.
@@ -62,8 +67,8 @@ public:
     void hold(const SkinnedModel& model, std::string_view clip, float time);
     void rest(ecs::Entity entity);
 
-    // The poses now: the clips on show, and the first frame of the idle of every other model that
-    // has an Animator. A model or a clip that is gone has none.
+    // The poses now, outside Play (play_poses): the clips on show, and the first frame of the idle
+    // of every other model that has an Animator. A model or a clip that is gone has none.
     [[nodiscard]] std::vector<PosedModel> poses(const ecs::Registry& registry,
                                                 const SceneAssets& assets) const;
 

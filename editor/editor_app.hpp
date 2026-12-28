@@ -29,6 +29,7 @@
 #include "asset_browser_panel.hpp"
 #include "asset_preview.hpp"
 #include "automation_commands.hpp"
+#include "character_animation.hpp"
 #include "command_palette.hpp"
 #include "command_registry.hpp"
 #include "display_world.hpp"
@@ -220,6 +221,8 @@ private:
     AnimationPreview animation_preview_;
     // It, brought up to the selection, the scene and the clock of now.
     [[nodiscard]] AnimationPreview& current_animation_preview();
+    // The skinned models now, in Play and outside it.
+    [[nodiscard]] std::vector<PosedModel> current_poses();
     MissingClips missing_clips_;
     ToolState tools_;
     EnvironmentState environment_state_;
