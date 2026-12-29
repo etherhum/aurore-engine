@@ -371,6 +371,70 @@ template <> std::span<const Field<ExposureSettings>> fields_of<ExposureSettings>
     return kFields;
 }
 
+template <> std::span<const Field<TimeOfDay>> fields_of<TimeOfDay>() {
+    using Owner = TimeOfDay;
+    static constexpr FieldRange kHours{.low = 0.0F, .high = kHoursPerDay};
+    static constexpr FieldRange kLength{.low = kMinDayMinutes, .high = kMaxDayMinutes};
+    static constexpr FieldRange kElevation{.low = 5.0F, .high = 90.0F};
+    static constexpr FieldRange kTurn{.low = -360.0F, .high = 360.0F};
+    static constexpr std::array<Field<Owner>, 6> kFields{{
+        {.name = "hour",
+         .label = "Hour",
+         .member = &Owner::hour,
+         .unit = "h",
+         .help = "The sun rises at 6, stands highest at 12 and sets at 18. Play starts here.",
+         .valid = kHours,
+         .offered = kHours,
+         .step = 0.02F,
+         .decimals = 2,
+         .slider = true},
+        {.name = "passes",
+         .label = "Passes in Play",
+         .member = &Owner::passes,
+         .help = "Off, the sun stands still at this hour."},
+        {.name = "day_minutes",
+         .label = "Length of a day",
+         .member = &Owner::day_minutes,
+         .unit = "min",
+         .help = "How long a whole day and night take in Play.",
+         .valid = kLength,
+         .offered = kLength,
+         .shown = [](const Owner& time) { return time.passes; },
+         .step = 0.05F,
+         .relative_step = 0.01F,
+         .decimals = 1,
+         .logarithmic = true},
+        {.name = "noon_elevation_degrees",
+         .label = "Height at noon",
+         .member = &Owner::noon_elevation_degrees,
+         .unit = "deg",
+         .help = "How high the sun stands at noon: low in winter or far north, 90 overhead.",
+         .valid = kElevation,
+         .offered = kElevation,
+         .step = 0.2F,
+         .decimals = 1},
+        {.name = "north_degrees",
+         .label = "North",
+         .member = &Owner::north_degrees,
+         .unit = "deg",
+         .help = "Turns the path of the sun. At 0 north is -Z and the sun rises towards +X.",
+         .valid = kTurn,
+         .offered = kTurn,
+         .step = 0.5F,
+         .decimals = 1},
+        {.name = "moon_phase",
+         .label = "Moon phase",
+         .member = &Owner::moon_phase,
+         .help = "0 is a new moon, 0.5 a full moon that rises when the sun sets.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne,
+         .step = 0.005F,
+         .decimals = 2,
+         .slider = true},
+    }};
+    return kFields;
+}
+
 template <> std::span<const Field<SkySettings>> fields_of<SkySettings>() {
     static constexpr std::array<Field<SkySettings>, 2> kFields{{
         {.name = "aerosol_density",

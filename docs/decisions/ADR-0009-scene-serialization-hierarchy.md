@@ -155,3 +155,7 @@ The pure v5 to v6 migration replaces ignored `guid` keys with deterministic valu
 ## Amendment (2026-12-28): scene version 10, spotlights
 
 [ADR-0058](ADR-0058-spotlights.md) Decision 8. As implemented in 0025:T001: `kSceneFileVersion` is 10. `Light` gains the type `spot` and, written for every type, `inner_angle_degrees`, `outer_angle_degrees` (both of the whole cone, 0 < outer < 180, inner at most outer) and `fog_strength` (0 or more, 1 by default). A malformed entry gives one warning with its cause and the entity loads without its light. The version 9 to 10 migration changes only the version. It drops stray keys of these names and a light of the type `spot`, which a version 9 reader refused. Older builds refuse version 10.
+
+## Amendment (2026-12-29): scene version 11, time of day and adaptive exposure
+
+[ADR-0059](ADR-0059-time-of-day.md) Decision 7. As implemented in 0055:T001: `kSceneFileVersion` is 11. An optional root entry `time_of_day` holds `hour` (0 to 24), `passes`, `day_minutes` (0.5 to 1440), `noon_elevation_degrees` (5 to 90), `north_degrees` (-360 to 360) and `moon_phase` (0 to 1). `exposure` gains `adaptive`, `min_ev100`, `max_ev100`, `compensation`, `brighten_speed` and `darken_speed`, without effect before 0055:T004. A malformed entry gives one warning with its cause and is dropped. The version 10 to 11 migration changes only the version and drops stray keys of these names, so the sun stands still and the exposure is fixed. Older builds refuse version 11.

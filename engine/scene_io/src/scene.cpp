@@ -211,8 +211,8 @@ std::expected<nlohmann::json, core::Error> entity_to_json(const ecs::Registry& r
     return entity_json;
 }
 
-// The scene-level entries (ADR-0023, ADR-0033, ADR-0034, ADR-0037, ADR-0055, ADR-0056): the
-// exposure and the wind are always written, the others only when the scene has them.
+// The scene-level entries (ADR-0023, ADR-0033, ADR-0034, ADR-0037, ADR-0055, ADR-0056, ADR-0059):
+// the exposure and the wind are always written, the others only when the scene has them.
 void settings_to_json(const Scene& scene, nlohmann::json& root) {
     if (scene.environment().has_value()) {
         root["environment"] = environment_settings_to_json(*scene.environment());
@@ -220,6 +220,9 @@ void settings_to_json(const Scene& scene, nlohmann::json& root) {
     root["exposure"] = exposure_settings_to_json(scene.exposure());
     if (scene.sky().has_value()) {
         root["sky"] = sky_settings_to_json(*scene.sky());
+    }
+    if (scene.time_of_day().has_value()) {
+        root["time_of_day"] = time_of_day_to_json(*scene.time_of_day());
     }
     if (scene.fog().has_value()) {
         root["fog"] = fog_settings_to_json(*scene.fog());
@@ -523,6 +526,7 @@ struct SceneSettings {
     std::optional<world::EnvironmentSettings> environment;
     world::ExposureSettings exposure;
     std::optional<world::SkySettings> sky;
+    std::optional<world::TimeOfDay> time_of_day;
     std::optional<world::FogSettings> fog;
     world::WindSettings wind;
     std::optional<world::CloudSettings> clouds;
@@ -565,6 +569,9 @@ SceneSettings read_settings(const nlohmann::json& root, const std::filesystem::p
     });
     read_setting(root, "sky", path, [&](const nlohmann::json& j) {
         return take(sky_settings_from_json(j), settings.sky);
+    });
+    read_setting(root, "time_of_day", path, [&](const nlohmann::json& j) {
+        return take(time_of_day_from_json(j), settings.time_of_day);
     });
     read_setting(root, "fog", path, [&](const nlohmann::json& j) {
         return take(fog_settings_from_json(j), settings.fog);
@@ -734,6 +741,7 @@ std::expected<void, core::Error> Scene::load(const std::filesystem::path& path) 
     environment_ = settings.environment;
     exposure_ = settings.exposure;
     sky_ = settings.sky;
+    time_of_day_ = settings.time_of_day;
     fog_ = settings.fog;
     wind_ = settings.wind;
     clouds_ = settings.clouds;

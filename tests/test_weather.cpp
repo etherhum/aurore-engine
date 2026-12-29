@@ -6,6 +6,7 @@
 #include <aurore/scene_io/particle_settings.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_io/scene_migration.hpp>
+#include <aurore/scene_io/sky_settings.hpp>
 #include <aurore/scene_io/weather.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/fields.hpp>
@@ -278,6 +279,7 @@ TEST_CASE("a version 6 scene loads unchanged, without clouds or weather",
     CHECK(loaded.wind().velocity[0] == 2.0F);
     REQUIRE(loaded.save(path));
     expected["version"] = scene_io::kSceneFileVersion;
+    expected["exposure"] = scene_io::exposure_settings_to_json(loaded.exposure());
     CHECK(read_json(path) == expected);
 }
 

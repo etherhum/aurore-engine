@@ -123,7 +123,8 @@ FieldEdit draw_field(const world::Field<Owner>& field, const char* label, Owner&
 }
 
 // Draws every field that `world` describes for Owner. `target` reads and writes the owner, tells
-// what differs among those edited together, and begins and ends its interaction in the history.
+// what differs among those edited together, and begins and ends its interaction in the history. It
+// may say that a field is `locked`: it then shows and cannot be edited.
 // Returns whether a field changed.
 template <typename Owner, typename Target> bool draw_fields(const Target& target) {
     bool changed = false;
@@ -134,6 +135,11 @@ template <typename Owner, typename Target> bool draw_fields(const Target& target
         }
         const std::string label = field_label(field.label, field.unit);
         const unsigned mixed = target.mixed(field);
+        bool locked = false;
+        if constexpr (requires { target.locked(field); }) {
+            locked = target.locked(field);
+        }
+        const kit::Scope off = kit::disabled(locked);
         const FieldEdit field_edit = draw_field(field, label.c_str(), owner, mixed);
         const bool edited = field_edit.changed != 0;
         // The choice from a list is an interaction of its own.

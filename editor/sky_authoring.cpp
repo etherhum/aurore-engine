@@ -13,8 +13,8 @@ void set_scene_exposure(scene_io::Scene& scene, EditHistory& history,
     if (!std::isfinite(after.ev100)) {
         return;
     }
-    const world::ExposureSettings clamped{
-        .ev100 = std::clamp(after.ev100, core::kMinEv100, core::kMaxEv100)};
+    world::ExposureSettings clamped = after;
+    clamped.ev100 = std::clamp(after.ev100, core::kMinEv100, core::kMaxEv100);
     const world::ExposureSettings before = scene.exposure();
     if (before == clamped) {
         return;

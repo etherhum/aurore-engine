@@ -88,6 +88,12 @@ json write(const world::ExposureSettings& value) {
 auto read(const json& value, const world::ExposureSettings& /*as*/) {
     return scene_io::exposure_settings_from_json(value).settings;
 }
+json write(const world::TimeOfDay& value) {
+    return scene_io::time_of_day_to_json(value);
+}
+auto read(const json& value, const world::TimeOfDay& /*as*/) {
+    return scene_io::time_of_day_from_json(value).settings;
+}
 json write(const world::SkySettings& value) {
     return scene_io::sky_settings_to_json(value);
 }
@@ -256,7 +262,10 @@ TEST_CASE("the described fields are the keys of the scene files, with their limi
         check_owner(world::EnvironmentSettings{.asset = id}, {"asset"});
     }
     SECTION("the exposure, the sky, the fog and the wind") {
-        check_owner(world::ExposureSettings{});
+        // The adaptive exposure has no effect yet (0055:T004), so the editor does not offer it.
+        check_owner(world::ExposureSettings{}, {"adaptive", "min_ev100", "max_ev100",
+                                                "compensation", "brighten_speed", "darken_speed"});
+        check_owner(world::TimeOfDay{});
         check_owner(world::SkySettings{});
         check_owner(world::FogSettings{});
         check_owner(world::WindSettings{});

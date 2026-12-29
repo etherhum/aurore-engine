@@ -23,6 +23,7 @@
 #include "aurore/world/fog_settings.hpp"
 #include "aurore/world/particle_settings.hpp"
 #include "aurore/world/sky_settings.hpp"
+#include "aurore/world/time_of_day.hpp"
 #include "aurore/world/weather.hpp"
 #include "aurore/world/wind_settings.hpp"
 
@@ -95,7 +96,9 @@ template <> std::span<const Field<CharacterController>> fields_of<CharacterContr
 template <> std::span<const Field<Camera>> fields_of<Camera>();
 // Its asset is not described: choosing one needs the project.
 template <> std::span<const Field<EnvironmentSettings>> fields_of<EnvironmentSettings>();
+// Only the fixed exposure is described: the adaptive one has no effect yet (0055:T004).
 template <> std::span<const Field<ExposureSettings>> fields_of<ExposureSettings>();
+template <> std::span<const Field<TimeOfDay>> fields_of<TimeOfDay>();
 template <> std::span<const Field<SkySettings>> fields_of<SkySettings>();
 template <> std::span<const Field<FogSettings>> fields_of<FogSettings>();
 template <> std::span<const Field<WindSettings>> fields_of<WindSettings>();

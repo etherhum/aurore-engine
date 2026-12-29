@@ -114,3 +114,7 @@ Human: "Keep starter HDR, new sky scene". The starter scene keeps the Kloppenhei
 ## Amendment (2026-12-06): the aerial perspective and exposure move to the post pass (approved, not yet implemented)
 
 Approved in [ADR-0034](ADR-0034-volumetric-fog-hdr-post.md) section 2 (0036:T000); to be implemented by 0036:T001. Sections 3 and 5 keep their models and records, but the aerial perspective and the EV100 exposure are applied in the new post pass over the HDR target instead of the lit and background shaders; the aerial-perspective volume's contract (binding 13, size, range, slices) is unchanged.
+
+## Amendment (2026-12-29): a time of day can move the sun
+
+[ADR-0059](ADR-0059-time-of-day.md) ends "no time-of-day control" in section 6. As implemented in 0055:T001: a scene with a `time_of_day` entry takes the direction of its sun, still the first directional light, from the hour. The entity keeps the rotation, colour and strength that it was given. A night sky and the adaptive exposure follow in 0055:T002 and T004.

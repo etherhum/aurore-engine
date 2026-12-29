@@ -10,6 +10,7 @@
 #include <aurore/world/components.hpp>
 
 #include <cstdint>
+#include <glm/gtc/quaternion.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -22,6 +23,13 @@ namespace aurore::editor {
 // degenerate axis. The feed, the marker, the outline and the framing all use this rule.
 [[nodiscard]] std::optional<core::Vec3> light_direction(const core::Mat4& world) noexcept;
 
+// The sun while the time of day turns it (ADR-0059 Decision 2). Its Transform and WorldTransform
+// keep the rotation that the scene gives it.
+struct TurnedSun {
+    ecs::Entity entity = ecs::kNullEntity;
+    glm::quat rotation{1.0F, 0.0F, 0.0F, 0.0F}; // in the world; it shines along -Z
+};
+
 // The renderer's view of the scene's lights for one frame. Plain values: nothing refers into
 // the Registry.
 struct LightFeed {
@@ -31,6 +39,8 @@ struct LightFeed {
     std::vector<lighting::LightData> lights;
     // cast_shadows of the first directional light, i.e. the one the renderer uses as the sun.
     bool sun_casts_shadows = false;
+    // The same light, when collect_light_feed was given a rotation for it.
+    std::optional<TurnedSun> turned_sun;
     // The spots of `lights` with cast_shadows, by a key that names their entity.
     std::vector<scene_renderer::SpotShadowRequest> spot_shadows;
     std::uint32_t directional = 0; // usable directional lights (all but the first are ignored)
@@ -44,9 +54,10 @@ struct LightFeed {
 // Replaces `out` with the lights of `registry`: every entity with Transform, Light and a
 // WorldTransform. A directional light's direction is its world transform's -Z axis (scale
 // ignored, ADR-0020 section 5) and a point light's position the world translation. A spot has both.
-// Call after
+// `sun_rotation` replaces the rotation of the first directional light, the sun. Call after
 // world::propagate_world_transforms().
-void collect_light_feed(ecs::Registry& registry, LightFeed& out);
+void collect_light_feed(ecs::Registry& registry, LightFeed& out,
+                        const std::optional<glm::quat>& sun_rotation = {});
 
 // The labels (entity_label) of the lights with these keys of LightFeed::spot_shadows, in the same
 // order. A key whose entity is gone is left out.

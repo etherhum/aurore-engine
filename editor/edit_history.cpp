@@ -88,6 +88,9 @@ void write_setting(scene_io::Scene& scene, const world::ExposureSettings& value)
 void write_setting(scene_io::Scene& scene, const std::optional<world::SkySettings>& value) {
     scene.set_sky(value);
 }
+void write_setting(scene_io::Scene& scene, const std::optional<world::TimeOfDay>& value) {
+    scene.set_time_of_day(value);
+}
 void write_setting(scene_io::Scene& scene, const std::optional<world::FogSettings>& value) {
     scene.set_fog(value);
 }
@@ -691,6 +694,11 @@ void EditHistory::record_exposure(const world::ExposureSettings& before,
 
 void EditHistory::record_sky(const std::optional<world::SkySettings>& before,
                              const std::optional<world::SkySettings>& after) {
+    record_setting(before, after);
+}
+
+void EditHistory::record_time_of_day(const std::optional<world::TimeOfDay>& before,
+                                     const std::optional<world::TimeOfDay>& after) {
     record_setting(before, after);
 }
 

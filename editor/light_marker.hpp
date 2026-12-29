@@ -15,8 +15,10 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
+#include "light_feed.hpp"
 #include "scene_assets.hpp"
 #include "scene_draws.hpp"
 
@@ -58,9 +60,10 @@ inline constexpr float kMinMarkerChannel = 0.2F;
 // Appends one unlit draw per entity with Transform, Light and a WorldTransform, using the
 // built-in marker mesh of its type (a marker mesh that is not registered draws nothing). Each
 // draw carries the light entity's id, the light's color (clamped to
-// [kMinMarkerChannel, 1]) as albedo and casts no shadow.
+// [kMinMarkerChannel, 1]) as albedo and casts no shadow. `turned_sun` is LightFeed::turned_sun.
 void append_light_marker_draws(ecs::Registry& registry, const editor::SceneAssets& assets,
                                const core::Vec3& camera_position, const DrawMaterial& material,
-                               std::vector<scene_renderer::Draw>& out);
+                               std::vector<scene_renderer::Draw>& out,
+                               const std::optional<TurnedSun>& turned_sun = {});
 
 } // namespace aurore::editor

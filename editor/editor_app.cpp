@@ -19,6 +19,7 @@
 #include <aurore/scene_renderer/scene_renderer.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/terrain.hpp>
+#include <aurore/world/time_of_day.hpp>
 #include <aurore/world/vegetation.hpp>
 #include <aurore/world/world_transform.hpp>
 
@@ -90,6 +91,7 @@
 #include "terrain_authoring.hpp"
 #include "terrain_feed.hpp"
 #include "terrain_sculpt.hpp"
+#include "time_authoring.hpp"
 #include "user_settings.hpp"
 #include "vegetation_authoring.hpp"
 #include "vegetation_feed.hpp"
@@ -413,6 +415,9 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
                    plant_tool_.stroke.has_value();
         },
         [this] { return play_session_.playing(); });
+    register_time_commands(
+        commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
+        [this]() -> EditHistory& { return active_history(); });
     register_weather_commands(
         commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
         [this]() -> EditHistory& { return active_history(); },
@@ -1612,9 +1617,19 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     log_loaded_scene();
 
     world::propagate_world_transforms(editor_scene_->registry());
+    // The time of day turns the sun, on the simulation's clock in Play like the weather.
+    const std::optional<double> hour = editor::scene_hour(
+        *editor_scene_,
+        play_session_.playing() ? std::optional(play_session_.simulation_seconds()) : std::nullopt);
     // The scene's lights for this frame: the panel's count lines and the renderer both use
     // them (the renderer's ignored counts are those of the last rendered frame).
-    editor::collect_light_feed(editor_scene_->registry(), light_feed_);
+    editor::collect_light_feed(
+        editor_scene_->registry(), light_feed_,
+        hour.has_value() ? std::optional(world::sun_rotation(*editor_scene_->time_of_day(), *hour))
+                         : std::nullopt);
+    const ecs::Entity clock_sun =
+        light_feed_.turned_sun ? light_feed_.turned_sun->entity : ecs::kNullEntity;
+    material_context_.clock_sun = clock_sun;
     terrain_feed_.update(editor_scene_->registry(), terrain_textures_);
     const auto make_light_summary = [&] {
         const scene_renderer::FrameStats& stats = renderer_->frame_stats();
@@ -1753,12 +1768,16 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             }
         }
     }
+    kit::GizmoOptions gizmo = editor::gizmo_options(tools_, kit::modifiers().command);
+    if (gizmo.tool == kit::GizmoTool::Rotate && std::ranges::contains(selected, clock_sun)) {
+        gizmo.tool = kit::GizmoTool::None; // the time of day turns it
+    }
     view_panel_->draw_panel(*editor_scene_, {.all = selected, .boxes = selection_boxes},
                             camera_view, camera_projection, active_history(), show_all_colliders_,
                             editor::editor_mode(current_menu_state()),
                             editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
                                                     .brush_ring = terrain_brush_ring_},
-                            editor::gizmo_options(tools_, kit::modifiers().command));
+                            gizmo);
     if (tools_.steps != user_settings_.snap && !kit::any_item_active()) {
         user_settings_.snap = tools_.steps;
         keep_user_settings();
@@ -1869,7 +1888,10 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     editor::draw_inspector_panel(
         *editor_scene_, selection_.all(editor_scene_->registry()), selection_.scene_epoch(),
         active_history(), material_context_,
-        {.catalog = database_.catalog(), .environment = environment_state_.status()});
+        {.catalog = database_.catalog(),
+         .environment = environment_state_.status(),
+         .clock = {.play_hour = play_session_.playing() ? hour : std::nullopt,
+                   .has_sun = clock_sun != ecs::kNullEntity}});
     // Before the Assets window: of the tabs that appear in one frame the last one is in front.
     log_panel_.draw(log_panel_open_);
     asset_preview_->begin_frame(database_.catalog());
@@ -2008,7 +2030,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         editor::pose_scene_draws(editor_scene_->registry(), scene_assets_, poses, draw_list_,
                                  skinned_meshes_);
         editor::append_light_marker_draws(editor_scene_->registry(), scene_assets_,
-                                          render_camera.position, draw_material_, draw_list_);
+                                          render_camera.position, draw_material_, draw_list_,
+                                          light_feed_.turned_sun);
         scene_renderer::EnvironmentFrame environment_frame =
             environment_state_.frame(*editor_scene_);
         environment_frame.background =

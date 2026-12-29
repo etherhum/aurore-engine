@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Set the hour and let it pass.
+- [~] T001 — Set the hour and let it pass.
   Weight: heavy
   Host: any
   Depends on: none

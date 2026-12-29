@@ -17,6 +17,7 @@
 
 #include "environment_state.hpp"
 #include "scene_assets.hpp"
+#include "sky_panel.hpp"
 #include "terrain_authoring.hpp"
 #include "terrain_sculpt.hpp"
 #include "vegetation_authoring.hpp"
@@ -98,6 +99,8 @@ struct MaterialInspectorContext {
     std::string vegetation_status;
     bool vegetation_status_ok = true;
     PlantToolState* plant_tool = nullptr;
+    // The sun that the scene's time of day turns, set by `main` each frame; null without one.
+    ecs::Entity clock_sun = ecs::kNullEntity;
     // The clips on show, owned by `main`; null hides the Animation section.
     AnimationPreview* animation_preview = nullptr;
     void report(bool ok, std::string message) {
@@ -119,6 +122,7 @@ struct MaterialInspectorContext {
 struct SceneSettingsContext {
     const assets::AssetCatalog& catalog;
     const EnvironmentStatus& environment;
+    ClockStatus clock{};
 };
 
 inline constexpr const char* kInspectorWindow = "Inspector";
@@ -132,7 +136,8 @@ void edit_entity_name();
 // with editable widgets for each. Of a group (0051:T010) it shows the last, the main entity; a dash
 // stands for a value that differs among them, and a changed one is written to every entity of the
 // group that has it, in one step. When `selected` is empty, nothing is selected and the panel shows
-// the settings of the scene: environment, sky, exposure, fog, clouds and wind (0051:T004).
+// the settings of the scene: environment, sky, exposure, time of day, fog, clouds and wind
+// (0051:T004).
 // `scene_epoch` is the selection authority's current scene epoch: a pending name edit never
 // survives a scene replacement. Every value edit made here is recorded in `history`: one entry per
 // name commit, one per transform widget interaction (activation to deactivation) and the material

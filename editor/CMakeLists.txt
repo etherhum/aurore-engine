@@ -68,6 +68,7 @@ add_library(aurore_editor_core STATIC
     scene_draws.cpp
     selection_state.cpp
     sky_authoring.cpp
+    time_authoring.cpp
     terrain_authoring.cpp
     terrain_feed.cpp
     terrain_sculpt.cpp

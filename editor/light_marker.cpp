@@ -17,7 +17,6 @@
 #include <utility>
 
 #include "builtin_assets.hpp"
-#include "light_feed.hpp"
 
 namespace aurore::editor {
 
@@ -258,7 +257,8 @@ core::Mat4 light_marker_model(world::LightType type, const core::Mat4& world,
 
 void append_light_marker_draws(ecs::Registry& registry, const editor::SceneAssets& assets,
                                const core::Vec3& camera_position, const DrawMaterial& material,
-                               std::vector<scene_renderer::Draw>& out) {
+                               std::vector<scene_renderer::Draw>& out,
+                               const std::optional<TurnedSun>& turned_sun) {
     // In the order of world::LightType.
     const std::array<const assets::MeshAsset*, 3> meshes{
         assets.find(builtin_directional_marker_id()), assets.find(builtin_point_marker_id()),
@@ -272,7 +272,12 @@ void append_light_marker_draws(ecs::Registry& registry, const editor::SceneAsset
         if (mesh == nullptr) {
             continue;
         }
-        const core::Mat4& world = registry.get<world::WorldTransform>(entity).matrix;
+        core::Mat4 world = registry.get<world::WorldTransform>(entity).matrix;
+        if (turned_sun.has_value() && turned_sun->entity == entity) {
+            const glm::vec4 place = world[3];
+            world = glm::mat4_cast(turned_sun->rotation);
+            world[3] = place;
+        }
         const core::Mat4 model = light_marker_model(light.type, world, camera_position);
         // A non-finite world transform (a corrupt scene value) draws nothing rather than poison
         // the instance buffer.
