@@ -16,6 +16,21 @@ static const float kAtmosphereKilometresPerSceneUnit = 0.001;
 // The aerial-perspective volume (lighting::kAtmosphereAerialPerspective*, 0035:T002a).
 static const float kAtmosphereAerialPerspectiveRange = 32.0; // km
 
+// What lights the air: the key light, and with kAtmosphereFlagNight the other of sun and moon.
+struct AtmosphereSource {
+    float3 direction; // unit, toward it
+    float3 illuminance;
+    float lookup_scale; // AtmosphereParams::sun_lookup_scale
+};
+
+AtmosphereSource atmosphere_source(AtmosphereParams params, uint index) {
+    AtmosphereSource source;
+    source.direction = index == 0u ? params.sun_direction : params.other_direction;
+    source.illuminance = index == 0u ? params.sun_illuminance : params.other_illuminance;
+    source.lookup_scale = index == 0u ? params.sun_lookup_scale : params.other_lookup_scale;
+    return source;
+}
+
 struct AtmosphereMedium {
     float3 rayleigh_scattering;
     float3 mie_scattering;
@@ -133,6 +148,35 @@ float2 multi_scattering_lookup_uv(AtmosphereParams params, float mu_s, float alt
     return float2(lookup_uv_from_unit(x, size), lookup_uv_from_unit(y, size));
 }
 
+// The multiple scattering between two neighbours along the source's zenith cosine `mu_s`, for a sky with
+// a clock. The light of a source below the horizon falls by a constant factor for each degree. A linear
+// mix of the lookup's steps of 3.7 degrees is up to 6 times too bright there, and the dusk would
+// change its speed at every one of them.
+float3 mix_multi_scattering(float3 low, float3 high, float t, float mu_s) {
+    const float least = 1e-8; // below what a half float holds
+    const float3 falling = exp(lerp(log(max(low, least)), log(max(high, least)), t));
+    return lerp(falling, lerp(low, high, t), smoothstep(-0.05, 0.03, mu_s));
+}
+
+float3 sample_multi_scattering_at_night(Texture2D<float4> lookup, SamplerState linear_clamp,
+                                        AtmosphereParams params, float mu_s, float altitude,
+                                        float size) {
+    const float x = saturate((mu_s + 1.0) * 0.5) * (size - 1.0);
+    const float first = min(floor(x), size - 2.0);
+    const float v = multi_scattering_lookup_uv(params, mu_s, altitude, size).y;
+    return mix_multi_scattering(
+        lookup.SampleLevel(linear_clamp, float2((first + 0.5) / size, v), 0.0).rgb,
+        lookup.SampleLevel(linear_clamp, float2((first + 1.5) / size, v), 0.0).rgb, x - first, mu_s);
+}
+
+// With a clock a sun or moon sets behind a soft edge: over its last two degrees (lighting::kSettingSine)
+// a point loses the light, instead of all points at one height at once.
+static const float kSettingSine = 0.035;
+
+float setting_strength(AtmosphereParams params, float r, float mu_s) {
+    return smoothstep(0.0, kSettingSine, mu_s + planet_horizon_sine(params, r));
+}
+
 // The sky-view mapping (lighting::sky_view_unit_from_view and its inverse): x from the view's
 // azimuth cosine relative to the sun, y from its zenith angle with the horizon of radius r at 0.5.
 float horizon_zenith_angle(AtmosphereParams params, float r) {
@@ -166,6 +210,20 @@ float2 sky_view_view_from_unit(AtmosphereParams params, float r, float2 unit) {
     }
     const float x = saturate(unit.x);
     return float2(cos(theta), 1.0 - 2.0 * x * x);
+}
+
+// The sky view's uv along `ray` for a source: `up` is the planet's at the camera, `r` its radius.
+// The azimuth relative to the source is about `up`, and 0 when either is vertical.
+float2 sky_view_lookup_uv(AtmosphereParams params, float r, float3 up, float3 ray,
+                          float3 source_direction, float2 size) {
+    const float mu = dot(ray, up);
+    const float3 ray_flat = ray - up * mu;
+    const float3 source_flat = source_direction - up * dot(source_direction, up);
+    const float flat_lengths = length(ray_flat) * length(source_flat);
+    const float cos_azimuth =
+        flat_lengths > 1e-6 ? clamp(dot(ray_flat, source_flat) / flat_lengths, -1.0, 1.0) : 1.0;
+    const float2 unit = sky_view_unit_from_view(params, r, mu, cos_azimuth);
+    return float2(lookup_uv_from_unit(unit.x, size.x), lookup_uv_from_unit(unit.y, size.y));
 }
 
 // Sphere direction i of n (a spherical Fibonacci set), y up.

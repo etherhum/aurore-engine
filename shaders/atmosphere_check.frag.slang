@@ -1,6 +1,6 @@
 // atmosphere_check.frag.slang - 0035:T001a, T002a and T002b GPU check (samples/atmosphere_check): copies
 // the frame block's transmittance or multiple-scattering lookup texel, or one slice of its
-// aerial-perspective volume or (0036:T002) of its integrated fog volume, or (0035:T002b) diffuse
+// aerial-perspective volume or (0036:T002) of its integrated fog volume, or one layer of its sky view, or (0035:T002b) diffuse
 // coefficient x of its environment, under each pixel into the R32G32_UINT
 // attachment as raw float bits (two channels per pass), so the sample can read them back through
 // Device::read_image_pixel_uint2_sync and compare them with the CPU reference. Drawn over the
@@ -40,6 +40,9 @@ struct FragmentOutput {
         value = frame.atmosphere_multi_scattering.SampleLevel(frame.linear_clamp, uv, 0.0);
     } else if (pc.lookup == 3) {
         value = frame.environment_diffuse[0].coefficients[min(texel.x, 8u)];
+    } else if (pc.lookup == 5) {
+        value = frame.atmosphere_sky_view.SampleLevel(frame.linear_clamp,
+                                                      float3(uv, float(pc.slice)), 0.0);
     } else if (pc.lookup == 4) {
         const float w = (float(pc.slice) + 0.5) / float(max(pc.depth, 1u));
         value = frame.fog_volume.SampleLevel(frame.linear_clamp, float3(uv, w), 0.0);

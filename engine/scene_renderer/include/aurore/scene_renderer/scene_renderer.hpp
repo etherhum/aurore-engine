@@ -17,6 +17,7 @@
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/clouds.hpp>
 #include <aurore/lighting/fog.hpp>
+#include <aurore/lighting/night_sky.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/device.hpp>
@@ -125,6 +126,10 @@ struct FrameInput {
     // frame with `upload_environment` false has none. Invalid settings
     // (lighting::atmosphere_settings_error) count as no sky.
     const lighting::AtmosphereSettings* atmosphere = nullptr;
+    // The moon and the stars of a sky with a clock (ADR-0059): null = neither, not retained past
+    // begin_frame. They need a sky and a sun, whose light slot, shadows included, the moon takes at
+    // night (couple_sun_to_atmosphere).
+    const lighting::NightSky* night = nullptr;
     // The scene's volumetric height fog (ADR-0034 sections 1 to 4, 0036:T002): null = no fog,
     // which gives the shaders a black volume and a zeroed record and records no fog pass. Not
     // retained past begin_frame. A frame with `upload_environment` false has none, nor has a
@@ -184,6 +189,7 @@ struct FrameStats {
     // Draws left out: no attribute stream / invalid buffers / zero indices (ADR-0020 section 3).
     std::uint32_t draws_skipped = 0;
     bool has_sun = false;
+    bool moon_is_key = false; // the moon has the sun's light slot
     std::uint32_t ignored_directional = 0;
     std::uint32_t ignored_punctual = 0; // point lights and spots past the 63 beside the sun
     // Some cluster is reached by more lights than it lists, so some are missing there.
@@ -203,8 +209,9 @@ struct FrameStats {
     // True when this frame's settings changed the medium, so the frame records the transmittance
     // and multiple-scattering passes.
     bool atmosphere_rebuild = false;
-    // With a sky: the atmosphere's transmittance toward the sun from the camera, by which the sun
-    // light was attenuated this frame (couple_sun_to_atmosphere); zero without a sky or a sun.
+    // With a sky: the atmosphere's transmittance toward the sun, or the moon at night, from the
+    // camera, by which that light was attenuated this frame (couple_sun_to_atmosphere); zero
+    // without a sky or a sun.
     core::Vec3 sun_transmittance{0.0F};
     // True when this frame's lit draws apply the aerial-perspective volume (ADR-0033 section 3):
     // a frame with a sky whose volume an earlier frame has written, so the very first frame with a

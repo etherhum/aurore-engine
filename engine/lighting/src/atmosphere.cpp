@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <glm/common.hpp>
+#include <glm/exponential.hpp>
 #include <glm/geometric.hpp>
 #include <numbers>
 
@@ -247,10 +249,14 @@ glm::vec3 reference_sun_transmittance(const AtmosphereParams& params, float r, f
                                       std::uint32_t steps) noexcept {
     // The planet hides the sun when the ray toward it meets the ground: below the geometric horizon
     // of radius r (a point on the ground sees the sun down to mu_s = 0).
-    if (mu_s < -planet_horizon_sine(params, r)) {
+    const float above_horizon = mu_s + planet_horizon_sine(params, r);
+    if (above_horizon < 0.0F) {
         return glm::vec3(0.0F);
     }
-    return reference_transmittance(params, r, mu_s, steps);
+    const float strength = (params.flags & kAtmosphereFlagNight) != 0
+                               ? glm::smoothstep(0.0F, kSettingSine, above_horizon)
+                               : 1.0F;
+    return reference_transmittance(params, r, mu_s, steps) * strength;
 }
 
 glm::vec2 multi_scattering_mu_s_altitude(const AtmosphereParams& params, std::uint32_t x,
@@ -270,8 +276,11 @@ glm::vec3 multi_scattering_direction(std::uint32_t i, std::uint32_t n) noexcept 
     return {radius * std::cos(phi), y, radius * std::sin(phi)};
 }
 
-glm::vec3 reference_multi_scattering(const AtmosphereParams& params, float mu_s, float altitude,
+glm::vec3 reference_multi_scattering(const AtmosphereParams& frame, float mu_s, float altitude,
                                      std::uint32_t transmittance_steps) noexcept {
+    // The lookup belongs to the medium, so a clock does not change it.
+    AtmosphereParams params = frame;
+    params.flags &= ~kAtmosphereFlagNight;
     // Strictly inside the atmosphere: a ray starting exactly on the top sphere would make its
     // grazing exits a rounding-dependent zero-length hit (the GPU pass clamps the same way).
     const float height = params.top_radius - params.bottom_radius;
@@ -332,6 +341,16 @@ glm::vec3 reference_multi_scattering(const AtmosphereParams& params, float mu_s,
     return result;
 }
 
+// mix_multi_scattering of atmosphere_common.slang: between two texels the light of a source below
+// the horizon falls by a constant factor for each degree.
+[[nodiscard]] static glm::vec3 mix_multi_scattering(const glm::vec3& low, const glm::vec3& high,
+                                                    float t, float mu_s) noexcept {
+    constexpr float kLeast = 1.0e-8F; // below what a half float holds
+    const glm::vec3 falling = glm::exp(glm::mix(glm::log(glm::max(low, glm::vec3(kLeast))),
+                                                glm::log(glm::max(high, glm::vec3(kLeast))), t));
+    return glm::mix(falling, glm::mix(low, high, t), glm::smoothstep(-0.05F, 0.03F, mu_s));
+}
+
 glm::vec3 MultiScatteringTable::sample(const AtmosphereParams& params, float mu_s,
                                        float altitude) const noexcept {
     if (size < 2 || texels.size() != static_cast<std::size_t>(size) * size) {
@@ -348,6 +367,12 @@ glm::vec3 MultiScatteringTable::sample(const AtmosphereParams& params, float mu_
     const auto at = [&](std::uint32_t tx, std::uint32_t ty) {
         return texels[static_cast<std::size_t>(ty) * size + tx];
     };
+    if ((params.flags & kAtmosphereFlagNight) != 0) {
+        const auto column = [&](std::uint32_t tx) {
+            return at(tx, y0) * (1.0F - fy) + at(tx, y0 + 1) * fy;
+        };
+        return mix_multi_scattering(column(x0), column(x0 + 1), fx, mu_s);
+    }
     const glm::vec3 bottom_row = at(x0, y0) * (1.0F - fx) + at(x0 + 1, y0) * fx;
     const glm::vec3 top_row = at(x0, y0 + 1) * (1.0F - fx) + at(x0 + 1, y0 + 1) * fx;
     return bottom_row * (1.0F - fy) + top_row * fy;
@@ -476,11 +501,14 @@ SkyViewDirection sky_view_view_from_unit(const AtmosphereParams& params, float r
 
 glm::vec3 reference_sky_view_texel(const AtmosphereParams& params, std::uint32_t x, std::uint32_t y,
                                    std::uint32_t steps, std::uint32_t transmittance_steps,
-                                   const MultiScatteringTable* multi_scattering) noexcept {
+                                   const MultiScatteringTable* multi_scattering,
+                                   std::uint32_t source) noexcept {
     const glm::vec3 camera = load(params.camera_position);
     const float r = glm::length(camera);
     const glm::vec3 up = r > 0.0F ? camera / r : glm::vec3(0.0F, 1.0F, 0.0F);
-    const float mu_s = std::clamp(glm::dot(up, load(params.sun_direction)), -1.0F, 1.0F);
+    const float mu_s =
+        std::clamp(glm::dot(up, load(source == 0 ? params.sun_direction : params.other_direction)),
+                   -1.0F, 1.0F);
 
     const glm::vec2 unit{static_cast<float>(x) / static_cast<float>(kAtmosphereSkyViewWidth - 1),
                          static_cast<float>(y) / static_cast<float>(kAtmosphereSkyViewHeight - 1)};
@@ -494,7 +522,8 @@ glm::vec3 reference_sky_view_texel(const AtmosphereParams& params, std::uint32_t
     const glm::vec3 direction{sin_theta * view.cos_azimuth, view.mu, sin_theta * sin_azimuth};
     return integrate_reference_scattering(params, origin, direction, sun, steps,
                                           transmittance_steps, multi_scattering)
-        .luminance;
+               .luminance *
+           (source == 0 ? params.sun_lookup_scale : params.other_lookup_scale);
 }
 
 float aerial_perspective_slice_distance(float w) noexcept {
@@ -524,12 +553,27 @@ reference_aerial_perspective_column(const AtmosphereParams& params, const glm::v
     std::vector<glm::vec4> column(kAtmosphereAerialPerspectiveSize,
                                   glm::vec4(0.0F, 0.0F, 0.0F, 1.0F));
     const glm::vec3 origin = load(params.camera_position);
-    const glm::vec3 sun = load(params.sun_direction);
     const float top = ray_sphere_nearest(origin, direction, params.top_radius);
     const float limit = std::max(top, 0.0F);
-    const float cos_theta = glm::dot(direction, sun);
-    const float phase_rayleigh = rayleigh_phase(cos_theta);
-    const float phase_mie = cornette_shanks_phase(params.mie_phase_g, cos_theta);
+    struct Source {
+        glm::vec3 toward{0.0F};
+        glm::vec3 weight{1.0F};
+        float phase_rayleigh = 0.0F;
+        float phase_mie = 0.0F;
+    };
+    const auto make_source = [&](const float (&toward)[3]) {
+        const float cos_theta = glm::dot(direction, load(toward));
+        return Source{.toward = load(toward),
+                      .phase_rayleigh = rayleigh_phase(cos_theta),
+                      .phase_mie = cornette_shanks_phase(params.mie_phase_g, cos_theta)};
+    };
+    std::vector<Source> sources{make_source(params.sun_direction)};
+    if ((params.flags & kAtmosphereFlagNight) != 0) {
+        sources.push_back(make_source(params.other_direction));
+        const glm::vec3 whole = glm::max(load(params.haze_illuminance), glm::vec3(1e-20F));
+        sources[0].weight = load(params.sun_illuminance) / whole;
+        sources[1].weight = load(params.other_illuminance) / whole;
+    }
 
     glm::vec3 luminance{0.0F};
     glm::vec3 throughput{1.0F};
@@ -548,14 +592,17 @@ reference_aerial_perspective_column(const AtmosphereParams& params, const glm::v
             const float r = std::max(glm::length(p), params.bottom_radius);
             const float altitude = r - params.bottom_radius;
             const AtmosphereMedium medium = sample_atmosphere_medium(params, altitude);
-            const float mu = glm::dot(glm::normalize(p), sun);
-            const glm::vec3 sun_transmittance =
-                reference_sun_transmittance(params, r, mu, transmittance_steps);
-            glm::vec3 source =
-                (medium.rayleigh_scattering * phase_rayleigh + medium.mie_scattering * phase_mie) *
-                sun_transmittance;
-            if (multi_scattering != nullptr) {
-                source += medium.scattering * multi_scattering->sample(params, mu, altitude);
+            glm::vec3 source{0.0F};
+            for (const Source& light : sources) {
+                const float mu = glm::dot(glm::normalize(p), light.toward);
+                glm::vec3 scattered =
+                    (medium.rayleigh_scattering * light.phase_rayleigh +
+                     medium.mie_scattering * light.phase_mie) *
+                    reference_sun_transmittance(params, r, mu, transmittance_steps);
+                if (multi_scattering != nullptr) {
+                    scattered += medium.scattering * multi_scattering->sample(params, mu, altitude);
+                }
+                source += scattered * light.weight;
             }
             luminance += throughput * segment_integral(source, medium.extinction, dt);
             throughput *= exp_neg(medium.extinction * dt);

@@ -15,6 +15,8 @@ namespace rg = render_graph;
 
 namespace {
 
+constexpr std::uint32_t kSkyViewLayers = 2; // atmosphere_source of atmosphere_common.slang
+
 // numthreads(8, 8, 1) of every pass
 [[nodiscard]] std::uint32_t groups(std::uint32_t edge) noexcept {
     return group_count(edge, 8);
@@ -45,10 +47,11 @@ AtmosphereFeature::AtmosphereFeature(rhi::Device& device, shader_system::ShaderL
 }
 
 PersistentImage AtmosphereFeature::create_image(std::uint32_t width, std::uint32_t height,
-                                                std::uint32_t depth) const {
+                                                std::uint32_t depth, std::uint32_t layers) const {
     return {.image = {device_, device_.create_sampled_image(
                                    {.width = width,
                                     .height = height,
+                                    .array_layers = layers,
                                     .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage,
                                     .depth = depth},
                                    {})},
@@ -59,7 +62,8 @@ PersistentImage AtmosphereFeature::create_sky_view(const SkyQuality& quality) co
     if (!sky_view().valid()) {
         return {};
     }
-    PersistentImage created = create_image(quality.view_width, quality.view_height);
+    PersistentImage created =
+        create_image(quality.view_width, quality.view_height, 1, kSkyViewLayers);
     if (!created.handle().valid()) {
         throw std::runtime_error("the device cannot create the sky view");
     }
@@ -73,9 +77,9 @@ bool AtmosphereFeature::usable(const lighting::AtmosphereSettings* settings,
         return false;
     }
     const auto ensure = [this](PersistentImage& target, std::uint32_t width, std::uint32_t height,
-                               std::uint32_t depth = 1) {
+                               std::uint32_t depth = 1, std::uint32_t layers = 1) {
         if (!target.handle().valid()) {
-            target = create_image(width, height, depth);
+            target = create_image(width, height, depth, layers);
         }
         return target.handle().valid();
     };
@@ -84,7 +88,8 @@ bool AtmosphereFeature::usable(const lighting::AtmosphereSettings* settings,
                                 lighting::kAtmosphereTransmittanceHeight) &&
                          ensure(multi_scattering_, lighting::kAtmosphereMultiScatteringSize,
                                 lighting::kAtmosphereMultiScatteringSize);
-    return lookups && ensure(sky_view_, quality.view_width, quality.view_height) &&
+    return lookups &&
+           ensure(sky_view_, quality.view_width, quality.view_height, 1, kSkyViewLayers) &&
            ensure(aerial_perspective_, kVolumeEdge, kVolumeEdge, kVolumeEdge);
 }
 
@@ -116,7 +121,7 @@ AtmosphereFeature::prepare(FrameView& frame, const std::optional<lighting::Atmos
 
 void AtmosphereFeature::import_sky_view(rg::RenderGraph& graph, FrameTextures& textures) const {
     if (!textures.sky_view.valid()) {
-        textures.sky_view = sky_view_.import_into(graph, "sky view");
+        textures.sky_view = sky_view_.import_into(graph, "sky view", kSkyViewLayers);
     }
 }
 
@@ -256,7 +261,8 @@ void AtmosphereFeature::record_sky_view(rhi::CommandList& cmd, FrameView& frame)
         .transmittance_height = static_cast<float>(lighting::kAtmosphereTransmittanceHeight),
         .multi_scattering_size = static_cast<float>(lighting::kAtmosphereMultiScatteringSize)};
     cmd.push_constants(pipeline, &push, sizeof(push));
-    cmd.dispatch(groups(quality.view_width), groups(quality.view_height), 1);
+    const std::uint32_t sources = (sky_.flags & lighting::kAtmosphereFlagNight) != 0 ? 2 : 1;
+    cmd.dispatch(groups(quality.view_width), groups(quality.view_height), sources);
     sky_view_.written = true;
     sky_view_params_ = sky_;
     frame.sky_view_written = true;

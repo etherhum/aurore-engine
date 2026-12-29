@@ -271,8 +271,10 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         atmosphere_feature_->usable(input.atmosphere, frame_->quality.sky)) {
         sky = lighting::make_atmosphere_params(*input.atmosphere);
         frame_->stats.sun_transmittance =
-            couple_sun_to_atmosphere(frame_->lights, *sky, frame_->camera.position);
+            couple_sun_to_atmosphere(frame_->lights, *sky, frame_->camera.position, input.night);
     }
+    frame_->stats.moon_is_key =
+        sky.has_value() && (sky->flags & lighting::kAtmosphereFlagMoonIsKey) != 0;
     if (sky.has_value() && !sky_last_frame_ && sky_environment_feature_->outdated(*sky)) {
         // A sky that returns (or a new scene's) with another sun or medium: the kept environment
         // and the last sky view belong to the old one, so this frame has the constant ambient term

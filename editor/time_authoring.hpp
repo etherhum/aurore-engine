@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/lighting/night_sky.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/world/time_of_day.hpp>
 
@@ -31,6 +32,9 @@ void enable_scene_time_of_day(scene_io::Scene& scene, EditHistory& history, bool
 // without a time of day.
 [[nodiscard]] std::optional<double> scene_hour(const scene_io::Scene& scene,
                                                std::optional<double> play_seconds = {}) noexcept;
+
+// The moon and the stars at `hour`, FrameInput::night. The stars turn with the sun.
+[[nodiscard]] lighting::NightSky night_sky_at(const world::TimeOfDay& time, double hour) noexcept;
 
 // "06:30", rounded down to the minute.
 [[nodiscard]] std::string hour_text(double hour);

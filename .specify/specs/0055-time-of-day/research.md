@@ -30,7 +30,8 @@ The leafy tree has 2.06 million triangles, 1.94 million of them in 30,250 separa
 - **Exposure.** [Unreal's automatic exposure](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-in-unreal-engine) builds a histogram of log luminance with 64 bins and offers limits, speeds and a compensation curve.
 - **Foliage.** Secondary sources describe a depth pass with the alpha test, and drawing from near to far, as the usual cures for overdraw ([overview](https://app.cinevva.com/blog/2026-05-11-foliage-overdraw)). Reports about Apple's tile-based GPUs disagree on how much alpha-tested leaves gain. So T002 of 0027 measures before it chooses.
 
-Not found in a primary source: the illuminance of moonlight in a game's units. 0055:T002 looks it up and records its source.
+- **Strength of moonlight (0055:T002).** The magnitude of the moon is -12.73 + 0.026 a + 4e-9 a^4 for a phase angle of a degrees (Krisciunas and Schaefer 1991, equation 9; read in the [code of specsim](https://specsim.readthedocs.io/en/latest/_modules/specsim/atmosphere.html), which cites it, since the paper could not be opened). Against the sun's -26.74 a full moon has 2.49e-6 of its light, 0.31 lux above the air, and a half moon a twelfth of that. [Kyba, Mohar and Posch 2017](https://doi.org/10.1093/astrogeo/atx025) give 0.32 lux as the most and 0.05 to 0.1 lux as usual in a temperate summer (read in extracts). The moon's light follows the sun that the scene sets.
+- **Stars.** The same scale gives a star of magnitude 0 an illuminance of 2.54e-6 lux. About 8,500 stars are brighter than magnitude 6.5, and their number triples with each magnitude.
 
 ## Content
 

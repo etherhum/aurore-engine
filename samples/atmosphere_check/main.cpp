@@ -15,7 +15,8 @@
 // reference of engine/lighting/fog (each froxel's medium lit by the frame's sun and the sky's
 // ambient, integrated front to back), for a height fog under the Earth sky. 0036:T002b adds a point
 // lamp to that check: the injection reads it from the clusters of the light-culling pass, so the
-// comparison also proves the froxel-to-cluster lookup.
+// comparison also proves the froxel-to-cluster lookup. 0055:T002 adds a dusk with a moon: the
+// layers of the sky view for both sources and the volume that adds them up.
 #include <aurore/core/light_units.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
@@ -23,6 +24,7 @@
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/fog.hpp>
+#include <aurore/lighting/night_sky.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/device.hpp>
@@ -38,6 +40,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/matrix.hpp>
+#include <glm/trigonometric.hpp>
 #include <glm/vec4.hpp>
 #include <iterator>
 #include <optional>
@@ -73,6 +76,12 @@ constexpr std::uint32_t kReferenceTransmittanceSteps = 400;
 constexpr float kAerialInscatterAbsolute = 1e-5F;
 constexpr float kAerialInscatterRelative = 3e-2F;
 constexpr float kAerialTransmittanceAbsolute = 2e-3F;
+// With a sun 9 degrees down the multiple scattering is 5 to 25 steps of a half float (6e-8), and a
+// GPU may cut off or round the last one.
+constexpr float kDuskRelative = 0.2F;
+// The sky view of a dusk (0055:T002), whose texels are scaled to the range of a day's.
+constexpr float kSkyAbsolute = 3e-4F;
+constexpr float kSkyRelative = 3e-2F;
 // The integrated fog volume (0036:T002, recorded in its evidence): the injected medium is stored in
 // RGBA16F (about 5e-4 relative) before the integration, which the reference does in float from the
 // exact medium; the integrated in-scattering is stored in RGBA16F again.
@@ -193,6 +202,7 @@ int main() {
         // the frame's fog, unshadowed (no caster, and the comparison beyond a cascade's depth
         // range is not the reference's concern), so every froxel sees the sun.
         const lighting::FogSettings* fog = nullptr;
+        const lighting::NightSky* night = nullptr;
         scene_renderer::EnvironmentFrame environment{};
         rhi::BufferHandle diffuse{};
         // 0036:T002a: every fog frame resets the temporal history, so the volume a frame copies is
@@ -209,6 +219,7 @@ int main() {
             input.lights = frame_lights;
             input.environment = environment;
             input.atmosphere = settings;
+            input.night = night;
             input.fog = fog;
             input.shadows_enabled = fog == nullptr;
             input.reset_fog_history = true;
@@ -445,13 +456,30 @@ int main() {
         struct Config {
             const char* name;
             lighting::AtmosphereSettings settings;
+            const lighting::NightSky* night = nullptr;
+            glm::vec3 to_sun{0.0F}; // zero for the sun above
         };
+        const lighting::NightSky dusk_moon{.to_moon = glm::normalize(glm::vec3(0.5F, 0.6F, -0.4F))};
         const Config configs[] = {
             {"earth defaults", {}},
             {"aerosol 3, albedo 0.3",
              {.aerosol_density = 3.0F, .ground_albedo = {0.3F, 0.3F, 0.3F}}},
+            // The sun 9 degrees below the horizon, where its light and the moon's are alike.
+            {"dusk with a moon",
+             {.aerosol_density = 2.0F},
+             &dusk_moon,
+             {std::cos(glm::radians(9.0F)), -std::sin(glm::radians(9.0F)), 0.0F}},
         };
+        const lighting::LightData day_sun = sun;
         for (const Config& config : configs) {
+            night = config.night;
+            sun = day_sun;
+            if (night != nullptr) {
+                sun.position_or_direction[0] = -config.to_sun.x;
+                sun.position_or_direction[1] = -config.to_sun.y;
+                sun.position_or_direction[2] = -config.to_sun.z;
+            }
+            frame_lights = {sun};
             const lighting::AtmosphereParams params =
                 lighting::make_atmosphere_params(config.settings);
             bool rebuilt = false;
@@ -513,12 +541,43 @@ int main() {
                 scene_renderer::LightSet lights =
                     scene_renderer::prepare_lights(std::span(&sun, 1));
                 static_cast<void>(scene_renderer::couple_sun_to_atmosphere(lights, frame_params,
-                                                                           camera.position));
+                                                                           camera.position, night));
                 const scene_renderer::BackgroundBasis basis =
                     scene_renderer::background_basis(camera);
                 const lighting::MultiScatteringTable table =
                     lighting::build_reference_multi_scattering(
                         frame_params, lighting::kAtmosphereTransmittanceSteps);
+                for (std::uint32_t source = 0; night != nullptr && source < 2; ++source) {
+                    const std::vector<std::uint32_t> sky_xs = {0, 40, 95, 150, 191};
+                    const std::vector<std::uint32_t> sky_ys = {0, 25, 45, 53, 60};
+                    const auto sky = read_lookup(
+                        &config.settings, 5, lighting::kAtmosphereSkyViewWidth,
+                        lighting::kAtmosphereSkyViewHeight, sky_xs, sky_ys, rebuilt, 2, source);
+                    ErrorStats sky_stats;
+                    float brightest = 0.0F;
+                    for (std::size_t i = 0; i < sky.size(); ++i) {
+                        const std::uint32_t x = sky_xs[i % sky_xs.size()];
+                        const std::uint32_t y = sky_ys[i / sky_xs.size()];
+                        const glm::vec3 reference = lighting::reference_sky_view_texel(
+                            frame_params, x, y, renderer.quality().sky.view_steps,
+                            kReferenceTransmittanceSteps, &table, source);
+                        for (int c = 0; c < 3; ++c) {
+                            sky_stats.add(sky[i][c], reference[c], kSkyAbsolute, kSkyRelative,
+                                          "sky view", x, y + (1000 * source), c);
+                            brightest = std::max(brightest, reference[c]);
+                        }
+                    }
+                    AURORE_LOG_INFO("Sample",
+                                    "atmosphere_check [{}]: sky view of source {}, {} values "
+                                    "(largest {:.3g}), max abs error {:.3g}, max rel error {:.3g}; "
+                                    "failures {}",
+                                    config.name, source, sky_stats.compared, brightest,
+                                    sky_stats.max_absolute, sky_stats.max_relative,
+                                    sky_stats.failures);
+                    if (sky_stats.failures != 0 || brightest < 1e-3F) {
+                        exit_code = 1;
+                    }
+                }
                 std::vector<std::vector<glm::vec4>> columns;
                 for (const std::uint32_t y : aerial_ys) {
                     for (const std::uint32_t x : aerial_xs) {
@@ -541,8 +600,10 @@ int main() {
                             const auto& gpu = volume[j * aerial_xs.size() + i];
                             for (int c = 0; c < 3; ++c) {
                                 aerial_stats.add(gpu[c], reference[c], kAerialInscatterAbsolute,
-                                                 kAerialInscatterRelative, "aerial perspective",
-                                                 aerial_xs[i], aerial_ys[j] + 100 * slice, c);
+                                                 night != nullptr ? kDuskRelative
+                                                                  : kAerialInscatterRelative,
+                                                 "aerial perspective", aerial_xs[i],
+                                                 aerial_ys[j] + 100 * slice, c);
                                 largest_inscatter = std::max(largest_inscatter, reference[c]);
                             }
                             aerial_stats.add(gpu[3], reference.w, kAerialTransmittanceAbsolute,
@@ -581,6 +642,10 @@ int main() {
                 exit_code = 1;
             }
         }
+
+        night = nullptr;
+        sun = day_sun;
+        frame_lights = {sun};
 
         // 0035:T002b end to end: the renderer's own sky environment for the Earth defaults, built
         // from a frame's sky view on the frame after it and lit with the GPU coefficients.

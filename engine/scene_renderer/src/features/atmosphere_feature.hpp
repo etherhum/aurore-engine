@@ -69,7 +69,8 @@ public:
 
 private:
     [[nodiscard]] PersistentImage create_image(std::uint32_t width, std::uint32_t height,
-                                               std::uint32_t depth = 1) const;
+                                               std::uint32_t depth = 1,
+                                               std::uint32_t layers = 1) const;
     void record_transmittance(rhi::CommandList& cmd, const FrameView& frame);
     void record_multi_scattering(rhi::CommandList& cmd, const FrameView& frame);
     void record_sky_view(rhi::CommandList& cmd, FrameView& frame);
@@ -83,7 +84,7 @@ private:
 
     PersistentImage transmittance_;
     PersistentImage multi_scattering_;
-    PersistentImage sky_view_;
+    PersistentImage sky_view_;           // one layer per source of light: the sun and the moon
     PersistentImage aerial_perspective_; // the camera froxel volume
     // The medium the lookups are for, and which of the two hold it.
     lighting::AtmosphereParams medium_{};
