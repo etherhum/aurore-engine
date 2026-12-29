@@ -17,9 +17,9 @@ These are reference images from the engine's own regression suite (`tests/golden
 ## What works today
 
 **Rendering**
-- Physically based materials, HDR image-based lighting, clustered point lights and four-cascade sun shadows
+- Physically based materials, HDR image-based lighting, clustered point lights and spotlights, and shadows from the sun (four cascades) and from up to four spotlights
 - Physical sky with aerial perspective, driven by the sun's position and real light units
-- Volumetric fog with light shafts, computed in a camera-aligned volume
+- Volumetric fog with light shafts and the beams of spotlights, computed in a camera-aligned volume
 - Volumetric clouds in two layers and thin high ones, which the camera can enter: they shade the ground, light the scene and follow a weather that changes over time
 - Particles moved by the GPU: dust, pollen and falling leaves in the wind, rain with splashes and wet ground, and snow. Roofs and trees keep them off
 - Terrain with level of detail, painted material layers, and sculpting in the editor
@@ -41,7 +41,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Play and Stop inside the editor
 - Scriptable from the command line and through an MCP server, with replayable scenarios and image comparisons
 
-Audio and spotlights are not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
+Audio is not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
 
 ## Platforms
 

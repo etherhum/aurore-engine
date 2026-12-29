@@ -232,8 +232,8 @@ fog_point_medium(const FogParams& params, const glm::vec3& position,
 //
 // The injection reads the point lights and spots the clustered culling pass listed for the froxel's
 // cluster cell, the cell the lit shader would read for a surface at the same place on screen and
-// depth, and lights the froxel with each one unshadowed, in physical candela, through the
-// Henyey-Greenstein phase.
+// depth, and lights the froxel with each one, in physical candela, through the Henyey-Greenstein
+// phase. The functions below leave out the shadow maps of the spots, which only the shader reads.
 
 // The cluster cell (cluster_config.hpp's grid, index x + y * kClusterGridX + slice * kClusterGridX
 // * kClusterGridY) of the screen position `uv` in [0, 1]^2 (y down, like the fragment coordinate)

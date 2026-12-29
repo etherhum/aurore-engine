@@ -111,7 +111,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Times on msvc-release at High, 1920x1080: 0.42 ms with no spot, 0.43 and 0.46 with 4 without and with shadows, 0.47 and 0.50 with 16 (research.md). No fix was needed. Not run: clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/117
 
-- [ ] T008 — Converge M23.
+- [x] T008 — Converge M23.
   Weight: heavy
   Host: any
   Depends on: T007
@@ -120,5 +120,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Read: plan.md, AGENTS.md sections 3 and 3bis.
   Acceptance: Every requirement has its evidence or a recorded limit. The daily full matrix passed on the converging code. The demo is stated and runs.
   Validation: M, MG, P, a full CI run.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-29, `263879f5`, M2 Pro: R1 to R10 have evidence in T001 to T008; the review, the limits and the notes for M25 are in plan.md "Convergence (T008)". Two comments are the only code changed since T007, which proved Windows. The architecture map, the readme, the roadmap, the feature list, KI-0018 and TD-0011 were corrected; KI-0005 already holds the limit of the spots.
+  macos-debug: CTest 1778/1779 before the comments; the golden image check then passed, once `git lfs pull` had fetched the new images, as did the 929 tests of lighting and scene_io after them. The hidden [gpu] cases pass with API and shader validation (47, 16 and 2). `golden compare`, twenty-two cases: grass 142, grass_low 125 and particles_rain 3 pixels (KI-0029), the others identical; worst FLIP tile 0.064; `character_run` 0.221 is reported and does not decide (KI-0032); also with shader validation. Every log has validation on and only the known import warnings.
+  Demo in macos-release: its command, then its edits through the CLI: a new spot, narrower, sharp, stronger in the fog with the ground as bright, Play, Stop, undo, redo, save and load with every value kept; an inner angle above the outer one was refused with its cause in the log. The walk through the beam is the golden case `spot_character`. The human accepted the look in T006 and T007. The full matrix runs on the final head and is linked in the PR. Not run: the edits by hand.
+  PR: https://github.com/etherhum/aurore-engine/pull/118

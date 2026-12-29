@@ -132,7 +132,7 @@ public:
     // loadable.
     [[nodiscard]] std::expected<void, core::Error> save(const std::filesystem::path& path);
 
-    // Loads a scene file into this scene, migrating versions 1 to 8 in memory (ADR-0009). A file
+    // Loads a scene file into this scene, migrating versions 1 to 9 in memory (ADR-0009). A file
     // that cannot be read (Io), is not scene JSON or has a malformed entity list, id, GUID or
     // parent reference (Parse, Invalid), or has an unknown version (Unsupported) returns the error
     // and leaves this scene unchanged; GUIDs that clash with live entities are Invalid. An unusable
