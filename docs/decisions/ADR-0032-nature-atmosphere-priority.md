@@ -62,3 +62,7 @@ The human asked for skeletal animation by `/objective` after M37: "This puts Pha
 ## Amendment (2026-12-28): M23 comes before M25
 
 The human asked for spotlights by `/objective` after M51: "Resume M23 spotlights now, before M25". Decision 3 no longer holds. The design of M23 is [ADR-0058](ADR-0058-spotlights.md). M25 stays deferred.
+
+## Amendment (2026-12-29): M25 resumes
+
+The human chose M25 after M23: "Go with M25". Night, an adapting exposure, glowing lamps and a fire were missing for it, so M52 ([ADR-0059](ADR-0059-time-of-day.md)) and M53 ([ADR-0060](ADR-0060-glow-and-fire.md)) come first. The design of M25 is [ADR-0061](ADR-0061-nature-reference-scene.md).

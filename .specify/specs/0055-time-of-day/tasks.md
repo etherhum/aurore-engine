@@ -1,0 +1,96 @@
+# Tasks: 0055 - Time of day
+
+Milestone: M52
+Feature-ID: F5501
+Status: APPROVED
+
+## Shared task contract
+
+- Read: the [spec and decisions](spec.md), [plan](plan.md), [research](research.md) and [ADR-0059](../../../docs/decisions/ADR-0059-time-of-day.md) apply throughout.
+- M, MG, U, G and P refer to [validation](plan.md#validation). Keep each evidence line under 800 characters.
+
+## Atomic tasks
+
+- [ ] T001 — Set the hour and let it pass.
+  Weight: heavy
+  Host: any
+  Depends on: none
+  Requirements: spec.md R1, R2, R7, R10; D1
+  Scope: `TimeOfDay` with the paths of sun and moon, scene version 11 with its migration and the fields of the adaptive exposure (unused until T004), the sun that follows the clock, the section in the Sky panel, commands, undo, Play and Stop.
+  Read: engine/world/include/aurore/world/sky_settings.hpp, engine/world/include/aurore/world/weather.hpp, engine/scene_io/include/aurore/scene_io/scene_migration.hpp, editor/scene_clock.hpp, editor/sky_panel.hpp, editor/sky_authoring.hpp, editor/light_feed.cpp, ADR-0033 sections 5 and 6.
+  Acceptance: The hour moves the sun, with one undo step per drag. In Play it passes at the set speed, together with the weather, and Stop brings back the authored hour. Save, load, Play and Stop keep every value. A broken value is reported with its cause. Scenes of version 10 load with the same values, and the 22 golden cases change no pixel.
+  Validation: M with -L world, -L scene_io and -L editor, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T002 — Bring out the moon and the stars.
+  Weight: heavy
+  Host: mac
+  Depends on: T001
+  Requirements: spec.md R2, R3, R4, R10; D1
+  Scope: The moon as the second source of the atmosphere and as the key light at night, the handover, its disc with a phase, stars, both behind clouds and fog, the CPU twin, a source for the strength of moonlight.
+  Read: shaders/atmosphere_common.slang, shaders/atmosphere_sky_view.comp.slang, shaders/environment_background.frag.slang, engine/scene_renderer/src/features/atmosphere_feature.cpp, engine/scene_renderer/src/scene_logic.cpp (couple_sun_to_atmosphere), shaders/cloud_light.slang, tests/test_atmosphere.cpp.
+  Acceptance: At night the moon lights the ground, clouds and fog and casts shadows. Stars show in a clear sky, vanish by day and behind clouds, and do not flicker while the camera turns. In steps of one minute from 17:00 to 7:00 no frame differs from the last by a visible jump. Scenes without a clock change no pixel.
+  Validation: M with -L lighting, -L scene_renderer and -L gpu_layouts, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T003 — Keep light and shadow steady while the sun moves.
+  Weight: heavy
+  Host: mac
+  Depends on: T002
+  Requirements: spec.md R4, R6, R9, R10
+  Scope: When and how the light of the sky is rebuilt under a moving sun, its fade in a clear sky, the edges of the cascades, a new history of the fog when the light of the sky appears (KI-0034) and the new Mac references of the fog cases, the cost per frame.
+  Read: engine/scene_renderer/src/features/sky_environment_feature.cpp, engine/scene_renderer/src/features/fog_feature.cpp, engine/scene_renderer/src/scene_logic.cpp (fit_shadow_cascades, same_sky_lighting), KI-0034.
+  Acceptance: With a day of two minutes no step shows in the light of the sky and no shadow edge crawls while the camera rests. A dark scene with fog opens dark. The fog cases have new Mac references whose difference is explained, and the other cases change no pixel. The cost of a moving sun is recorded.
+  Validation: M with -L scene_renderer, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T004 — Adapt the brightness to the image.
+  Weight: heavy
+  Host: mac
+  Depends on: T003
+  Requirements: spec.md R5, R7, R9, R10; D2
+  Scope: The histogram, the target, limits and speeds, the exposure on the GPU for every pass that exposes, the scaled histories of fog and clouds, an immediate start after a cut, the fields in the Sky panel.
+  Read: shaders/layouts/environment.slang, shaders/environment_params.slang (environment_exposure), shaders/post_process.frag.slang, engine/scene_renderer/src/features/post_feature.cpp, engine/scene_renderer/src/features/cloud_feature.cpp, engine/scene_renderer/src/features/fog_feature.cpp, ADR-0033 section 5, ADR-0034 section 2.
+  Acceptance: From sun to shade and from day to night the image settles within its limits in the set time, without overshoot, and fog and clouds do not pump. A scene that opens is right in its first frames. The sun in the image or a lamp at night does not make it flicker. Two runs give the same pixels. A fixed exposure changes no pixel.
+  Validation: M with -L scene_renderer and -L gpu_layouts, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T005 — Build the day scene and set the look.
+  Weight: heavy
+  Host: mac
+  Depends on: T004
+  Requirements: spec.md R4, R8, R9; D1, D2
+  Scope: `day_scene.json`, golden cases at dawn and at night, the final working values, frame times on the M2 Pro, the human's look at a day.
+  Read: tests/test_vegetation_scene.cpp, tests/golden/suite.json, docs/performance/mac-frame-times.md (Method), projects/Sandbox/Assets/README.md, plan.md "Human demo".
+  Acceptance: The human accepts a whole day in motion and the references, and sees the frame times. Two runs give the same pixels. The demo runs as written.
+  Validation: M with -L editor, MG, U, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T006 — Prove it on Windows.
+  Weight: heavy
+  Host: windows
+  Depends on: T005
+  Requirements: spec.md R2 to R10
+  Scope: The GPU suite, the Windows references of the new cases and of the fog cases that T003 changed, the FLIP comparison with the Mac, frame times on the RX 7900 XTX, fixes.
+  Read: ADR-0052, tests/golden/suite.json, KI-0034.
+  Acceptance: Cases that T003 did not touch change no pixel. The new and changed ones stay under the FLIP limit and the human accepts them. Vulkan validation is clean. KI-0034 is closed.
+  Validation: G, P.
+  Evidence: pending
+  PR: pending
+
+- [ ] T007 — Converge M52.
+  Weight: heavy
+  Host: any
+  Depends on: T006
+  Requirements: spec.md R1 to R10
+  Scope: The code against spec, plan and ADR, the full suites of both hosts, the architecture map, the notes for M53 and M25, the human demo.
+  Read: plan.md, AGENTS.md sections 3 and 3bis.
+  Acceptance: Every requirement has its evidence or a recorded limit. The full CI matrix passed on the converging code. The demo is stated and runs.
+  Validation: M, MG, P, a full CI run.
+  Evidence: pending
+  PR: pending

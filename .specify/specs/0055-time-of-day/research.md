@@ -1,0 +1,57 @@
+# Research: M52, M53 and M25 - a nature scene by day, at night and in a storm
+
+2026-12-29, `main` at `9b52a2a4`. One record for the three features of the objective.
+
+## What the engine has
+
+- **Sky:** Hillaire's lookup tables with one light, `LightData[0]`, which is the first directional light ([ADR-0033](../../../docs/decisions/ADR-0033-physical-sky-atmosphere.md)). Below the horizon it fades to nothing: no moon, no stars, no time of day.
+- **Weather** moves clouds, fog, wind and particles on the clock of Play ([ADR-0055](../../../docs/decisions/ADR-0055-volumetric-clouds.md)). The sun stands still.
+- **Light of the sky:** the environment is rebuilt when the sun changes (`same_sky_lighting`), spread over frames and faded under clouds, at once without them. A sun that always moves asks for it in every frame.
+- **Exposure:** one `ev100` per scene. The lit shaders, the fog, the clouds and the particles multiply by it before they write, so the histories of the fog and the clouds hold exposed values.
+- **Materials:** no glow (`MaterialParams` has no field for it, and no shader names one), and no bloom after the scene pass.
+- **Colliders:** `physics::Shape` is a box or a sphere. The terrain has a height field.
+- **KI-0034:** a dark scene with fog opens grey, since the fog starts before the light of the sky exists.
+
+## What a forest costs
+
+From [mac-frame-times.md](../../../docs/performance/mac-frame-times.md), M2 Pro, 1920x1080, High:
+
+| View | Time in ms |
+| --- | --- |
+| `particle_scene`, calm, storm, snow | 17.1, 20.9, 19.0 |
+| the same with firs alone | 7.4 |
+| a forest of 108 trees | 26 |
+
+The leafy tree has 2.06 million triangles, 1.94 million of them in 30,250 separate leaves. Each leaf pixel is alpha-tested in the main pass and in the shadow maps. Plants are drawn in order of type, not of distance, and there is no depth pass before the scene pass. Which part costs most is not measured.
+
+## Methods
+
+- **Night sky.** [Jensen et al. 2001](https://graphics.ucsd.edu/~henrik/papers/nightsky/) model the moon as a body lit by the sun, and stars by position, magnitude and temperature. Starlight matters as a light source mainly without a moon. The moon's light can go through the same atmosphere as the sun's.
+- **Exposure.** [Unreal's automatic exposure](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-in-unreal-engine) builds a histogram of log luminance with 64 bins and offers limits, speeds and a compensation curve.
+- **Foliage.** Secondary sources describe a depth pass with the alpha test, and drawing from near to far, as the usual cures for overdraw ([overview](https://app.cinevva.com/blog/2026-05-11-foliage-overdraw)). Reports about Apple's tile-based GPUs disagree on how much alpha-tested leaves gain. So T002 of 0027 measures before it chooses.
+
+Not found in a primary source: the illuminance of moonlight in a game's units. 0055:T002 looks it up and records its source.
+
+## Content
+
+[Poly Haven](https://polyhaven.com/license) models, CC0, 1k glTF. Sizes from its API on 2026-12-29:
+
+| Model | MB | Model | MB |
+| --- | --- | --- | --- |
+| `rock_face_01` | 3.0 | `tree_stump_01` | 3.9 |
+| `rock_face_02` | 3.5 | `dry_branches_medium_01` | 3.3 |
+| `boulder_01` | 5.8 | `stone_fire_pit` | 2.5 |
+| `namaqualand_boulder_04` | 3.7 | `wooden_lantern_01` | 3.8 |
+| `rock_moss_set_01` | 1.9 | `shrub_02` | 2.0 |
+| `rock_moss_set_02` | 1.9 | `shrub_04` | 1.9 |
+| `dead_tree_trunk_02` | 4.9 | `fir_sapling_medium` (+ alpha image) | 78.1 |
+
+The `.bin` of the tall firs has 74.2 MB, under GitHub's limit of 100 MB for one file; the present small tree has one of 95.1 MB. The firs we have are about 1.3 m high, the new ones up to about 9 m.
+
+## Risks
+
+- **Exposure and histories.** When the exposure changes, the fog and cloud histories hold values of the old one. They must be scaled, or the image pumps.
+- **A moving sun** may make the edges of cascaded shadows crawl and the light of the sky step.
+- **Handover of sun and moon.** One light slot, one set of cascades: the change must happen when neither gives visible light.
+- **Repository size:** about 120 MB more in each clone.
+- **60 frames per second** in the storm asks for some 4 ms less than the present forest, in a bigger place.

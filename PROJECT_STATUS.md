@@ -19,7 +19,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Integration base: 4bea615f3566c9fe1d9947ebb3d87e8bc63ede94
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0025:T008's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t008-converge-m23`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+- Resume: Run `/next`: deliver 0025:T008's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t008-converge-m23`); once it is MERGED, M52 opens with 0055:T001 (Set the hour and let it pass).
 
 ## Program and pending decisions
 
@@ -27,8 +27,8 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
   - [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md) holds the order: M39 workflow v2, M40-M41 tooling, M42-M45 architecture, M46 cross-platform, M47-M48 Metal, M49 UI (M50 before the renumbering of 2026-12-24);
   - [ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) holds the protocol;
   - the [audit](docs/audit/2026-12-codebase-audit.md) is the evidence base.
-- **Current objective:** none. M23 spotlights ([0025](.specify/specs/0025-spotlights/spec.md)) is complete since 2026-12-29; the human chooses the next one.
-- **Deferred engine stages:** M25 reference scene. It resumes when the human chooses.
+- **Current objective:** the nature scene by day, at night and in a storm, chosen by the human on 2026-12-29: M52 time of day ([0055](.specify/specs/0055-time-of-day/spec.md)), M53 glow and fire ([0056](.specify/specs/0056-glow-and-fire/spec.md)), then M25 the scene ([0027](.specify/specs/0027-reference-scene-acceptance/spec.md)).
+- **Deferred engine stages:** none. Water has no milestone yet (ADR-0061 Decision 5).
 - **Pending human decisions:** none. [ADR-0043 Decision 6](docs/decisions/ADR-0043-backend-neutral-rhi.md) records the dedicated Vulkan transfer queue deferral until world partition profiling.
   Settled on 2026-12-18 for 0044:T006: the bindless table holds
   separate textures plus a small set of samplers ([probe report](.specify/specs/0044-backend-neutral-rhi/research.md#metal-probe-t003-2026-12-18-slangc-2026131-on-windows)).
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0025:T008's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t008-converge-m23`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+**Only allowed action:** `/next` — deliver 0025:T008's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0025-t008-converge-m23`); once it is MERGED, M52 opens with 0055:T001 (Set the hour and let it pass).
