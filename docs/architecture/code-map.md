@@ -58,7 +58,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 213 | 30561 | 368k |
+| `editor/` | 213 | 30568 | 368k |
 | `tools/` | 38 | 4181 | 48k |
 | `samples/` | 6 | 1944 | 27k |
 | `tests/` | 259 | 80335 | 1020k |
