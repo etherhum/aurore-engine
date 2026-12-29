@@ -38,7 +38,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 253 | 3k |
-| `lighting` | core, gpu_layouts, rhi, render_graph | 15 | 3108 | 43k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 15 | 3111 | 43k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2543 | 26k |
@@ -60,8 +60,8 @@ removes or relinks modules or moves much code); the rest is hand-written.
 |---|---|---|---|
 | `editor/` | 213 | 30582 | 368k |
 | `tools/` | 38 | 4181 | 48k |
-| `samples/` | 6 | 2004 | 28k |
-| `tests/` | 260 | 80621 | 1024k |
+| `samples/` | 6 | 2009 | 28k |
+| `tests/` | 260 | 80622 | 1024k |
 | `shaders/` | 104 | 8394 | 110k |
 
 ### Most-included project headers
@@ -95,7 +95,7 @@ Read these in ranges.
 | `engine/assets/src/gltf_mesh_importer.cpp` | 1102 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |
 | `engine/render_graph/src/render_graph.cpp` | 877 |
-| `samples/atmosphere_check/main.cpp` | 837 |
+| `samples/atmosphere_check/main.cpp` | 842 |
 | `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
 | `engine/rhi/vulkan/src/vulkan_device.cpp` | 766 |
 | `engine/scene_io/src/scene.cpp` | 753 |
