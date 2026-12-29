@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M23
 - Feature: 0025-spotlights
-- Task: 0025:T007
-- Execution host: windows
-- Phase: publication
-- Branch: feature/0025-t007-windows-spotlights
-- Integration base: 0780b4880f4448b5ffb5f0dac3820207e332651d
+- Task: 0025:T008
+- Execution host: mac
+- Phase: implementation
+- Branch: feature/0025-t008-converge-m23
+- Integration base: 4bea615f3566c9fe1d9947ebb3d87e8bc63ede94
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0025:T007's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0025-t007-windows-spotlights`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0025:T008 (Converge M23) [Host: any] on branch `feature/0025-t008-converge-m23`.
 
 ## Program and pending decisions
 
@@ -27,7 +27,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
   - [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md) holds the order: M39 workflow v2, M40-M41 tooling, M42-M45 architecture, M46 cross-platform, M47-M48 Metal, M49 UI (M50 before the renumbering of 2026-12-24);
   - [ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) holds the protocol;
   - the [audit](docs/audit/2026-12-codebase-audit.md) is the evidence base.
-- **Current objective:** M23 spotlights ([0025](.specify/specs/0025-spotlights/spec.md)), asked for by the human on 2026-12-28.
+- **Current objective:** none. M23 spotlights ([0025](.specify/specs/0025-spotlights/spec.md)) is complete since 2026-12-29; the human chooses the next one.
 - **Deferred engine stages:** M25 reference scene. It resumes when the human chooses.
 - **Pending human decisions:** none. [ADR-0043 Decision 6](docs/decisions/ADR-0043-backend-neutral-rhi.md) records the dedicated Vulkan transfer queue deferral until world partition profiling.
   Settled on 2026-12-18 for 0044:T006: the bindless table holds
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0025:T007's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0025-t007-windows-spotlights`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0025:T008 (Converge M23) [Host: any] on branch `feature/0025-t008-converge-m23`.

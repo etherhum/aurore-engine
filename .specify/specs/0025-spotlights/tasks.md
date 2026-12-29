@@ -111,7 +111,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Times on msvc-release at High, 1920x1080: 0.42 ms with no spot, 0.43 and 0.46 with 4 without and with shadows, 0.47 and 0.50 with 16 (research.md). No fix was needed. Not run: clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/117
 
-- [ ] T008 — Converge M23.
+- [~] T008 — Converge M23.
   Weight: heavy
   Host: any
   Depends on: T007
