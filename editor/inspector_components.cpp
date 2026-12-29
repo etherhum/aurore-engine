@@ -30,6 +30,17 @@ template <typename Text> void draw_warning(const std::optional<Text>& message) {
     }
 }
 
+template <typename Owner> using RotationMember = glm::quat Owner::*;
+
+// Leaves the rotation of the sun to the time of day.
+struct TransformTarget : ComponentTarget<world::Transform> {
+    bool sun = false;
+
+    [[nodiscard]] bool locked(const world::Field<world::Transform>& field) const {
+        return sun && std::holds_alternative<RotationMember<world::Transform>>(field.member);
+    }
+};
+
 // Does `action` to each entity as one step. Returns whether one of them changed.
 template <typename Action>
 bool for_each(EditHistory& history, std::span<const ecs::Entity> entities, Action action) {
@@ -44,8 +55,14 @@ bool for_each(EditHistory& history, std::span<const ecs::Entity> entities, Actio
 } // namespace
 
 bool draw_transform_inspector(ecs::Registry& registry, std::span<const ecs::Entity> entities,
-                              EditHistory& history, MaterialInspectorContext& /*context*/) {
-    return draw_component_fields<world::Transform>(registry, entities, history);
+                              EditHistory& history, MaterialInspectorContext& context) {
+    const bool sun = std::ranges::contains(entities, context.clock_sun);
+    const bool changed =
+        draw_fields<world::Transform>(TransformTarget{{registry, entities, history}, sun});
+    if (sun) {
+        kit::hint("The time of day turns the sun.");
+    }
+    return changed;
 }
 
 bool draw_light_inspector(ecs::Registry& registry, std::span<const ecs::Entity> entities,

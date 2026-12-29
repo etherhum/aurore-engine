@@ -1792,9 +1792,15 @@
     "yaw_degrees": 0.0
   },
   "exposure": {
-    "ev100": 15.0
+    "adaptive": false,
+    "brighten_speed": 2.0,
+    "compensation": 0.0,
+    "darken_speed": 4.0,
+    "ev100": 15.0,
+    "max_ev100": 16.0,
+    "min_ev100": -4.0
   },
-  "version": 10,
+  "version": 11,
   "wind": {
     "gustiness": 0.25,
     "velocity": [

@@ -3,17 +3,17 @@
 // Scene format versions and their migrations (ADR-0009 as amended by ADR-0033 section 6,
 // 0035:T001b, ADR-0034 section 7, 0036:T001a, ADR-0035 section 5, 0037:T001, ADR-0037 section 7,
 // 0038:T002, ADR-0040 Decision 4, 0042:T001, ADR-0055 Decision 8, 0052:T002, ADR-0056 Decision 7,
-// 0053:T001, ADR-0057 Decision 8, 0054:T004, and ADR-0058 Decision 8, 0025:T001). Scene::load
-// migrates an older document in memory with these pure functions before reading it; Scene::save
-// always writes kSceneFileVersion. A later version adds one more version N to N + 1 function and
-// chains it here; an existing function is never edited.
+// 0053:T001, ADR-0057 Decision 8, 0054:T004, ADR-0058 Decision 8, 0025:T001, and ADR-0059
+// Decision 7, 0055:T001). Scene::load migrates an older document in memory with these pure
+// functions before reading it; Scene::save always writes kSceneFileVersion. A later version adds
+// one more version N to N + 1 function and chains it here; an existing function is never edited.
 
 #include <nlohmann/json.hpp>
 
 namespace aurore::scene_io {
 
 // The version Scene::save writes and the newest Scene::load reads.
-inline constexpr int kSceneFileVersion = 10;
+inline constexpr int kSceneFileVersion = 11;
 // The oldest version Scene::load still reads (through the migrations).
 inline constexpr int kOldestSceneFileVersion = 1;
 
@@ -79,6 +79,12 @@ inline constexpr int kOldestSceneFileVersion = 1;
 // dropped, and so is a `Light` of the type `spot`, which it refused. `document` must be a version 9
 // scene object; anything else throws std::invalid_argument.
 [[nodiscard]] nlohmann::json migrate_scene_v9_to_v10(nlohmann::json document);
+
+// Version 10 to 11 (the optional root entry `time_of_day`, and the values of the adaptive exposure
+// in `exposure`, ADR-0059 Decision 7): only the version changes, so the sun stands still and the
+// exposure is fixed. Keys of these names, which a version 10 reader ignored, are dropped.
+// `document` must be a version 10 scene object; anything else throws std::invalid_argument.
+[[nodiscard]] nlohmann::json migrate_scene_v10_to_v11(nlohmann::json document);
 
 // Brings a document of any readable version (kOldestSceneFileVersion to kSceneFileVersion) to
 // kSceneFileVersion through the chained migrations; a current document is returned unchanged. A

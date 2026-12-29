@@ -9,6 +9,7 @@
 #include <aurore/world/hierarchy_components.hpp>
 #include <aurore/world/particle_settings.hpp>
 #include <aurore/world/sky_settings.hpp>
+#include <aurore/world/time_of_day.hpp>
 #include <aurore/world/weather.hpp>
 #include <aurore/world/wind_settings.hpp>
 
@@ -53,9 +54,9 @@ public:
         environment_ = environment;
     }
 
-    // The scene's manual exposure (ADR-0033 sections 5 and 6): always present, saved as the root
-    // key `exposure`; load replaces it (absent key or a malformed value, with one warning: the
-    // default EV100 of 15).
+    // The scene's exposure (ADR-0033 sections 5 and 6, ADR-0059 Decision 5): always present, saved
+    // as the root key `exposure`; load replaces it (absent key or a malformed value, with one
+    // warning: the default EV100 of 15).
     [[nodiscard]] const world::ExposureSettings& exposure() const noexcept {
         return exposure_;
     }
@@ -71,6 +72,15 @@ public:
     }
     void set_sky(const std::optional<world::SkySettings>& sky) noexcept {
         sky_ = sky;
+    }
+
+    // The scene's time of day (ADR-0059): its presence makes the sun follow the hour. Saved as the
+    // optional root key `time_of_day` and loaded as the sky.
+    [[nodiscard]] const std::optional<world::TimeOfDay>& time_of_day() const noexcept {
+        return time_of_day_;
+    }
+    void set_time_of_day(const std::optional<world::TimeOfDay>& time) noexcept {
+        time_of_day_ = time;
     }
 
     // The scene's volumetric height fog (ADR-0034 sections 3 and 7): at most one, not an entity,
@@ -124,7 +134,7 @@ public:
         weather_ = std::move(weather);
     }
 
-    // Saves the scene as JSON format version 10 with persistent GUIDs (ADR-0040) and its terrain
+    // Saves the scene as JSON format version 11 with persistent GUIDs (ADR-0040) and its terrain
     // and vegetation data in content-addressed sidecars beside it (ADR-0042 Decision 5): the
     // sidecars whose bytes changed are written first, each atomically, then the scene file is
     // replaced atomically, then the sidecars only the previous scene file referenced are removed. A
@@ -132,7 +142,7 @@ public:
     // loadable.
     [[nodiscard]] std::expected<void, core::Error> save(const std::filesystem::path& path);
 
-    // Loads a scene file into this scene, migrating versions 1 to 9 in memory (ADR-0009). A file
+    // Loads a scene file into this scene, migrating versions 1 to 10 in memory (ADR-0009). A file
     // that cannot be read (Io), is not scene JSON or has a malformed entity list, id, GUID or
     // parent reference (Parse, Invalid), or has an unknown version (Unsupported) returns the error
     // and leaves this scene unchanged; GUIDs that clash with live entities are Invalid. An unusable
@@ -145,6 +155,7 @@ private:
     std::optional<world::EnvironmentSettings> environment_;
     world::ExposureSettings exposure_;
     std::optional<world::SkySettings> sky_;
+    std::optional<world::TimeOfDay> time_of_day_;
     std::optional<world::FogSettings> fog_;
     world::WindSettings wind_;
     std::optional<world::CloudSettings> clouds_;

@@ -303,6 +303,23 @@ TEST_CASE("Every light entity gets one unlit, shadowless draw carrying its id",
     CHECK(lamp_draw->color[3] == Approx(1.0F));
 }
 
+TEST_CASE("The marker of a turned sun points along its turned light, at its own place",
+          "[editor][markers]") {
+    World world;
+    world.register_markers();
+    const Entity sun = world.add_light(aurore::world::default_light(LightType::Directional),
+                                       Transform{.position = {1.0F, 2.0F, 3.0F}});
+    aurore::world::propagate_world_transforms(world.scene.registry());
+    const auto down = glm::angleAxis(glm::radians(-90.0F), Vec3{1.0F, 0.0F, 0.0F});
+    append_light_marker_draws(world.scene.registry(), world.assets, Vec3{0.0F, 0.0F, 10.0F},
+                              kMaterial, world.draws,
+                              aurore::editor::TurnedSun{.entity = sun, .rotation = down});
+    REQUIRE(world.draws.size() == 1);
+    const auto& model = world.draws[0].model;
+    CHECK(Vec3(model[3]) == Vec3{1.0F, 2.0F, 3.0F});
+    CHECK(glm::length(glm::normalize(-Vec3(model[2])) - Vec3{0.0F, -1.0F, 0.0F}) < 1.0e-5F);
+}
+
 TEST_CASE("append_light_marker_draws adds to the list and skips what it cannot draw",
           "[editor][markers]") {
     World world;

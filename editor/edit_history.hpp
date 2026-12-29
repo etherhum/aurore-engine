@@ -282,6 +282,9 @@ public:
                          const world::ExposureSettings& after);
     void record_sky(const std::optional<world::SkySettings>& before,
                     const std::optional<world::SkySettings>& after);
+    // The scene's time of day (ADR-0059), the same. nullopt is "the sun stands still".
+    void record_time_of_day(const std::optional<world::TimeOfDay>& before,
+                            const std::optional<world::TimeOfDay>& after);
     // The scene's volumetric fog (ADR-0034 section 7, 0036:T003), recorded and merged the same
     // way. A fog of nullopt is "no fog".
     void record_fog(const std::optional<world::FogSettings>& before,
@@ -493,6 +496,7 @@ private:
         MaterialAssignmentEdit, MaterialEdit,
         SettingEdit<std::optional<world::EnvironmentSettings>>,
         SettingEdit<world::ExposureSettings>, SettingEdit<std::optional<world::SkySettings>>,
+        SettingEdit<std::optional<world::TimeOfDay>>,
         SettingEdit<std::optional<world::FogSettings>>,
         SettingEdit<std::optional<world::CloudSettings>>, SettingEdit<world::ParticleSettings>,
         SettingEdit<std::optional<world::Weather>>, SettingEdit<world::WindSettings>, PhysicsEdit,
@@ -515,9 +519,9 @@ private:
     void end_group() noexcept;
     void push(Entry entry);
     void evict() noexcept;
-    // Records one scene-level setting change (environment, exposure, sky, fog, clouds, particles,
-    // weather or wind), merging into the open environment interaction's entry while it is the
-    // newest.
+    // Records one scene-level setting change (environment, exposure, sky, time of day, fog,
+    // clouds, particles, weather or wind), merging into the open environment interaction's entry
+    // while it is the newest.
     template <typename Value> void record_setting(const Value& before, const Value& after);
     bool replay(scene_io::Scene& current_scene, SelectionState& selection, bool undoing);
     // One entry. Adds the entity that it affected to `affected`: null when it left none.

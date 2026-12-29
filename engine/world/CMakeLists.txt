@@ -6,6 +6,7 @@ add_library(aurore_world STATIC
     src/camera_eligibility.cpp
     src/terrain.cpp
     src/vegetation.cpp
+    src/time_of_day.cpp
     src/weather.cpp
 )
 

@@ -54,10 +54,11 @@ RuntimeCopy copy_scene_for_play(scene_io::Scene& authored) {
     // Scene data like the environment (ADR-0033 section 6): the runtime copy renders with them.
     copy.scene->set_exposure(authored.exposure());
     copy.scene->set_sky(authored.sky());
-    copy.scene->set_fog(authored.fog());             // ADR-0034 section 7, the same scene data
-    copy.scene->set_wind(authored.wind());           // ADR-0037 section 5
-    copy.scene->set_clouds(authored.clouds());       // ADR-0055
-    copy.scene->set_particles(authored.particles()); // ADR-0056
+    copy.scene->set_time_of_day(authored.time_of_day()); // ADR-0059
+    copy.scene->set_fog(authored.fog());                 // ADR-0034 section 7, the same scene data
+    copy.scene->set_wind(authored.wind());               // ADR-0037 section 5
+    copy.scene->set_clouds(authored.clouds());           // ADR-0055
+    copy.scene->set_particles(authored.particles());     // ADR-0056
     copy.scene->set_weather(authored.weather());
     return copy;
 }

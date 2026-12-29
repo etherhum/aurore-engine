@@ -8,6 +8,7 @@
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "entity_name.hpp"
 
@@ -92,7 +93,8 @@ std::optional<core::Vec3> light_direction(const core::Mat4& world) noexcept {
     return -axis / length;
 }
 
-void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
+void collect_light_feed(ecs::Registry& registry, LightFeed& out,
+                        const std::optional<glm::quat>& sun_rotation) {
     out = LightFeed{};
 
     std::vector<Source> sources;
@@ -120,6 +122,13 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
         if (source.light.type == world::LightType::Directional) {
             if (out.directional == 0) {
                 out.sun_casts_shadows = source.light.cast_shadows;
+                if (sun_rotation.has_value()) {
+                    out.turned_sun = {.entity = source.entity, .rotation = *sun_rotation};
+                    const core::Vec3 direction = *sun_rotation * core::Vec3{0.0F, 0.0F, -1.0F};
+                    data.position_or_direction[0] = direction.x;
+                    data.position_or_direction[1] = direction.y;
+                    data.position_or_direction[2] = direction.z;
+                }
             }
             ++out.directional;
         } else if (source.light.type == world::LightType::Spot) {

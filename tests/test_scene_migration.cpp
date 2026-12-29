@@ -146,7 +146,7 @@ TEST_CASE("the version 1 to 2 migration scales the intensities and adds the defa
     CHECK(v1 == version_1_document());
 }
 
-TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 10",
+TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 11",
           "[scene][migration]") {
     nlohmann::json v2 = scene_io::migrate_scene_v1_to_v2(version_1_document());
     CHECK_THROWS_AS(scene_io::migrate_scene_v1_to_v2(v2), std::invalid_argument);
@@ -160,21 +160,23 @@ TEST_CASE("the migration refuses a document that is not version 1, and the chain
     const nlohmann::json v8 = scene_io::migrate_scene_v7_to_v8(v7);
     const nlohmann::json v9 = scene_io::migrate_scene_v8_to_v9(v8);
     const nlohmann::json v10 = scene_io::migrate_scene_v9_to_v10(v9);
-    CHECK(scene_io::migrate_scene_document(v10) == v10);
-    CHECK(scene_io::migrate_scene_document(v9) == v10);
-    CHECK(scene_io::migrate_scene_document(v8) == v10);
-    CHECK(scene_io::migrate_scene_document(v7) == v10);
-    CHECK(scene_io::migrate_scene_document(v6) == v10);
-    CHECK(scene_io::migrate_scene_document(v5) == v10);
-    CHECK(scene_io::migrate_scene_document(v4) == v10);
-    CHECK(scene_io::migrate_scene_document(v3) == v10);
-    CHECK(scene_io::migrate_scene_document(v2) == v10);
-    CHECK(scene_io::migrate_scene_document(version_1_document()) == v10);
-    CHECK(scene_io::kSceneFileVersion == 10);
+    const nlohmann::json v11 = scene_io::migrate_scene_v10_to_v11(v10);
+    CHECK(scene_io::migrate_scene_document(v11) == v11);
+    CHECK(scene_io::migrate_scene_document(v10) == v11);
+    CHECK(scene_io::migrate_scene_document(v9) == v11);
+    CHECK(scene_io::migrate_scene_document(v8) == v11);
+    CHECK(scene_io::migrate_scene_document(v7) == v11);
+    CHECK(scene_io::migrate_scene_document(v6) == v11);
+    CHECK(scene_io::migrate_scene_document(v5) == v11);
+    CHECK(scene_io::migrate_scene_document(v4) == v11);
+    CHECK(scene_io::migrate_scene_document(v3) == v11);
+    CHECK(scene_io::migrate_scene_document(v2) == v11);
+    CHECK(scene_io::migrate_scene_document(version_1_document()) == v11);
+    CHECK(scene_io::kSceneFileVersion == 11);
 
     for (const nlohmann::json& bad :
          {nlohmann::json{{"version", 0}, {"entities", nlohmann::json::array()}},
-          nlohmann::json{{"version", 11}, {"entities", nlohmann::json::array()}},
+          nlohmann::json{{"version", 12}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", "1"}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", 1.5}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"entities", nlohmann::json::array()}}, nlohmann::json::array()}) {
@@ -261,7 +263,7 @@ TEST_CASE("the lights of version 9 keep their values and take the defaults of th
     CHECK_THROWS_AS(scene_io::migrate_scene_v9_to_v10(expected), std::invalid_argument);
 }
 
-TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save as version 10",
+TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save as version 11",
           "[scene][migration][guid]") {
     const auto& directory = aurore::test::process_scratch_root();
     std::filesystem::create_directories(directory);
@@ -393,7 +395,7 @@ TEST_CASE("the exposure and the sky round-trip through the scene file", "[scene]
     REQUIRE(original.save(path));
     const nlohmann::json written = read_json(path);
     CHECK(written.at("version") == scene_io::kSceneFileVersion);
-    CHECK(written.at("exposure") == nlohmann::json{{"ev100", 12.25}});
+    CHECK(written.at("exposure").at("ev100") == 12.25);
     REQUIRE(written.contains("sky"));
     CHECK(written.at("sky").at("aerosol_density") == 2.5);
 
@@ -501,7 +503,8 @@ TEST_CASE("the repository scenes are saved at the current version and the defaul
         CAPTURE(name);
         const nlohmann::json root = read_json(scenes / name);
         CHECK(root.at("version") == scene_io::kSceneFileVersion);
-        CHECK(root.at("exposure") == nlohmann::json{{"ev100", 15.0}});
+        CHECK(root.at("exposure") ==
+              scene_io::exposure_settings_to_json(ExposureSettings{.ev100 = 15.0F}));
         CHECK_FALSE(root.contains("sky")); // the sky scene is T003's
         CHECK_FALSE(root.contains("fog")); // the fog scene is 0036:T003's
         Scene loaded;

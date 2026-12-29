@@ -1,6 +1,5 @@
 #include <aurore/core/light_units.hpp>
 #include <aurore/scene_io/scene_migration.hpp>
-#include <aurore/scene_io/sky_settings.hpp>
 #include <aurore/scene_io/wind_settings.hpp>
 
 #include <cmath>
@@ -99,7 +98,7 @@ nlohmann::json migrate_scene_v1_to_v2(nlohmann::json document) {
     }
     // A version 1 reader ignored any `sky` key, so a stray one must not turn the sky on now.
     document.erase("sky");
-    document["exposure"] = exposure_settings_to_json(world::ExposureSettings{});
+    document["exposure"] = {{"ev100", core::kDefaultEv100}};
     document["version"] = 2;
     return document;
 }
@@ -280,6 +279,23 @@ nlohmann::json migrate_scene_v9_to_v10(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v10_to_v11(nlohmann::json document) {
+    if (document_version(document) != 10) {
+        throw std::invalid_argument(
+            "scene migration: version 10 to 11 needs a version 10 document");
+    }
+    document.erase("time_of_day");
+    if (const auto exposure = document.find("exposure");
+        exposure != document.end() && exposure->is_object()) {
+        for (const char* key : {"adaptive", "min_ev100", "max_ev100", "compensation",
+                                "brighten_speed", "darken_speed"}) {
+            exposure->erase(key);
+        }
+    }
+    document["version"] = 11;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -313,6 +329,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     }
     if (document_version(document) == 9) {
         document = migrate_scene_v9_to_v10(std::move(document));
+    }
+    if (document_version(document) == 10) {
+        document = migrate_scene_v10_to_v11(std::move(document));
     }
     return document;
 }

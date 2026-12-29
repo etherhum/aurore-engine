@@ -83,6 +83,7 @@ add_executable(aurore_cpu_tests
     test_scene_save_load.cpp
     test_scene_save_commit.cpp
     test_scene_migration.cpp
+    test_time_of_day.cpp
     test_weather.cpp
     test_terrain.cpp
     test_terrain_collision.cpp
@@ -225,6 +226,7 @@ add_executable(aurore_cpu_tests
     test_editor_environment.cpp
     test_editor_sky.cpp
     test_editor_clouds.cpp
+    test_editor_time.cpp
     test_editor_weather.cpp
     test_editor_animation_preview.cpp
     test_editor_character_animation.cpp

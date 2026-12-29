@@ -14,6 +14,7 @@
 #include "kit/widgets.hpp"
 #include "particle_authoring.hpp"
 #include "sky_authoring.hpp"
+#include "time_authoring.hpp"
 #include "weather_authoring.hpp"
 
 namespace aurore::editor {
@@ -123,11 +124,39 @@ void draw_sky_section(scene_io::Scene& scene, EditHistory& history) {
     if (scene.sky().has_value()) {
         draw_setting_fields<world::SkySettings>(
             scene, history, [&] { return *scene.sky(); }, &set_scene_sky);
-        kit::hint("The sun is the first directional light: rotate it to move the "
-                  "sun.");
+        kit::hint(scene.time_of_day().has_value()
+                      ? "The time of day below moves the sun."
+                      : "The sun is the first directional light: rotate it to move the "
+                        "sun.");
         if (scene.environment().has_value()) {
             kit::hint("The computed sky replaces the environment above.");
         }
+    }
+}
+
+void draw_time_section(scene_io::Scene& scene, EditHistory& history, const ClockStatus& status) {
+    if (!kit::section("Time of day")) {
+        return;
+    }
+    const kit::Scope id = kit::ids("time");
+    bool on = scene.time_of_day().has_value();
+    if (kit::checkbox("Sun follows the hour", on)) {
+        enable_scene_time_of_day(scene, history, on);
+    }
+    kit::tooltip("Moves the first directional light, the sun, across the sky.");
+    if (!scene.time_of_day().has_value()) {
+        return;
+    }
+    draw_setting_fields<world::TimeOfDay>(
+        scene, history, [&] { return *scene.time_of_day(); }, &set_scene_time_of_day);
+    kit::hint(status.play_hour.has_value()
+                  ? "It is " + hour_text(*status.play_hour) + " in Play, which started at " +
+                        hour_text(scene.time_of_day()->hour) + "."
+                  : "It is " + hour_text(scene.time_of_day()->hour) + ".");
+    if (!status.has_sun) {
+        kit::hint("The scene has no directional light to be the sun.");
+    } else if (!scene.sky().has_value()) {
+        kit::hint("Turn on the computed sky to see the sky change too.");
     }
 }
 
