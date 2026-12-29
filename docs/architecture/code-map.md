@@ -38,7 +38,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 253 | 3k |
-| `lighting` | core, gpu_layouts, rhi, render_graph | 13 | 2984 | 42k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 15 | 3108 | 43k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2543 | 26k |
@@ -47,7 +47,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1779 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 25 | 3990 | 48k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 64 | 11511 | 155k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 64 | 11587 | 156k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | animation, ecs, world, physics, input | 12 | 1665 | 20k |
@@ -58,11 +58,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 213 | 30568 | 368k |
+| `editor/` | 213 | 30582 | 368k |
 | `tools/` | 38 | 4181 | 48k |
-| `samples/` | 6 | 1944 | 27k |
-| `tests/` | 259 | 80335 | 1020k |
-| `shaders/` | 103 | 8085 | 106k |
+| `samples/` | 6 | 2004 | 28k |
+| `tests/` | 260 | 80621 | 1024k |
+| `shaders/` | 104 | 8394 | 110k |
 
 ### Most-included project headers
 
@@ -89,14 +89,14 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2200 |
+| `editor/editor_app.cpp` | 2205 |
 | `editor/edit_history.cpp` | 1371 |
 | `engine/residency/src/residency_manager.cpp` | 1207 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 1102 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |
 | `engine/render_graph/src/render_graph.cpp` | 877 |
+| `samples/atmosphere_check/main.cpp` | 837 |
 | `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
-| `samples/atmosphere_check/main.cpp` | 777 |
 | `engine/rhi/vulkan/src/vulkan_device.cpp` | 766 |
 | `engine/scene_io/src/scene.cpp` | 753 |
 | `engine/world/src/fields.cpp` | 729 |
