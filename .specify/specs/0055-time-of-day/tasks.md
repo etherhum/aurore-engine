@@ -22,6 +22,7 @@ Status: APPROVED
   Validation: M with -L world, -L scene_io and -L editor, MG, U, P.
   Evidence: 2026-12-29 at `8cfa2806`, macos-debug on the M2 Pro: the 1127 tests of world, scene_io and editor pass. `golden compare`, twenty-two cases one at a time: grass 144, grass_low 125, foliage 2 and particles_rain 3 pixels, inside their Mac limits (KI-0029), the others identical; it passes with shader validation too. Every log has validation on and only the known import warnings.
   Editor on a copy of `sky_scene`, through the CLI, clean logs: hours from 6:30 to 17:42 move sun and shadows; undo gives back the authored image exactly; an hour of 99 is refused with its cause; Play goes from 16:00 to 17:47 and Stop brings 16:00 back; save and load keep the values; the sun's rotation is locked with the reason and has no handles.
+  `9c258e7f` changes two expressions that the Windows compilers refused. The 1127 tests pass again; the images and the editor session were not repeated.
   Not run: a drag of the slider by hand (one undo step per drag is a test), a scene with both weather and time in Play (both read the same clock), Windows (CI builds and tests it, without a GPU).
   PR: https://github.com/etherhum/aurore-engine/pull/120
 
