@@ -26,7 +26,7 @@ Status: APPROVED
   Not run: a drag of the slider by hand (one undo step per drag is a test), a scene with both weather and time in Play (both read the same clock), Windows (CI builds and tests it, without a GPU).
   PR: https://github.com/etherhum/aurore-engine/pull/120
 
-- [ ] T002 — Bring out the moon and the stars.
+- [~] T002 — Bring out the moon and the stars.
   Weight: heavy
   Host: mac
   Depends on: T001
