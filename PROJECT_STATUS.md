@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0055-time-of-day
 - Task: 0055:T002
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0055-t002-moon-and-stars
 - Integration base: dd62b6039d4204f823ba8fe3f15fd614c26331df
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0055:T002 (Bring out the moon and the stars) [Host: mac] on branch `feature/0055-t002-moon-and-stars`.
+- Resume: Run `/next`: deliver 0055:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0055-t002-moon-and-stars`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0055:T002 (Bring out the moon and the stars) [Host: mac] on branch `feature/0055-t002-moon-and-stars`.
+**Only allowed action:** `/next` — deliver 0055:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0055-t002-moon-and-stars`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

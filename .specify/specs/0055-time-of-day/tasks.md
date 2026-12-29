@@ -26,7 +26,7 @@ Status: APPROVED
   Not run: a drag of the slider by hand (one undo step per drag is a test), a scene with both weather and time in Play (both read the same clock), Windows (CI builds and tests it, without a GPU).
   PR: https://github.com/etherhum/aurore-engine/pull/120
 
-- [~] T002 — Bring out the moon and the stars.
+- [x] T002 — Bring out the moon and the stars.
   Weight: heavy
   Host: mac
   Depends on: T001
@@ -35,8 +35,10 @@ Status: APPROVED
   Read: shaders/atmosphere_common.slang, shaders/atmosphere_sky_view.comp.slang, shaders/environment_background.frag.slang, engine/scene_renderer/src/features/atmosphere_feature.cpp, engine/scene_renderer/src/scene_logic.cpp (couple_sun_to_atmosphere), shaders/cloud_light.slang, tests/test_atmosphere.cpp.
   Acceptance: At night the moon lights the ground, clouds and fog and casts shadows. Stars show in a clear sky, vanish by day and behind clouds, and do not flicker while the camera turns. In steps of one minute from 17:00 to 7:00 no frame differs from the last by a visible jump. Scenes without a clock change no pixel.
   Validation: M with -L lighting, -L scene_renderer and -L gpu_layouts, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-29, macos-debug on the M2 Pro. At `ea902413`: lighting 304 and scene_renderer 306 tests and `atmosphere_check` with a new dusk case pass; gpu_layouts with shader_system (179) and editor with world (1082) passed at `d12b3c45`, whose shaders are the same. `golden compare` at `d12b3c45`, twenty-two cases one at a time: grass 144, grass_low 125, foliage 2 and particles_rain 3 pixels, as before this task (KI-0029), the others identical; it passes with shader validation too. Logs are clean.
+  Editor (Release) on copies of `vegetation_scene` and `cloud_scene`: moonlit ground, fog, clouds and shadows, the disc with its phase, stars behind clouds. Every minute from 17:00 to 7:00 in two directions at fixed exposures: no step stands out from its neighbours. The largest, 60 of 255 levels in one tile of 1/18 of the height, is the fog in front of the rising sun, which brightens over some five minutes. While the camera turns by 16 pixels the light of 145 stars varies by 2.4% (median), their brightest pixel by 34%.
+  Limits: with the sun some 9 degrees down the half floats of the scattering lookup lose up to 14% of a channel. A jump of the hour from day to night stays white for seconds at a night's exposure, which the fog's history explains (KI-0034, T003). Not run: Windows (T006).
+  PR: https://github.com/etherhum/aurore-engine/pull/121
 
 - [ ] T003 — Keep light and shadow steady while the sun moves.
   Weight: heavy
