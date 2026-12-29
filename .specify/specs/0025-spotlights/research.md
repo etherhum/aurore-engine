@@ -39,3 +39,19 @@
 - **Shadows of the plants** need one more culling view for each map. The forest already takes 16 ms on the M2 Pro.
 - **A rounding change** in the shared falloff would change golden cases, as in 0053:T010. The point lights must keep their pixels.
 - **KI-0018:** a negative Z scale turns a light round. Spots share this rule with the sun and with their marker, so what is drawn and what is lit agree.
+
+## On Windows (T007)
+
+2026-12-29, RX 7900 XTX, Windows 11, `msvc-release`, 1920x1080, High, in the yard of `spotlight_scene.json` with its three spots replaced by a grid of spots of 80 degrees, 3.4 m high.
+Median GPU time of a frame in ms over 321 frames, two runs each, which differ by 0.001 ms at most. A temporary patch logged the times and presented without waiting for the display. The GPU clock was not fixed.
+
+| Spots | Without shadows | With shadows | With shadows, in Play with the character moving |
+| --- | --- | --- | --- |
+| 0 | 0.42 | - | - |
+| 4 | 0.43 | 0.46 | 0.47 |
+| 16 (four have a shadow) | 0.47 | 0.50 | 0.52 |
+
+- **The scene as committed**, three spots with shadows: 0.45 ms at rest and 0.46 ms in Play. Play has another view, so its column does not compare exactly with the others.
+- **Drawing the maps again** takes 0.004 to 0.02 ms for this character. At rest none is drawn.
+- The Mac's times are in [mac-frame-times.md](../../../docs/performance/mac-frame-times.md#spots). Its grid and view are not the same to the centimeter.
+- **Worst FLIP tile** of the Windows images against the Mac set (limit 0.075): `spot_beam` 0.051, `spot_edge` 0.034, `spot_character` 0.028.

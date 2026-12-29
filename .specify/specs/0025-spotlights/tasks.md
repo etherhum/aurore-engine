@@ -97,7 +97,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Limits: the Windows references wait for T007. A dark scene with fog opens grey for a second and a half (KI-0034, older than this task), so the new still cases capture frame 150. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/116
 
-- [ ] T007 — Prove it on Windows.
+- [~] T007 — Prove it on Windows.
   Weight: heavy
   Host: windows
   Depends on: T006
