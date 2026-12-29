@@ -660,7 +660,7 @@ Bundle (COMPLETE 2026-12-01): `.specify/specs/0024-hdr-skylight/` (spec R1-R10, 
 
 ### M23 / Phase 8c — Spotlights (feature 0025)
 
-- [ ] F2501 — Cone lights with a soft edge, placed and edited in the editor and
+- [x] F2501 — Cone lights with a soft edge, placed and edited in the editor and
       saved with the scene: on surfaces, in the fog and on particles, with
       shadows for up to four at a time.
 
