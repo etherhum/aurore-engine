@@ -142,21 +142,20 @@
   },
   "spot_beam": {
     "scene": "spotlight_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "windows_pending": "0025:T007", "frame": 150,
+    "frame": 150,
     "commands": [
       {"name":"camera.set","args":{"target":[2,1.2,-3],"distance":8,"yaw":-0.6,"pitch":0.3}}
     ]
   },
   "spot_edge": {
     "scene": "spotlight_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "windows_pending": "0025:T007", "frame": 150,
+    "frame": 150,
     "commands": [
       {"name":"camera.set","args":{"target":[-5.3,0.7,-5.5],"distance":5.5,"yaw":0.3,"pitch":0.45}}
     ]
   },
   "spot_character": {
     "scene": "spotlight_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
-    "windows_pending": "0025:T007",
     "commands": [],
     "play": [
       {"frames": 10},

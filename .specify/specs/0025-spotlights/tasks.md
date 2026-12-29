@@ -97,7 +97,7 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Limits: the Windows references wait for T007. A dark scene with fog opens grey for a second and a half (KI-0034, older than this task), so the new still cases capture frame 150. Not run locally: Windows, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/116
 
-- [ ] T007 — Prove it on Windows.
+- [x] T007 — Prove it on Windows.
   Weight: heavy
   Host: windows
   Depends on: T006
@@ -106,8 +106,10 @@ The six tasks of the draft of 2026-12-01 never ran. This ledger replaces them an
   Read: ADR-0052, tests/golden/suite.json.
   Acceptance: The nineteen cases change no pixel. The new ones stay under the FLIP limit and the human accepts them. Vulkan validation is clean.
   Validation: G, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-29 at 32bbf98 on the RX 7900 XTX, Windows 11, msvc-debug. The nineteen earlier cases change no pixel. The three new ones gave the same bytes in three runs; worst FLIP tile against the Mac set (limit 0.075): beam 0.051, edge 0.034, character 0.028. The human saw them beside the Mac ones with the frame times: "Accept and deliver". 1,166 of 1,166 tests with -L lighting, scene_renderer, gpu_layouts, shader_system and editor, the hidden [gpu] cases (47, 2 and 2) and the 16 `[cli]` cases pass. No log has a Vulkan validation message.
+  Live, on a copy of the spotlight scene: a spot created, turned, narrowed and made brighter in the fog looked as expected. An inner angle above the outer one was refused, undo and redo worked, and save, load, Play and Stop kept every value. With a fifth shadowed spot the editor named `Soft Lamp`. The commands went through the editor's CLI, not the mouse.
+  Times on msvc-release at High, 1920x1080: 0.42 ms with no spot, 0.43 and 0.46 with 4 without and with shadows, 0.47 and 0.50 with 16 (research.md). No fix was needed. Not run: clang-tidy and the sanitizers, which CI checks.
+  PR: https://github.com/etherhum/aurore-engine/pull/117
 
 - [ ] T008 — Converge M23.
   Weight: heavy

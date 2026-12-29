@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M23
 - Feature: 0025-spotlights
-- Task: 0025:T006
-- Execution host: mac
+- Task: 0025:T007
+- Execution host: windows
 - Phase: publication
-- Branch: feature/0025-t006-spotlight-scene
-- Integration base: 2950e2f16581e242277d32e7e56b58159d38952c
+- Branch: feature/0025-t007-windows-spotlights
+- Integration base: 0780b4880f4448b5ffb5f0dac3820207e332651d
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0025:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t006-spotlight-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0025:T007's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0025-t007-windows-spotlights`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0025:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0025-t006-spotlight-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0025:T007's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0025-t007-windows-spotlights`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
