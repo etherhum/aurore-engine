@@ -15,7 +15,7 @@ import layouts.lighting;
 import layouts.shadows;
 
 struct FrameResources {
-    StructuredBuffer<LightData> lights; // [0] is the sun, whose intensity is 0 without one
+    StructuredBuffer<LightData> lights; // [0] is the sun, or the moon at night, whose intensity is 0 without one
     StructuredBuffer<ClusterLightRange> cluster_ranges;
     StructuredBuffer<uint> light_indices; // the slices cluster_ranges names
 
@@ -38,7 +38,7 @@ struct FrameResources {
     StructuredBuffer<AtmosphereParams> atmosphere; // one record
     Texture2D<float4> atmosphere_transmittance;
     Texture2D<float4> atmosphere_multi_scattering;
-    Texture2D<float4> atmosphere_sky_view;
+    Texture2DArray<float4> atmosphere_sky_view; // one layer per source of the sky's light
     Texture3D<float4> atmosphere_aerial_perspective;
 
     StructuredBuffer<FogParams> fog; // one record

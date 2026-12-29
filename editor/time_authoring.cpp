@@ -45,6 +45,11 @@ std::optional<double> scene_hour(const scene_io::Scene& scene,
                             : std::nullopt;
 }
 
+lighting::NightSky night_sky_at(const world::TimeOfDay& time, double hour) noexcept {
+    return {.to_moon = world::direction_to_moon(time, hour),
+            .stars = world::sun_rotation(time, hour)};
+}
+
 std::string hour_text(double hour) {
     // A little more than the noise of a float, so that 18.4 h is 18:24.
     constexpr double kNoise = 1.0e-4;

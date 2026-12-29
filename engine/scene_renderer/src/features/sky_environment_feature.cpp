@@ -35,6 +35,23 @@ constexpr std::uint32_t kFacesPerStep = 2; // of level 1
     return cube_levels(mip, 1);
 }
 
+// The rows of the frame that wrote the sky view.
+[[nodiscard]] gpu_layouts::SkyCubePushConstants
+sky_cube_push(const lighting::AtmosphereParams& sky) noexcept {
+    gpu_layouts::SkyCubePushConstants push{};
+    push.face_size = kSourceFace;
+    push.bottom_radius = sky.bottom_radius;
+    push.source_count = (sky.flags & lighting::kAtmosphereFlagNight) != 0 ? 2 : 1;
+    for (int c = 0; c < 3; ++c) {
+        push.camera_position[c] = sky.camera_position[c];
+        push.sun_direction[c] = sky.sun_direction[c];
+        push.sun_illuminance[c] = sky.sun_illuminance[c] / sky.sun_lookup_scale;
+        push.other_direction[c] = sky.other_direction[c];
+        push.other_illuminance[c] = sky.other_illuminance[c] / sky.other_lookup_scale;
+    }
+    return push;
+}
+
 // A square image, or a cube with six layers, that compute passes write.
 [[nodiscard]] PersistentImage create_cube_or_lookup(rhi::Device& device, std::uint32_t edge,
                                                     std::uint32_t mips, std::uint32_t layers,
@@ -394,16 +411,7 @@ void SkyEnvironmentFeature::add_source_passes(rg::RenderGraph& graph, FrameTextu
                     .execute = [this, sky_view = atmosphere.sky_view()](rhi::CommandList& cmd) {
                         record([&] {
                             const lighting::AtmosphereParams& sky = environments_[building_].sky;
-                            const gpu_layouts::SkyCubePushConstants push{
-                                .camera_position = {sky.camera_position[0], sky.camera_position[1],
-                                                    sky.camera_position[2]},
-                                .face_size = kSourceFace,
-                                .sun_direction = {sky.sun_direction[0], sky.sun_direction[1],
-                                                  sky.sun_direction[2]},
-                                .bottom_radius = sky.bottom_radius,
-                                .sun_illuminance = {sky.sun_illuminance[0], sky.sun_illuminance[1],
-                                                    sky.sun_illuminance[2]},
-                                ._pad0 = 0.0F};
+                            const gpu_layouts::SkyCubePushConstants push = sky_cube_push(sky);
                             const rhi::PipelineHandle pipeline = sky_cube_pipeline_.get();
                             cmd.bind_pipeline(pipeline);
                             cmd.bind_group(pipeline, "pass",

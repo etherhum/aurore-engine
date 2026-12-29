@@ -64,6 +64,8 @@ inline constexpr float kAtmosphereKilometresPerSceneUnit = 0.001F;
 // the bound aerial-perspective volume has been written and the lit shader applies it.
 using gpu_layouts::kAtmosphereFlagAerialPerspective;
 using gpu_layouts::kAtmosphereFlagHasAtmosphere;
+using gpu_layouts::kAtmosphereFlagMoonIsKey;
+using gpu_layouts::kAtmosphereFlagNight;
 
 // The authored atmosphere (the version 2 scene's `sky` entry, ADR-0033 section 6): every other
 // coefficient is the Earth default.
@@ -81,7 +83,7 @@ struct AtmosphereSettings {
 [[nodiscard]] const char* atmosphere_settings_error(const AtmosphereSettings& settings) noexcept;
 
 // The atmosphere parameter record, defined in shaders/layouts/atmosphere.slang.
-// The frame's sun and camera rows are written by couple_sun_to_atmosphere in the scene renderer.
+// The frame's light and camera rows are written by couple_sun_to_atmosphere in the scene renderer.
 using gpu_layouts::AtmosphereParams;
 
 // The Earth defaults of ADR-0033 section 1 with `settings` applied (Mie scattering and extinction
@@ -147,7 +149,10 @@ reference_transmittance_texel(const AtmosphereParams& params, std::uint32_t x, s
                               std::uint32_t steps = kAtmosphereTransmittanceSteps) noexcept;
 
 // Transmittance toward the sun from a point at radius r with sun zenith cosine mu_s, zero when the
-// planet hides the sun (the ray meets the ground).
+// planet hides the sun (the ray meets the ground). With kAtmosphereFlagNight it fades to that over
+// kSettingSine (a sine above the horizon, two degrees), so that a sun that moves does not leave all
+// points at one height at once.
+inline constexpr float kSettingSine = 0.035F;
 [[nodiscard]] glm::vec3 reference_sun_transmittance(const AtmosphereParams& params, float r,
                                                     float mu_s, std::uint32_t steps) noexcept;
 
@@ -225,11 +230,13 @@ struct SkyViewDirection {
 // The sky-view lookup's texel (x, y) as the GPU pass computes it, for the camera and sun rows of
 // `params` (the sun's illuminance is ignored: the texel is per unit illuminance): the texel's view
 // direction marched from the camera with integrate_reference_scattering in `steps` steps (the GPU
-// reads its transmittance and multiple-scattering lookups where this computes them).
-[[nodiscard]] glm::vec3
-reference_sky_view_texel(const AtmosphereParams& params, std::uint32_t x, std::uint32_t y,
-                         std::uint32_t steps, std::uint32_t transmittance_steps,
-                         const MultiScatteringTable* multi_scattering) noexcept;
+// reads its transmittance and multiple-scattering lookups where this computes them). `source` 1 is
+// the texel of the second layer, for the record's other source, and both have their lookup scale.
+[[nodiscard]] glm::vec3 reference_sky_view_texel(const AtmosphereParams& params, std::uint32_t x,
+                                                 std::uint32_t y, std::uint32_t steps,
+                                                 std::uint32_t transmittance_steps,
+                                                 const MultiScatteringTable* multi_scattering,
+                                                 std::uint32_t source = 0) noexcept;
 
 // The aerial-perspective volume's distance mapping (0035:T002a; shared with
 // atmosphere_common.slang): slice coordinate w in [0, 1] lies at kAtmosphereAerialPerspectiveRange
@@ -250,7 +257,8 @@ reference_sky_view_texel(const AtmosphereParams& params, std::uint32_t x, std::u
 // `multi_scattering` when it is not null) and the mean transmittance at each slice's distance,
 // kAtmosphereAerialPerspectiveStepsPerSlice uniform steps per slice. The march ignores the
 // planet's ground (the scene's geometry ends the ray; below the ground the medium and the lookups
-// are taken at the ground) and stops at the top of the atmosphere.
+// are taken at the ground) and stops at the top of the atmosphere. With kAtmosphereFlagNight it
+// adds up both sources, over the record's haze_illuminance.
 [[nodiscard]] std::vector<glm::vec4>
 reference_aerial_perspective_column(const AtmosphereParams& params, const glm::vec3& direction,
                                     std::uint32_t transmittance_steps,

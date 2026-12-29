@@ -11,6 +11,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <iterator>
 #include <numbers>
+#include <utility>
 
 namespace aurore::scene_renderer {
 
@@ -139,14 +140,22 @@ LightSet prepare_lights(std::span<const lighting::LightData> input) {
 
 bool same_sky_lighting(const lighting::AtmosphereParams& built,
                        const lighting::AtmosphereParams& wanted) noexcept {
+    constexpr std::uint32_t kLights =
+        lighting::kAtmosphereFlagNight | lighting::kAtmosphereFlagMoonIsKey;
+    const auto same = [](const float (&a)[3], const float (&b)[3]) {
+        return std::ranges::equal(a, b);
+    };
     return lighting::same_atmosphere_medium(built, wanted) &&
-           std::equal(std::begin(built.sun_direction), std::end(built.sun_direction),
-                      std::begin(wanted.sun_direction)) &&
-           std::equal(std::begin(built.sun_illuminance), std::end(built.sun_illuminance),
-                      std::begin(wanted.sun_illuminance));
+           (built.flags & kLights) == (wanted.flags & kLights) &&
+           same(built.sun_direction, wanted.sun_direction) &&
+           same(built.sun_illuminance, wanted.sun_illuminance) &&
+           same(built.other_direction, wanted.other_direction) &&
+           same(built.other_illuminance, wanted.other_illuminance);
 }
+
 core::Vec3 couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams& params,
-                                    const core::Vec3& camera_position) noexcept {
+                                    const core::Vec3& camera_position,
+                                    const lighting::NightSky* night) noexcept {
     const auto store = [](float (&out)[3], const core::Vec3& value) {
         out[0] = value.x;
         out[1] = value.y;
@@ -155,9 +164,10 @@ core::Vec3 couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams
     const core::Vec3 camera = lighting::atmosphere_camera_position(params, camera_position);
     store(params.camera_position, camera);
 
-    core::Vec3 to_sun{0.0F, 1.0F, 0.0F};
+    core::Vec3 to_key{0.0F, 1.0F, 0.0F};
     core::Vec3 illuminance{0.0F};
     core::Vec3 transmittance{0.0F};
+    core::Vec3 haze{0.0F};
     lighting::LightData* sun =
         lights.has_sun && !lights.lights.empty() ? &lights.lights[0] : nullptr;
     if (sun != nullptr) {
@@ -165,16 +175,50 @@ core::Vec3 couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams
                                    sun->position_or_direction[2]};
         const float length = glm::length(direction);
         if (std::isfinite(length) && length > 0.0F) {
-            to_sun = -direction / length;
+            to_key = -direction / length;
             illuminance = core::Vec3{sun->color[0], sun->color[1], sun->color[2]} * sun->intensity;
-            transmittance = lighting::sun_transmittance_at(params, camera, to_sun);
+            haze = illuminance;
+            if (night != nullptr) {
+                const core::Vec3 to_sun = to_key;
+                const auto elevation = [](const core::Vec3& toward) {
+                    return glm::degrees(std::asin(std::clamp(toward.y, -1.0F, 1.0F)));
+                };
+                const float moon = lighting::moon_illuminance(to_sun, night->to_moon);
+                const bool moon_is_key = elevation(to_sun) < lighting::kMoonKeyElevation;
+                core::Vec3 to_other = night->to_moon;
+                core::Vec3 other = illuminance * moon;
+                params.flags |= lighting::kAtmosphereFlagNight;
+                if (moon_is_key) {
+                    std::swap(to_key, to_other);
+                    std::swap(illuminance, other);
+                    params.flags |= lighting::kAtmosphereFlagMoonIsKey;
+                    params.key_strength = lighting::moon_strength(elevation(to_sun));
+                    store(sun->position_or_direction, -to_key);
+                    sun->intensity *= moon;
+                }
+                params.sun_lookup_scale = lighting::sky_lookup_scale(elevation(to_key));
+                params.other_lookup_scale = lighting::sky_lookup_scale(elevation(to_other));
+                const core::Vec3 share = glm::max(illuminance / params.sun_lookup_scale,
+                                                  other / params.other_lookup_scale);
+                haze = core::Vec3{std::max({share.x, share.y, share.z})};
+                store(params.other_direction, to_other);
+                store(params.other_illuminance, other);
+                const glm::quat& stars = night->stars;
+                params.stars[0] = stars.x;
+                params.stars[1] = stars.y;
+                params.stars[2] = stars.z;
+                params.stars[3] = stars.w;
+            }
+            transmittance =
+                lighting::sun_transmittance_at(params, camera, to_key) * params.key_strength;
             for (int c = 0; c < 3; ++c) {
                 sun->color[c] *= transmittance[c];
             }
         }
     }
-    store(params.sun_direction, to_sun);
+    store(params.sun_direction, to_key);
     store(params.sun_illuminance, illuminance);
+    store(params.haze_illuminance, haze);
     return transmittance;
 }
 

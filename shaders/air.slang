@@ -73,7 +73,7 @@ float3 apply_aerial_perspective(AirView view, float3 color, float2 uv, float3 wo
     const float4 haze = frame.atmosphere_aerial_perspective.SampleLevel(
         frame.linear_clamp, float3(uv, clamp(w, first, 1.0 - first)), 0.0);
     const float transmittance = lerp(1.0, haze.a, weight);
-    const float3 inscattering = haze.rgb * params.sun_illuminance * weight;
+    const float3 inscattering = haze.rgb * params.haze_illuminance * weight;
     return color * transmittance + inscattering * exposure;
 }
 

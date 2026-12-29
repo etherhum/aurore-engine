@@ -11,6 +11,8 @@
 // from the settings-dependent lookups (in ComputeShaderReadOnly while this runs). Everything is in
 // the pass block. Mirrors
 // lighting::reference_aerial_perspective_column (the CPU oracle).
+//
+// With a moon (ADR-0059) the light of both sources is added up, over the record's haze_illuminance.
 import layouts.atmosphere;
 #include "atmosphere_common.slang"
 
@@ -34,7 +36,25 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     }
     const float2 uv = transmittance_lookup_uv(params, r, mu_s,
                                               float2(pc.transmittance_width, pc.transmittance_height));
-    return pass.transmittance.SampleLevel(pass.linear_clamp, uv, 0.0).rgb;
+    float3 transmittance = pass.transmittance.SampleLevel(pass.linear_clamp, uv, 0.0).rgb;
+    if ((params.flags & kAtmosphereFlagNight) != 0u) {
+        transmittance *= setting_strength(params, r, mu_s);
+    }
+    return transmittance;
+}
+
+// The light that a point sends to the camera, per unit length and illuminance of a source with zenith
+// cosine `mu` there, `multi` of it scattered more than once.
+float3 scattered_light(AtmosphereParams params, AtmosphereMedium medium, float r, float altitude,
+                       float mu, float phase_rayleigh, float phase_mie, float3 multi) {
+    return (medium.rayleigh_scattering * phase_rayleigh + medium.mie_scattering * phase_mie) *
+               sun_transmittance(params, r, mu) +
+           medium.scattering * multi;
+}
+
+float3 multi_scattering_at_night(AtmosphereParams params, float mu, float altitude) {
+    return sample_multi_scattering_at_night(pass.multi_scattering, pass.linear_clamp, params, mu,
+                                            altitude, pc.multi_scattering_size);
 }
 
 [shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
@@ -45,11 +65,16 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     const float2 ndc = (float2(id.xy) + 0.5) / float(pc.size) * 2.0 - 1.0;
     const float3 direction = normalize(pc.forward.xyz + ndc.x * pc.right_scaled.xyz - ndc.y * pc.up_scaled.xyz);
     const float3 origin = params.camera_position;
-    const float3 sun = params.sun_direction;
     const float limit = max(ray_sphere_nearest(origin, direction, params.top_radius), 0.0);
+    const float3 sun = params.sun_direction;
     const float cos_theta = dot(direction, sun);
     const float phase_rayleigh = rayleigh_phase(cos_theta);
     const float phase_mie = cornette_shanks_phase(params.mie_phase_g, cos_theta);
+    const bool night = (params.flags & kAtmosphereFlagNight) != 0u;
+    const float3 other = params.other_direction;
+    const float other_cos_theta = dot(direction, other);
+    const float other_phase_rayleigh = rayleigh_phase(other_cos_theta);
+    const float other_phase_mie = cornette_shanks_phase(params.mie_phase_g, other_cos_theta);
 
     float3 luminance = float3(0.0, 0.0, 0.0);
     float3 throughput = float3(1.0, 1.0, 1.0);
@@ -65,16 +90,24 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
             const float altitude = r - params.bottom_radius;
             const AtmosphereMedium medium = sample_atmosphere_medium(params, altitude);
             const float mu = dot(normalize(p), sun);
-            const float3 multi = pass.multi_scattering
-                                     .SampleLevel(pass.linear_clamp,
-                                                  multi_scattering_lookup_uv(
-                                                      params, mu, altitude, pc.multi_scattering_size),
-                                                  0.0)
-                                     .rgb;
-            const float3 source =
-                (medium.rayleigh_scattering * phase_rayleigh + medium.mie_scattering * phase_mie) *
-                    sun_transmittance(params, r, mu) +
-                medium.scattering * multi;
+            float3 source;
+            if (night) {
+                const float other_mu = dot(normalize(p), other);
+                source = (scattered_light(params, medium, r, altitude, mu, phase_rayleigh, phase_mie,
+                                          multi_scattering_at_night(params, mu, altitude)) *
+                              params.sun_illuminance +
+                          scattered_light(params, medium, r, altitude, other_mu, other_phase_rayleigh,
+                                          other_phase_mie,
+                                          multi_scattering_at_night(params, other_mu, altitude)) *
+                              params.other_illuminance) /
+                         max(params.haze_illuminance, 1e-20);
+            } else {
+                const float2 uv =
+                    multi_scattering_lookup_uv(params, mu, altitude, pc.multi_scattering_size);
+                source = scattered_light(
+                    params, medium, r, altitude, mu, phase_rayleigh, phase_mie,
+                    pass.multi_scattering.SampleLevel(pass.linear_clamp, uv, 0.0).rgb);
+            }
             const float3 segment = exp(-medium.extinction * dt);
             luminance += throughput * segment_integral(source, medium.extinction, segment, dt);
             throughput *= segment;

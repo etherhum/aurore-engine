@@ -5,6 +5,7 @@ add_library(aurore_lighting STATIC
     src/environment.cpp
     src/light_culling.cpp
     src/light_data.cpp
+    src/night_sky.cpp
 )
 
 target_include_directories(aurore_lighting

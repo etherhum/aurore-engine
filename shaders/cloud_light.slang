@@ -25,7 +25,7 @@ static const float kManyExtinction = 0.12;
 static const float kManyWeight = 2.8;
 static const float kSkyWeight = 1.0;
 
-// The sun's transmittance through the atmosphere at a point `offset` from the camera.
+// The key light's transmittance through the atmosphere at a point `offset` from the camera.
 float3 sun_through_air(AtmosphereParams params, float3 offset, float altitude, float radius) {
     const float r = params.bottom_radius +
                     max(altitude * kAtmosphereKilometresPerSceneUnit, kAtmosphereGroundOffset);
@@ -37,10 +37,15 @@ float3 sun_through_air(AtmosphereParams params, float3 offset, float altitude, f
     uint width;
     uint height;
     frame.atmosphere_transmittance.GetDimensions(width, height);
-    return frame.atmosphere_transmittance
-        .SampleLevel(frame.linear_clamp,
-                     transmittance_lookup_uv(params, r, mu, float2(width, height)), 0.0)
-        .rgb;
+    float3 transmittance =
+        frame.atmosphere_transmittance
+            .SampleLevel(frame.linear_clamp,
+                         transmittance_lookup_uv(params, r, mu, float2(width, height)), 0.0)
+            .rgb;
+    if ((params.flags & kAtmosphereFlagNight) != 0u) {
+        transmittance *= params.key_strength * setting_strength(params, r, mu);
+    }
+    return transmittance;
 }
 
 // What does not change along a ray.

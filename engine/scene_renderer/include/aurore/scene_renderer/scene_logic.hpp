@@ -13,6 +13,7 @@
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/light_data.hpp>
+#include <aurore/lighting/night_sky.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/scene_renderer/quality.hpp>
@@ -197,15 +198,22 @@ struct LightSet {
 // light, the sky and the sun disc change together, and a sun below the horizon casts nothing.
 // Without a sun (or with a zero-length direction) the record's sun points straight up with zero
 // illuminance, the lights are untouched and the result is zero.
-[[nodiscard]] core::Vec3 couple_sun_to_atmosphere(LightSet& lights,
-                                                  lighting::AtmosphereParams& params,
-                                                  const core::Vec3& camera_position) noexcept;
+//
+// With a `night` (ADR-0059 Decision 3) the sky takes the light of the sun and of the moon. The key
+// light, which is the first row of the record and lights[0], is the sun until it stands
+// lighting::kMoonKeyElevation, and then the moon: the sun's light with the moon's direction and
+// strength. Each fades at the horizon, so that neither is seen to come or go. Without a sun there
+// is no night either.
+[[nodiscard]] core::Vec3
+couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams& params,
+                         const core::Vec3& camera_position,
+                         const lighting::NightSky* night = nullptr) noexcept;
 
 // Whether a sky environment built from a sky view written with the record `built` still lights a
 // frame whose record is `wanted` (ADR-0033 section 4, 0035:T002b): the same medium
-// (lighting::same_atmosphere_medium), sun direction and sun illuminance. The camera and the
-// per-frame flags are ignored: the environment is rebuilt when the sun or the settings change, not
-// when the camera moves.
+// (lighting::same_atmosphere_medium), direction and illuminance of the sun, and of the moon. The
+// camera and the per-frame flags are ignored: the environment is rebuilt when the sun or the
+// settings change, not when the camera moves.
 [[nodiscard]] bool same_sky_lighting(const lighting::AtmosphereParams& built,
                                      const lighting::AtmosphereParams& wanted) noexcept;
 // The sun's shadow distance (ADR-0036 section 3, 0037:T003d): the cascades cover [near, this]

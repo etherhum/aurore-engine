@@ -2084,6 +2084,10 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             error_draw_material_, air.wind,
             editor::GrassFrame{.material = grass_draw_material_, .pushers = grass_pushers});
         particles.restart = std::exchange(restart_particles_, false);
+        const std::optional<aurore::lighting::NightSky> night =
+            hour.has_value()
+                ? std::optional(editor::night_sky_at(*editor_scene_->time_of_day(), *hour))
+                : std::nullopt;
         renderer_->begin_frame(scene_renderer::FrameInput{
             .camera = render_camera,
             .render_width = static_cast<std::uint32_t>(view_panel_->width()),
@@ -2103,6 +2107,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             .environment = environment_frame,
             .ev100 = editor_scene_->exposure().ev100,
             .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,
+            .night = night.has_value() ? &*night : nullptr,
             .fog = fog.has_value() ? &*fog : nullptr,
             .clouds = clouds.has_value() ? &*clouds : nullptr,
             .particles = &particles,

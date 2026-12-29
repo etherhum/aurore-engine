@@ -28,7 +28,7 @@ struct VolumeDemoPresentPushConstants {
 struct AtmosphereCheckPushConstants {
     uint lookup; // 0 = transmittance, 1 = multiple scattering, 2 = aerial perspective, 3 = the
                  // environment record's diffuse coefficients (width 9, height 1), 4 = the integrated
-                 // fog volume
+                 // fog volume, 5 = the sky view, whose slice is a source of light
     uint channel_pair; // 0 = rg, 1 = ba
     uint width;        // the selected lookup's size
     uint height;

@@ -7,6 +7,8 @@
 // transmittance and the multiple scattering come from the settings-dependent lookups (in
 // ComputeShaderReadOnly while this runs). Everything is in the pass block. Mirrors
 // lighting::reference_sky_view_texel (the CPU oracle).
+//
+// Layer z is the sky of source z (atmosphere_source): with a moon there are two (ADR-0059).
 import layouts.atmosphere;
 #include "atmosphere_common.slang"
 
@@ -30,7 +32,11 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     }
     const float2 uv = transmittance_lookup_uv(params, r, mu_s,
                                               float2(pc.transmittance_width, pc.transmittance_height));
-    return pass.transmittance.SampleLevel(pass.linear_clamp, uv, 0.0).rgb;
+    float3 transmittance = pass.transmittance.SampleLevel(pass.linear_clamp, uv, 0.0).rgb;
+    if ((params.flags & kAtmosphereFlagNight) != 0u) {
+        transmittance *= setting_strength(params, r, mu_s);
+    }
+    return transmittance;
 }
 
 [shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
@@ -38,9 +44,11 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
         return;
     }
     const AtmosphereParams params = pass.atmosphere[0];
+    const AtmosphereSource light = atmosphere_source(params, id.z);
+    const bool night = (params.flags & kAtmosphereFlagNight) != 0u;
     const float r = length(params.camera_position);
     const float3 up = r > 0.0 ? params.camera_position / r : float3(0.0, 1.0, 0.0);
-    const float mu_s = clamp(dot(up, params.sun_direction), -1.0, 1.0);
+    const float mu_s = clamp(dot(up, light.direction), -1.0, 1.0);
 
     const float2 unit = float2(id.xy) / float2(pc.width - 1, pc.height - 1);
     const float2 view = sky_view_view_from_unit(params, r, unit);
@@ -73,12 +81,16 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
             const float altitude = ri - params.bottom_radius;
             const AtmosphereMedium medium = sample_atmosphere_medium(params, altitude);
             const float mu_i = dot(p / ri, sun);
-            const float3 multi = pass.multi_scattering
+            float3 multi = pass.multi_scattering
                                      .SampleLevel(pass.linear_clamp,
                                                   multi_scattering_lookup_uv(
                                                       params, mu_i, altitude, pc.multi_scattering_size),
                                                   0.0)
                                      .rgb;
+            if (night) {
+                multi = sample_multi_scattering_at_night(pass.multi_scattering, pass.linear_clamp, params,
+                                                         mu_i, altitude, pc.multi_scattering_size);
+            }
             const float3 source =
                 (medium.rayleigh_scattering * phase_rayleigh + medium.mie_scattering * phase_mie) *
                     sun_transmittance(params, ri, mu_i) +
@@ -94,5 +106,8 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
                          max(mu_g, 0.0) * params.ground_albedo / kAtmospherePi;
         }
     }
-    pass.destination[uint3(id.xy, 0)] = float4(luminance, 1.0);
+    if (night) {
+        luminance *= light.lookup_scale;
+    }
+    pass.destination[id] = float4(luminance, 1.0);
 }

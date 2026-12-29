@@ -110,7 +110,7 @@ void check_frame_block(const ReflectionData& reflection) {
          {"atmosphere", BindingKind::ReadOnlyBuffer},
          {"atmosphere_transmittance", BindingKind::SampledTexture},
          {"atmosphere_multi_scattering", BindingKind::SampledTexture},
-         {"atmosphere_sky_view", BindingKind::SampledTexture},
+         {"atmosphere_sky_view", BindingKind::SampledTexture, TextureShape::Texture2DArray},
          {"atmosphere_aerial_perspective", BindingKind::SampledTexture, TextureShape::Texture3D},
          {"fog", BindingKind::ReadOnlyBuffer},
          {"fog_volume", BindingKind::SampledTexture, TextureShape::Texture3D},
@@ -679,7 +679,9 @@ TEST_CASE("layouts/atmosphere.slang lays AtmosphereParams out like the C++ struc
                 " + p.ozone_absorption + p.ground_albedo + p.sun_direction + p.sun_illuminance + "
                 "p.camera_position, p.bottom_radius + p.top_radius + p.rayleigh_exp_scale + "
                 "p.mie_exp_scale + p.mie_phase_g + p.ozone_center + p.ozone_half_width + "
-                "p.sun_angular_radius + float(p.flags) + p._pad0 + p._pad1 + p._pad2);\n"
+                "p.sun_angular_radius + float(p.flags) + p.sun_lookup_scale + p.key_strength + "
+                "p.other_lookup_scale + p._pad0 + p._pad1 + p._pad2) + float4(p.other_direction + "
+                "p.other_illuminance + p.haze_illuminance, 0.0) + p.stars;\n"
              << "}\n";
     }
     CompileRequest request;
@@ -705,17 +707,24 @@ TEST_CASE("layouts/atmosphere.slang lays AtmosphereParams out like the C++ struc
         {"ground_albedo", offsetof(AtmosphereParams, ground_albedo)},
         {"flags", offsetof(AtmosphereParams, flags)},
         {"sun_direction", offsetof(AtmosphereParams, sun_direction)},
-        {"_pad0", offsetof(AtmosphereParams, _pad0)},
+        {"sun_lookup_scale", offsetof(AtmosphereParams, sun_lookup_scale)},
         {"sun_illuminance", offsetof(AtmosphereParams, sun_illuminance)},
-        {"_pad1", offsetof(AtmosphereParams, _pad1)},
+        {"key_strength", offsetof(AtmosphereParams, key_strength)},
         {"camera_position", offsetof(AtmosphereParams, camera_position)},
+        {"_pad0", offsetof(AtmosphereParams, _pad0)},
+        {"other_direction", offsetof(AtmosphereParams, other_direction)},
+        {"other_lookup_scale", offsetof(AtmosphereParams, other_lookup_scale)},
+        {"other_illuminance", offsetof(AtmosphereParams, other_illuminance)},
+        {"_pad1", offsetof(AtmosphereParams, _pad1)},
+        {"haze_illuminance", offsetof(AtmosphereParams, haze_illuminance)},
         {"_pad2", offsetof(AtmosphereParams, _pad2)},
+        {"stars", offsetof(AtmosphereParams, stars)},
     };
     for (const auto& [name, offset] : fields) {
         CAPTURE(name);
         CHECK(field_offset(reflection, "atmosphere", name) == static_cast<long>(offset));
     }
-    CHECK(sizeof(AtmosphereParams) == 144);
+    CHECK(sizeof(AtmosphereParams) == 208);
 }
 
 TEST_CASE("layouts/fog.slang lays FogParams out like the C++ struct",
@@ -1127,7 +1136,7 @@ TEST_CASE("the sky environment passes declare only their pass block",
          {{"skyView", BindingKind::SampledTexture, TextureShape::Texture2DArray},
           {"destination", BindingKind::StorageTexture, TextureShape::Texture2DArray},
           {"linear_clamp", BindingKind::Sampler}},
-         48},
+         80},
         {"environment_diffuse_projection.comp.slang",
          "env_diffuse_projection",
          {{"source", BindingKind::SampledTexture, TextureShape::TextureCube},
