@@ -77,8 +77,8 @@ render loop + scene representation; Editor branches off once ECS + Scene
   storage/culling and shadow mapping are each substantial enough to
   warrant their own scoped milestone, not one giant "Lighting" phase.
   M9 (2026-09-10) implemented cascaded shadow maps for the directional
-  light only — point/spot-light shadow casting (classic shadow maps /
-  cube maps) is confirmed deferred to a future fast-follow milestone,
+  light only. M23 (2026-12-29) adds shadow maps for up to four spots at a time;
+  those of point lights (cube maps) stay deferred to a future milestone,
   not yet numbered/scheduled, per M9's research-backed recommendation
   (human-approved at spec 0009-shadows T001) — see `MILESTONES.md`'s
   M9 entry.)
@@ -157,7 +157,7 @@ reference-scene acceptance were inserted below before the controller; ADR-0024 (
 | 5 / M20 / 12d-materials | 0022-textured-pbr-material-assets | Persistent material/texture references, assignment and inspector; base-color, normal, roughness, metallic and AO maps; normals/UVs/tangents, sRGB color versus linear data maps and mipmaps. PNG/JPEG/u8 ordinary images first; preserve the distinction from float HDR IBL. Small licensed rock/wood/metal/calibration content, CC0 recommended. |
 | 6 / M21 / 12b-browser | 0023-asset-browser-placement | Searchable mesh/material/texture catalog, rendered thumbnails and preview pane reusing the renderer; viewport asset drag/drop with explicit placement rule and create-selected entity. A basic list may arrive earlier; hierarchy reparent drag/drop is not asset instancing. |
 | 7 / M22 / 12e-skylight | 0024-hdr-skylight | Preserve float HDR environment data; actual diffuse/specular IBL with roughness filtering and BRDF support, intensity/orientation authoring. Visible environment optional; sky-image-only is not lighting. Exposure controls require a design gate; no mandatory autoexposure/full GI. |
-| 8 / M23 / 8c (after M51 and before M25, ADR-0032 amendment of 2026-12-28) | [0025-spotlights](.specify/specs/0025-spotlights/spec.md) (approved 2026-12-28, [ADR-0058](docs/decisions/ADR-0058-spotlights.md)) | Cone lights placed and edited in the editor, with soft edges, visible in the fog, with shadows for up to four at a time. Shadows of point lights stay unscheduled. |
+| 8 / M23 / 8c (after M51 and before M25, ADR-0032 amendment of 2026-12-28) | [0025-spotlights](.specify/specs/0025-spotlights/spec.md) (COMPLETE 2026-12-29, [ADR-0058](docs/decisions/ADR-0058-spotlights.md)) | Cone lights placed and edited in the editor, with soft edges, visible in the fog, with shadows for up to four at a time. Shadows of point lights stay unscheduled. |
 | 9 / M24 / 13a-authoring (first of the playable-character block, ADR-0024) | 0026-collision-authoring | Explicit collision authoring: visible imported meshes are not automatically physical. Preserve approved root-entity/meter/box-sphere/runtime-ID-nonserialization boundaries; the collision-authoring design (one `Collider` component with a shape variant, saved with the scene) was approved by ADR-0025 (2026-12-03); broader colliders (capsule with M28, compound or parented bodies) need their own approval. Editor Play/Stop is M26, a separate milestone (ADR-0024). |
 | 10 / M25 / 12f-reference (the capstone of the nature and atmosphere block after M37, ADR-0032) | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for stage acceptance; the final capstone now follows M30 (ADR-0024). |
 
@@ -250,7 +250,8 @@ gets a note in `PROJECT_STATUS.md` and, if it reverses an ADR, a new ADR).
   streaming; existing approved scope/rationale remains in the phase text
   and spec 0004 history.
 - 2026-08-27: Multi-light storage/culling separated from Phase 8b shadows;
-  point/spot shadows remain an unscheduled approved deferral.
+  point/spot shadows remained an unscheduled approved deferral. M23 delivered those of
+  spots (2026-12-29); those of point lights stay unscheduled.
 - 2026-09-11: Editor split into 11a shell and 11b inspector/gizmos; delivered
   by M12/M13. Scene, editor and asset contracts are indexed by ADR-0009-0011.
 - 2026-09-16: Asset pipeline split into 12a foundation and unscheduled 12b;
@@ -292,8 +293,8 @@ gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmospher
 | 6 / M37 / 16a-particles | [0053-particles](.specify/specs/0053-particles/spec.md) (COMPLETE 2026-12-27; design [ADR-0056](docs/decisions/ADR-0056-particles.md)) | GPU particles for the outdoor scene (dust, pollen, leaves), and rain and snow from the weather with wet surfaces. |
 | 7 / M25 / 12f-reference | 0027-reference-scene-acceptance (reserved) | The persistent nature reference scene as the block's capstone. |
 
-The first milestone of Phase 14, M51, came before M25. M23 (spotlights) follows it, also
-before M25 (2026-12-28); later phases keep their order after the block.
+The first milestone of Phase 14, M51, came before M25. M23 (spotlights, COMPLETE 2026-12-29) followed it, also
+before M25; later phases keep their order after the block.
 
 ## Agentic and cross-platform foundation program (2026-12-11, ADR-0038)
 

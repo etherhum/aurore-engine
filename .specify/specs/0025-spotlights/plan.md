@@ -48,3 +48,38 @@ scripts/dev.sh build --preset macos-release
 ```bash
 scripts/dev.sh editor --preset macos-release --scene Assets/Scenes/spotlight_scene.json
 ```
+
+## Convergence (T008)
+
+The code of M23 was read against R1 to R10, this plan and ADR-0058. No behaviour is missing, and only two comments in the code changed. The architecture map had no row for M23. The readme, the roadmap and the feature list still called spotlights missing or deferred. All are corrected.
+
+| Requirement | Evidence |
+| --- | --- |
+| R1 | T001, T007: created by menu, Hierarchy and command; one undo step per edit, alone and in a group; an inner angle above the outer one cannot be entered |
+| R2 | T001: a cone as marker, which can be clicked; the outline of each selected spot follows its angles and range |
+| R3 | T001, T007: save, load, duplicate, Play and Stop keep every value; the eight scenes of version 9 load with the same values; a broken value is refused with its cause |
+| R4 | T002: floor, wall, terrain, grass, plants and the character are lit inside the cone only; the falloff on the GPU is that of its C++ twin at 4,096 places |
+| R5 | T003, T005: the beam ends in the pool on the ground with the same edge; rain and dust, whose code snow shares, light up inside the cone only; a pillar cuts the beam |
+| R6 | T004, T005: four spots have a shadow on surfaces and in the fog, and the editor names the others |
+| R7 | T002: no lit place misses its cluster, for cones of 1 to 170 degrees; a cone of 15 degrees covers a small patch of the heat map; both limits give a warning |
+| R8 | T006, T007: `spotlight_scene.json` and three golden cases on both hosts, accepted by the human |
+| R9 | T006, T007: frame times on both hosts, shown to the human, no goal |
+| R10 | T002 to T008: the nineteen earlier cases keep their image on both hosts (on the Mac within KI-0029), validation clean |
+
+Limits:
+
+- **A fifth spot in view has no shadow,** so its beam goes through walls. The editor says which one it is.
+- **Thin and fast beams.** A cone of 5 degrees seen from 20 m is a soft line with small steps. A cone that moves at 6 m/s nearly loses its beam until it stops; its light on the ground follows at once.
+- **Plants in the maps of the spots** hold still in the wind, and one beyond its draw distance still casts a shadow. Grass casts none.
+- **A cone of 150 degrees** shows faint teeth in an inner corner (KI-0005).
+- **A negative Z scale** turns a spot round, as it does the sun, together with its marker and outline (KI-0018).
+- **A dark scene with fog** opens grey for a second and a half (KI-0034, older than M23).
+- **One GPU timeout** on the Mac in T001 is not explained and was not seen again (KI-0033).
+- **Not tried by hand:** the edits of the demo one after the other. The editor's CLI and tests made them.
+
+For M25, the reference scene:
+
+- **Room for lights:** 63 beside the sun, 32 in one place, four spots with a shadow. The nearest ones in view get the shadows, so a fixed lamp far away can lose its own as the camera moves.
+- **Time:** 16 spots, four of them with a shadow, add 0.5 ms on the M2 Pro and 0.08 ms on the RX 7900 XTX at 1920x1080. The fog costs more than their light.
+- **Golden cases of a dark scene with fog** capture frame 150, not frame 8 (KI-0034).
+- **The strength in the fog** makes a beam stand out without thicker fog everywhere.

@@ -291,7 +291,7 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   - `assets::clamp_radiance_to_half_range`, `lighting::half_bits_to_float`, `lighting::equirect_uv` and `lighting::evaluate_diffuse_sh` have no product caller (tests and the CPU reference only); `EnvironmentState` keeps the decoded float image of the one resident environment (6 MiB at 1024 wide, 24 MiB at 2048 wide, measured) for the diffuse projection only.
   - `engine/lighting/src/light_data.cpp` was an empty scaffold from spec 0008. **Resolved by 0025:T002:** it holds the falloff of the lights.
   - Not measured: Release or clang timings, a 4096-wide environment, the thumbnail cost with an environment (waived), displays other than 100% scale.
-- **Resolution / exit:** fix each with a behavioural test when the owning code is next changed (M23 touches `LightData`, the light shaders and the editor's light surface); none blocks a feature.
+- **Resolution / exit:** fix each with a behavioural test when the owning code is next changed; none blocks a feature. M23 changed `LightData`, the light shaders and the editor's light surface, but not the code of the open items (0025:T008).
 - **Reason deferred / trigger:** bounded-scope convergence (no new mechanism in a closing task).
 
 ### TD-0012 — enkiTS 1.12 counts finished graph dependencies without acquiring
