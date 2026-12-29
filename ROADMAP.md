@@ -116,7 +116,7 @@ render loop + scene representation; Editor branches off once ECS + Scene
   M36 volumetric clouds, M37 particles, then M25 as the nature reference-scene
   capstone; it pulls bounded parts of Phases 16 and 17 forward. Paused after M35
   (2026-12-11, ADR-0032 amendment); the human resumed M36 on 2026-12-26, after
-  M50, and M37 on 2026-12-27; both are complete since that day. M25 stays deferred. See
+  M50, and M37 on 2026-12-27; both are complete since that day. M25 resumed on 2026-12-29, after M52 and M53. See
   "Nature and atmosphere block" below.
 - **Phase 14 — Animation**: M51 [0054-skeletal-animation](.specify/specs/0054-skeletal-animation/spec.md)
   (COMPLETE 2026-12-28, [ADR-0057](docs/decisions/ADR-0057-skeletal-animation.md)) came before M25 and M23
@@ -159,7 +159,7 @@ reference-scene acceptance were inserted below before the controller; ADR-0024 (
 | 7 / M22 / 12e-skylight | 0024-hdr-skylight | Preserve float HDR environment data; actual diffuse/specular IBL with roughness filtering and BRDF support, intensity/orientation authoring. Visible environment optional; sky-image-only is not lighting. Exposure controls require a design gate; no mandatory autoexposure/full GI. |
 | 8 / M23 / 8c (after M51 and before M25, ADR-0032 amendment of 2026-12-28) | [0025-spotlights](.specify/specs/0025-spotlights/spec.md) (COMPLETE 2026-12-29, [ADR-0058](docs/decisions/ADR-0058-spotlights.md)) | Cone lights placed and edited in the editor, with soft edges, visible in the fog, with shadows for up to four at a time. Shadows of point lights stay unscheduled. |
 | 9 / M24 / 13a-authoring (first of the playable-character block, ADR-0024) | 0026-collision-authoring | Explicit collision authoring: visible imported meshes are not automatically physical. Preserve approved root-entity/meter/box-sphere/runtime-ID-nonserialization boundaries; the collision-authoring design (one `Collider` component with a shape variant, saved with the scene) was approved by ADR-0025 (2026-12-03); broader colliders (capsule with M28, compound or parented bodies) need their own approval. Editor Play/Stop is M26, a separate milestone (ADR-0024). |
-| 10 / M25 / 12f-reference (the capstone of the nature and atmosphere block after M37, ADR-0032) | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for stage acceptance; the final capstone now follows M30 (ADR-0024). |
+| 10 / M25 / 12f-reference (after M52 and M53, ADR-0032 amendment of 2026-12-29) | [0027-reference-scene-acceptance](.specify/specs/0027-reference-scene-acceptance/spec.md) (approved 2026-12-29, [ADR-0061](docs/decisions/ADR-0061-nature-reference-scene.md)) | The nature reference scene; see "Nature and atmosphere block" below. Import, place, edit, save, restart and reload preserve mesh, material, texture, light and collider references, with the logs inspected. |
 
 The [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md) (M16) and the
 [0019 bundle](.specify/specs/0019-editor-authoring-essentials/spec.md) (M17) are
@@ -291,7 +291,9 @@ gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmospher
 | 4 / M35 / 17d-vegetation | 0038-vegetation (COMPLETE 2026-12-11; design ADR-0037) | Vegetation: alpha-tested foliage, instancing, wind and scattering. |
 | 5 / M36 / 17e-clouds | [0052-volumetric-clouds](.specify/specs/0052-volumetric-clouds/spec.md) (COMPLETE 2026-12-27; design [ADR-0055](docs/decisions/ADR-0055-volumetric-clouds.md)) | Volumetric clouds lit by the sky and sun, made as in Red Dead Redemption 2, and weather that changes clouds, fog and wind. |
 | 6 / M37 / 16a-particles | [0053-particles](.specify/specs/0053-particles/spec.md) (COMPLETE 2026-12-27; design [ADR-0056](docs/decisions/ADR-0056-particles.md)) | GPU particles for the outdoor scene (dust, pollen, leaves), and rain and snow from the weather with wet surfaces. |
-| 7 / M25 / 12f-reference | 0027-reference-scene-acceptance (reserved) | The persistent nature reference scene as the block's capstone. |
+| 7 / M52 / 17f-time | [0055-time-of-day](.specify/specs/0055-time-of-day/spec.md) (approved 2026-12-29; design [ADR-0059](docs/decisions/ADR-0059-time-of-day.md)) | A clock that moves the sun, a moon and stars at night, and an exposure that adapts to the image. |
+| 8 / M53 / 16b-fire | [0056-glow-and-fire](.specify/specs/0056-glow-and-fire/spec.md) (approved 2026-12-29; design [ADR-0060](docs/decisions/ADR-0060-glow-and-fire.md)) | Glowing materials with a soft halo, and a campfire with embers and a flickering light. |
+| 9 / M25 / 12f-reference | [0027-reference-scene-acceptance](.specify/specs/0027-reference-scene-acceptance/spec.md) (approved 2026-12-29; design [ADR-0061](docs/decisions/ADR-0061-nature-reference-scene.md)) | The capstone: a forest valley with a camp, by day, at night and in a storm, at 60 frames per second on the M2 Pro, with colliders of a model's own shape. |
 
 The first milestone of Phase 14, M51, came before M25. M23 (spotlights, COMPLETE 2026-12-29) followed it, also
 before M25; later phases keep their order after the block.

@@ -686,7 +686,7 @@ Bundle (COMPLETE 2026-12-03, the first stage of the playable-character block, AD
       texture/light/collider references; inspect actual logs, final capstone
       (after the playable walking skeleton, ADR-0024).
 
-Deferred by ADR-0024 (2026-12-03): M25 resumes after M30, which builds the minimal floor and props the walking skeleton needs. Re-scoped by ADR-0032 (2026-12-05): M25 is the capstone of the nature and atmosphere block, a persistent nature reference scene after M37. Reserved path: `.specify/specs/0027-reference-scene-acceptance/`. M17–M25
+Bundle (APPROVED 2026-12-29, [ADR-0061](docs/decisions/ADR-0061-nature-reference-scene.md)): [0027-reference-scene-acceptance](.specify/specs/0027-reference-scene-acceptance/spec.md) with R1-R9 and tasks T001-T008, after M52 and M53. The scene is a forest valley with a camp; the floor and props came with M30 and the metals with M20. M17–M25
 paths are reservations, not existing implementation plans. M16's final
 handoff prepares the real 0019 bundle. Phase 12b cooking/streaming/broad hot
 reload, terrain, full GI, ray tracing and all-format import remain deferred;
@@ -858,3 +858,13 @@ Bundle (APPROVED 2026-12-27, [ADR-0056](docs/decisions/ADR-0056-particles.md)): 
       jumps and falls as its controller moves, with its clips chosen in the editor.
 
 Bundle (APPROVED 2026-12-28, [ADR-0057](docs/decisions/ADR-0057-skeletal-animation.md)): [0054-skeletal-animation](.specify/specs/0054-skeletal-animation/spec.md) with R1-R10 and tasks T001-T010.
+
+- [ ] F5501 — M52 time of day: a clock that moves the sun, a moon and stars at
+      night, and an exposure that adapts to the image.
+
+Bundle (APPROVED 2026-12-29, [ADR-0059](docs/decisions/ADR-0059-time-of-day.md)): [0055-time-of-day](.specify/specs/0055-time-of-day/spec.md) with R1-R10 and tasks T001-T007.
+
+- [ ] F5601 — M53 glow and fire: glowing materials with a soft halo, and a
+      campfire with embers, smoke and a flickering light.
+
+Bundle (APPROVED 2026-12-29, [ADR-0060](docs/decisions/ADR-0060-glow-and-fire.md)): [0056-glow-and-fire](.specify/specs/0056-glow-and-fire/spec.md) with R1-R10 and tasks T001-T006.
