@@ -89,7 +89,8 @@ TEST_CASE("the moon is as bright as its phase makes it", "[lighting][night]") {
     // Half of its disc lit, it gives about a twelfth of the light.
     CHECK(at(90.0F) / at(0.0F) == Approx(0.091F).margin(0.01F));
     CHECK(at(180.0F) == 0.0F);
-    for (float phase = 1.0F; phase <= 180.0F; phase += 1.0F) {
+    for (int degree = 1; degree <= 180; ++degree) {
+        const auto phase = static_cast<float>(degree);
         CAPTURE(phase);
         CHECK(at(phase) <= at(phase - 1.0F));
     }
@@ -195,7 +196,8 @@ TEST_CASE("the light of a deep dusk falls evenly between the steps of its lookup
     const lighting::MultiScatteringTable table =
         lighting::build_reference_multi_scattering(day, 40);
     for (const float altitude : {1.0F, 20.0F}) {
-        for (float elevation = -10.0F; elevation < 2.0F; elevation += 0.9F) {
+        for (int step = 0; step < 14; ++step) {
+            const float elevation = -10.0F + (0.9F * static_cast<float>(step));
             CAPTURE(altitude, elevation);
             const float mu = std::sin(glm::radians(elevation));
             const float truth = lighting::reference_multi_scattering(day, mu, altitude, 40).y;

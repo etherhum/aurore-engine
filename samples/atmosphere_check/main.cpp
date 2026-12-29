@@ -554,7 +554,7 @@ int main() {
                         &config.settings, 5, lighting::kAtmosphereSkyViewWidth,
                         lighting::kAtmosphereSkyViewHeight, sky_xs, sky_ys, rebuilt, 2, source);
                     ErrorStats sky_stats;
-                    float largest = 0.0F;
+                    float brightest = 0.0F;
                     for (std::size_t i = 0; i < sky.size(); ++i) {
                         const std::uint32_t x = sky_xs[i % sky_xs.size()];
                         const std::uint32_t y = sky_ys[i / sky_xs.size()];
@@ -564,17 +564,17 @@ int main() {
                         for (int c = 0; c < 3; ++c) {
                             sky_stats.add(sky[i][c], reference[c], kSkyAbsolute, kSkyRelative,
                                           "sky view", x, y + (1000 * source), c);
-                            largest = std::max(largest, reference[c]);
+                            brightest = std::max(brightest, reference[c]);
                         }
                     }
                     AURORE_LOG_INFO("Sample",
                                     "atmosphere_check [{}]: sky view of source {}, {} values "
                                     "(largest {:.3g}), max abs error {:.3g}, max rel error {:.3g}; "
                                     "failures {}",
-                                    config.name, source, sky_stats.compared, largest,
+                                    config.name, source, sky_stats.compared, brightest,
                                     sky_stats.max_absolute, sky_stats.max_relative,
                                     sky_stats.failures);
-                    if (sky_stats.failures != 0 || largest < 1e-3F) {
+                    if (sky_stats.failures != 0 || brightest < 1e-3F) {
                         exit_code = 1;
                     }
                 }
