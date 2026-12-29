@@ -199,6 +199,7 @@ TEST_CASE("the light of a deep dusk falls evenly between the steps of its lookup
             CAPTURE(altitude, elevation);
             const float mu = std::sin(glm::radians(elevation));
             const float truth = lighting::reference_multi_scattering(day, mu, altitude, 40).y;
+            CHECK(lighting::reference_multi_scattering(night, mu, altitude, 40).y == truth);
             // A linear mix is up to 4.5 times too bright.
             CHECK(table.sample(night, mu, altitude).y == Approx(truth).epsilon(0.25));
         }

@@ -76,6 +76,9 @@ constexpr std::uint32_t kReferenceTransmittanceSteps = 400;
 constexpr float kAerialInscatterAbsolute = 1e-5F;
 constexpr float kAerialInscatterRelative = 3e-2F;
 constexpr float kAerialTransmittanceAbsolute = 2e-3F;
+// With a sun 9 degrees down the multiple scattering is 5 to 25 steps of a half float (6e-8), and a
+// GPU may cut off or round the last one.
+constexpr float kDuskRelative = 0.2F;
 // The sky view of a dusk (0055:T002), whose texels are scaled to the range of a day's.
 constexpr float kSkyAbsolute = 3e-4F;
 constexpr float kSkyRelative = 3e-2F;
@@ -597,8 +600,10 @@ int main() {
                             const auto& gpu = volume[j * aerial_xs.size() + i];
                             for (int c = 0; c < 3; ++c) {
                                 aerial_stats.add(gpu[c], reference[c], kAerialInscatterAbsolute,
-                                                 kAerialInscatterRelative, "aerial perspective",
-                                                 aerial_xs[i], aerial_ys[j] + 100 * slice, c);
+                                                 night != nullptr ? kDuskRelative
+                                                                  : kAerialInscatterRelative,
+                                                 "aerial perspective", aerial_xs[i],
+                                                 aerial_ys[j] + 100 * slice, c);
                                 largest_inscatter = std::max(largest_inscatter, reference[c]);
                             }
                             aerial_stats.add(gpu[3], reference.w, kAerialTransmittanceAbsolute,

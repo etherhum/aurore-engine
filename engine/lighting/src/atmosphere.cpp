@@ -276,8 +276,11 @@ glm::vec3 multi_scattering_direction(std::uint32_t i, std::uint32_t n) noexcept 
     return {radius * std::cos(phi), y, radius * std::sin(phi)};
 }
 
-glm::vec3 reference_multi_scattering(const AtmosphereParams& params, float mu_s, float altitude,
+glm::vec3 reference_multi_scattering(const AtmosphereParams& frame, float mu_s, float altitude,
                                      std::uint32_t transmittance_steps) noexcept {
+    // The lookup belongs to the medium, so a clock does not change it.
+    AtmosphereParams params = frame;
+    params.flags &= ~kAtmosphereFlagNight;
     // Strictly inside the atmosphere: a ray starting exactly on the top sphere would make its
     // grazing exits a rounding-dependent zero-length hit (the GPU pass clamps the same way).
     const float height = params.top_radius - params.bottom_radius;
