@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0055-time-of-day
 - Task: 0055:T001
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0055-t001-time-of-day
 - Integration base: 7d27769efceef6744f1dca8b1a37910872eb034b
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0055:T001 (Set the hour and let it pass) [Host: any] on branch `feature/0055-t001-time-of-day`.
+- Resume: Run `/next`: deliver 0055:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0055-t001-time-of-day`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0055:T001 (Set the hour and let it pass) [Host: any] on branch `feature/0055-t001-time-of-day`.
+**Only allowed action:** `/next` — deliver 0055:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0055-t001-time-of-day`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
