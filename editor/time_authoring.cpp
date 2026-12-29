@@ -69,6 +69,7 @@ void register_time_commands(CommandRegistry& commands, std::function<scene_io::S
                  .description = "Sets the given values of the scene's time of day, which moves its "
                                 "sun, and gives it one if it has none",
                  .arguments = std::move(arguments)},
+        .disabled_reason = {},
         .execute = [scene, history](const nlohmann::json& given) {
             scene_io::Scene& target = scene();
             nlohmann::json wanted =
