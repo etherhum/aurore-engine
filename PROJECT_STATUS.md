@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0025-spotlights
 - Task: 0025:T007
 - Execution host: windows
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0025-t007-windows-spotlights
 - Integration base: 0780b4880f4448b5ffb5f0dac3820207e332651d
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0025:T007 (Prove it on Windows) [Host: windows] on branch `feature/0025-t007-windows-spotlights`.
+- Resume: Run `/next`: deliver 0025:T007's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0025-t007-windows-spotlights`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0025:T007 (Prove it on Windows) [Host: windows] on branch `feature/0025-t007-windows-spotlights`.
+**Only allowed action:** `/next` — deliver 0025:T007's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0025-t007-windows-spotlights`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
