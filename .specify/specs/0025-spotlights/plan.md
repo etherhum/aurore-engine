@@ -16,7 +16,7 @@ Status: APPROVED (2026-12-28) — [decision batch](spec.md#decisions), [ADR-0058
 - **Outline.** Line segments for the selected light: the outer cone up to the range and the inner circle, drawn as the collider outline is.
 - **Content.** `spotlight_scene.json`: a small yard at night, with thin fog, pillars, a wall, the character and three spots. Every other scene stays as it is.
 
-Angles, first values, map sizes and the choice of the four lights are working values that T006 sets.
+Angles, first values, map sizes and the choice of the four lights were working values. T006 kept them, and the human accepted the look on 2026-12-29.
 
 ## Files
 

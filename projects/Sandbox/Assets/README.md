@@ -258,6 +258,14 @@ goes from calm to a storm to snow and back in 95 s. The generator in `tests/test
 rebuilds it byte for byte with its three sidecar files. 0054:T008 put the
 [mannequin](#charactersmannequin) in place of the player's boxes.
 
+### `Scenes/spotlight_scene.json` (0025:T006, ADR-0058)
+
+Added 2026-12-29, project-authored from the content above. A yard at night in a thin fog, under a dim
+moon, at EV 12: a narrow beam that a pillar cuts, a wide lamp with a soft edge over two blocks, and a
+lamp across the way of the [mannequin](#charactersmannequin), whose shadow it casts in Play. The ground
+has no material, so that the edges of the lights show. The generator in
+`tests/test_spotlight_scene.cpp` rebuilds it byte for byte.
+
 ## Characters (0054:T001, ADR-0057)
 
 ### `Characters/Mannequin`

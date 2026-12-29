@@ -1,0 +1,759 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            9.0,
+            0.25,
+            8.0
+          ],
+          "shape": "box"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Ground",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            -0.25,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            18.0,
+            0.5,
+            16.0
+          ]
+        }
+      },
+      "guid": "53504f5400000001",
+      "id": 0,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            9.0,
+            1.75,
+            0.25
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "North Wall",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.75,
+            -8.25
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            18.0,
+            3.5,
+            0.5
+          ]
+        }
+      },
+      "guid": "53504f5400000002",
+      "id": 1,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.25,
+            1.75,
+            8.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "West Wall",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -9.25,
+            1.75,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            3.5,
+            16.0
+          ]
+        }
+      },
+      "guid": "53504f5400000003",
+      "id": 2,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.25,
+            1.600000023841858,
+            0.25
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Pillar",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            1.5,
+            1.600000023841858,
+            -3.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            3.200000047683716,
+            0.5
+          ]
+        }
+      },
+      "guid": "53504f5400000004",
+      "id": 3,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.25,
+            1.600000023841858,
+            0.25
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Pillar",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            4.0,
+            1.600000023841858,
+            -3.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            3.200000047683716,
+            0.5
+          ]
+        }
+      },
+      "guid": "53504f5400000005",
+      "id": 4,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.25,
+            1.600000023841858,
+            0.25
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Pillar",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            6.5,
+            1.600000023841858,
+            -3.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            3.200000047683716,
+            0.5
+          ]
+        }
+      },
+      "guid": "53504f5400000006",
+      "id": 5,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.44999998807907104,
+            0.44999998807907104,
+            0.44999998807907104
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Block",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -6.0,
+            0.44999998807907104,
+            -5.199999809265137
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8999999761581421,
+            0.8999999761581421,
+            0.8999999761581421
+          ]
+        }
+      },
+      "guid": "53504f5400000007",
+      "id": 6,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.5,
+            0.25,
+            0.5
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Low Block",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -4.599999904632568,
+            0.25,
+            -5.800000190734863
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            0.5,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f5400000008",
+      "id": 7,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Light": {
+          "cast_shadows": true,
+          "color": [
+            0.6000000238418579,
+            0.75,
+            1.0
+          ],
+          "fog_strength": 1.0,
+          "inner_angle_degrees": 30.0,
+          "intensity": 1500.0,
+          "outer_angle_degrees": 45.0,
+          "range": 0.0,
+          "type": "directional"
+        },
+        "Name": "Moon",
+        "Transform": {
+          "position": [
+            0.0,
+            8.0,
+            0.0
+          ],
+          "rotation": [
+            0.8394660353660583,
+            -0.49245333671569824,
+            -0.19817103445529938,
+            -0.11625245958566666
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f5400000009",
+      "id": 8,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Light": {
+          "cast_shadows": true,
+          "color": [
+            1.0,
+            0.8500000238418579,
+            0.6000000238418579
+          ],
+          "fog_strength": 2.0,
+          "inner_angle_degrees": 12.0,
+          "intensity": 900000.0,
+          "outer_angle_degrees": 16.0,
+          "range": 20.0,
+          "type": "spot"
+        },
+        "Name": "Narrow Beam",
+        "Transform": {
+          "position": [
+            7.0,
+            3.200000047683716,
+            -7.0
+          ],
+          "rotation": [
+            0.3790546953678131,
+            -0.05257515609264374,
+            0.9151189923286438,
+            0.12692765891551971
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f540000000a",
+      "id": 9,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Light": {
+          "cast_shadows": true,
+          "color": [
+            0.550000011920929,
+            0.800000011920929,
+            1.0
+          ],
+          "fog_strength": 1.0,
+          "inner_angle_degrees": 10.0,
+          "intensity": 200000.0,
+          "outer_angle_degrees": 90.0,
+          "range": 10.0,
+          "type": "spot"
+        },
+        "Name": "Soft Lamp",
+        "Transform": {
+          "position": [
+            -5.400000095367432,
+            3.4000000953674316,
+            -4.599999904632568
+          ],
+          "rotation": [
+            0.800676703453064,
+            -0.5990967154502869,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f540000000b",
+      "id": 10,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Light": {
+          "cast_shadows": true,
+          "color": [
+            1.0,
+            0.949999988079071,
+            0.8500000238418579
+          ],
+          "fog_strength": 1.0,
+          "inner_angle_degrees": 30.0,
+          "intensity": 350000.0,
+          "outer_angle_degrees": 42.0,
+          "range": 12.0,
+          "type": "spot"
+        },
+        "Name": "Walk Lamp",
+        "Transform": {
+          "position": [
+            -3.5999999046325684,
+            3.4000000953674316,
+            1.5
+          ],
+          "rotation": [
+            0.6665667295455933,
+            -0.23598472774028778,
+            -0.6665667295455933,
+            -0.23598472774028778
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f540000000c",
+      "id": 11,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Animator": {
+          "fall": "Jump_Loop",
+          "idle": "Idle_Loop",
+          "jump": "Jump_Start",
+          "land": "Jump_Land",
+          "run": "Jog_Fwd_Loop",
+          "walk": "Walk_Loop"
+        },
+        "CharacterController": {
+          "acceleration": 12.0,
+          "height": 1.7999999523162842,
+          "jump_height": 1.0,
+          "max_slope_degrees": 45.0,
+          "radius": 0.30000001192092896,
+          "run_speed": 5.5,
+          "step_height": 0.30000001192092896,
+          "walk_speed": 1.600000023841858
+        },
+        "Name": "Player",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            5.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f540000000d",
+      "id": 12,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "MaterialRef": {
+          "material": "7cca1678-f068-4c64-ab26-a258d9f25652"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "a3d0604d-4168-4978-acdc-d115899a5340"
+        },
+        "Name": "Mannequin",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f540000000e",
+      "id": 13,
+      "parent_ref": 12
+    },
+    {
+      "components": {
+        "MaterialRef": {
+          "material": "c376a886-af66-4cdb-8f31-ca4293798ff6"
+        },
+        "MeshRenderer": {
+          "first_index": 17196,
+          "mesh": "a3d0604d-4168-4978-acdc-d115899a5340"
+        },
+        "Name": "Mannequin Joints",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f540000000f",
+      "id": 14,
+      "parent_ref": 12
+    },
+    {
+      "components": {
+        "Camera": {
+          "collision_radius": 0.20000000298023224,
+          "distance": 4.0,
+          "far": 200.0,
+          "follow_damping": 0.10000000149011612,
+          "fov_degrees": 60.0,
+          "max_pitch_degrees": 70.0,
+          "min_pitch_degrees": -60.0,
+          "near": 0.10000000149011612,
+          "pivot_height": 1.600000023841858,
+          "sensitivity": 0.0024999999441206455
+        },
+        "Name": "Follow Camera",
+        "Transform": {
+          "position": [
+            0.0,
+            3.0,
+            10.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "guid": "53504f5400000010",
+      "id": 15,
+      "parent_ref": null
+    }
+  ],
+  "exposure": {
+    "ev100": 12.0
+  },
+  "fog": {
+    "albedo": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "anisotropy": 0.4000000059604645,
+    "base_height": 0.0,
+    "density": 0.029999999329447746,
+    "height_falloff": 0.07999999821186066,
+    "noise_scale": 6.0,
+    "noise_strength": 0.30000001192092896,
+    "volumetric_distance": 64.0
+  },
+  "sky": {
+    "aerosol_density": 1.0,
+    "ground_albedo": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "version": 10,
+  "wind": {
+    "gustiness": 0.25,
+    "velocity": [
+      1.0,
+      0.0,
+      0.0
+    ]
+  }
+}

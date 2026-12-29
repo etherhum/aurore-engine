@@ -80,10 +80,14 @@ int limit(const Json& value, int maximum) {
 }
 
 // The frames of a case, the last one captured. A case with `play` starts Play and holds the input
-// of each of its steps for a number of frames; the others show the scene as it was saved.
+// of each of its steps for a number of frames; the others show the scene as it was saved, at frame
+// 8 or at their own `frame`, for what takes longer to settle (KI-0034).
 Json scenario_of(const Json& fixture) {
     auto frames = Json::array({{{"frame", 0}, {"commands", fixture.at("commands")}}});
-    int last = 8;
+    int last = limit(fixture.value("frame", Json(8U)), 600);
+    if (last < 1) {
+        throw std::invalid_argument("a golden case cannot capture frame 0");
+    }
     if (fixture.contains("play")) {
         last = 1;
         auto commands = Json::array();
