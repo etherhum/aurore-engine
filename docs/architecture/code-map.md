@@ -38,7 +38,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 253 | 3k |
-| `lighting` | core, gpu_layouts, rhi, render_graph | 15 | 3111 | 43k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 15 | 3109 | 43k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
 | `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2543 | 26k |
@@ -47,22 +47,22 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1779 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 25 | 3990 | 48k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 64 | 11755 | 158k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 68 | 12276 | 165k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 219 | 3k |
 | `simulation` | animation, ecs, world, physics, input | 12 | 1665 | 20k |
 | `stb_image` | - | 1 | 7 | <1k |
-| `world` | core, ecs, physics_types | 28 | 3269 | 40k |
+| `world` | core, ecs, physics_types | 28 | 3328 | 41k |
 
 ### Other trees
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 213 | 30582 | 368k |
+| `editor/` | 213 | 30611 | 369k |
 | `tools/` | 38 | 4182 | 48k |
 | `samples/` | 6 | 2009 | 28k |
-| `tests/` | 261 | 80928 | 1027k |
-| `shaders/` | 104 | 8394 | 110k |
+| `tests/` | 263 | 81338 | 1033k |
+| `shaders/` | 108 | 8572 | 113k |
 
 ### Most-included project headers
 
@@ -72,11 +72,11 @@ Changing one needs a grep of its includers.
 |---|---|
 | `aurore/world/components.hpp` | 107 |
 | `aurore/scene_io/scene.hpp` | 93 |
-| `aurore/core/logging.hpp` | 71 |
+| `aurore/core/logging.hpp` | 72 |
 | `aurore/core/math.hpp` | 71 |
 | `editor/edit_history.hpp` | 70 |
+| `aurore/rhi/device.hpp` | 63 |
 | `aurore/ecs/registry.hpp` | 62 |
-| `aurore/rhi/device.hpp` | 62 |
 | `aurore/core/asset_id.hpp` | 61 |
 | `aurore/core/utf8.hpp` | 61 |
 | `editor/selection_state.hpp` | 54 |
@@ -89,7 +89,7 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2205 |
+| `editor/editor_app.cpp` | 2206 |
 | `editor/edit_history.cpp` | 1371 |
 | `engine/residency/src/residency_manager.cpp` | 1207 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 1102 |
@@ -97,9 +97,9 @@ Read these in ranges.
 | `engine/render_graph/src/render_graph.cpp` | 877 |
 | `samples/atmosphere_check/main.cpp` | 842 |
 | `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
+| `engine/world/src/fields.cpp` | 790 |
 | `engine/rhi/vulkan/src/vulkan_device.cpp` | 766 |
 | `engine/scene_io/src/scene.cpp` | 753 |
-| `engine/world/src/fields.cpp` | 729 |
 | `engine/scene_io/src/component_serialization.cpp` | 709 |
 
 <!-- code-map:generated:end -->
