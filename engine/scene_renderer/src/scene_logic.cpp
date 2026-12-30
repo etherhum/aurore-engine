@@ -181,11 +181,11 @@ struct SunOfRecord {
     return glm::length(a - b) <= 2.0F * std::sin(glm::radians(degrees) * 0.5F);
 }
 
-[[nodiscard]] bool has_clock(const lighting::AtmosphereParams& sky) noexcept {
+} // namespace
+
+bool has_clock(const lighting::AtmosphereParams& sky) noexcept {
     return (sky.flags & lighting::kAtmosphereFlagNight) != 0;
 }
-
-} // namespace
 
 bool similar_sky_lighting(const lighting::AtmosphereParams& built,
                           const lighting::AtmosphereParams& wanted) noexcept {

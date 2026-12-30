@@ -217,6 +217,8 @@ couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams& params,
 // settings change, not when the camera moves.
 [[nodiscard]] bool same_sky_lighting(const lighting::AtmosphereParams& built,
                                      const lighting::AtmosphereParams& wanted) noexcept;
+// Whether the sky has a clock, which may turn its sun in every frame.
+[[nodiscard]] bool has_clock(const lighting::AtmosphereParams& sky) noexcept;
 // The same for a sky with a clock (0055:T003), whose sun and moon move all the time: they may have
 // turned by kSkyLightTurn. The moon's light, which follows from the two directions, is not
 // compared.

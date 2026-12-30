@@ -43,10 +43,10 @@ struct CloudShadowParams {
 
 // cloud_shadow.comp.slang and cloud_shadow_blur.comp.slang.
 struct CloudShadowPushConstants {
-    uint size;    // texels per side
-    float radius; // of the planet (m)
+    uint size;        // texels per side
+    float radius;     // of the planet (m)
+    float most_steps; // of a ray through a layer; the blur reads none
     uint _pad0;
-    uint _pad1;
 };
 
 // cloud_sky_cube.comp.slang.
