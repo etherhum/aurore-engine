@@ -69,7 +69,7 @@ Status: APPROVED
   Limits: the fields were changed in the scene file and by tests, not with the mouse. Not run: Windows on a GPU, and a look by the human (T005).
   PR: https://github.com/etherhum/aurore-engine/pull/123
 
-- [ ] T005 — Build the day scene and set the look.
+- [~] T005 — Build the day scene and set the look.
   Weight: heavy
   Host: mac
   Depends on: T004
