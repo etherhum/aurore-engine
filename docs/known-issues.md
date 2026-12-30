@@ -615,7 +615,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0034 — A dark scene with fog opens grey for a second and a half
 
-- **Status:** open, found by [0025:T006](../.specify/specs/0025-spotlights/tasks.md) on 2026-12-29 on the M2 Pro.
-- **Effect:** the first fog frame after a scene opens is lit by the ambient light of a scene without a sky (`kAmbientColor` in `fog_inject.comp.slang`), since the light of the computed sky is not there yet. The fog's history then keeps it: at 1500 lux and EV 12 the sky starts grey and takes some 90 frames to reach its dark blue. By day the difference is 3 levels of 255 in the sky of `fog_scene`. Play and Stop are not touched: they start a new history when the sky's light exists.
-- **Golden images:** the cases with fog that capture frame 8 hold part of this light, on both hosts. The cases of `spotlight_scene` capture frame 150 instead (`frame` in [suite.json](../tests/golden/suite.json)).
-- **Exit:** start a new fog history when the environment's light appears. It changes the references of the fog cases on both hosts, so it needs a Windows machine and a look at the images.
+- **Status:** solved on 2026-12-30 by [0055:T003](../.specify/specs/0055-time-of-day/tasks.md), open until 0055:T006 renews the Windows images. Found by [0025:T006](../.specify/specs/0025-spotlights/tasks.md) on 2026-12-29 on the M2 Pro.
+- **Effect:** the first fog frame after a scene opened was lit by the ambient light of a scene without a sky (`kAmbientColor` in `fog_inject.comp.slang`), since the light of the computed sky was not there yet. The fog's history then kept it: at 1500 lux and EV 12 the sky started grey and took some 90 frames to reach its dark blue.
+- **Solution:** the fog starts a new history when the light of an environment appears or when another hour or scene replaces it, and the first frame of a sky has no light of the sky instead of the constant one.
+- **Golden images:** twelve cases with fog hold less of the first frame and have new Mac images. Seven of them pass the FLIP limit against the old Windows images, so `windows_pending` in [suite.json](../tests/golden/suite.json) names 0055:T006 for them. The cases of `spotlight_scene` still capture frame 150.
