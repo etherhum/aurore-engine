@@ -33,6 +33,9 @@ The leafy tree has 2.06 million triangles, 1.94 million of them in 30,250 separa
 - **Strength of moonlight (0055:T002).** The magnitude of the moon is -12.73 + 0.026 a + 4e-9 a^4 for a phase angle of a degrees (Krisciunas and Schaefer 1991, equation 9; read in the [code of specsim](https://specsim.readthedocs.io/en/latest/_modules/specsim/atmosphere.html), which cites it, since the paper could not be opened). Against the sun's -26.74 a full moon has 2.49e-6 of its light, 0.31 lux above the air, and a half moon a twelfth of that. [Kyba, Mohar and Posch 2017](https://doi.org/10.1093/astrogeo/atx025) give 0.32 lux as the most and 0.05 to 0.1 lux as usual in a temperate summer (read in extracts). The moon's light follows the sun that the scene sets.
 - **Stars.** The same scale gives a star of magnitude 0 an illuminance of 2.54e-6 lux. About 8,500 stars are brighter than magnitude 6.5, and their number triples with each magnitude.
 
+- **Shadows under a turning light (0055:T003).** The maps were snapped to a grid through the world's origin. When the light turns, that grid slides past the camera, and each time it passes half a texel the whole map slips by one: up to 1,715 pixels changed in one frame under a sun that hardly moved. Now the grid turns about the map's own centre, by the smallest rotation that follows the light. Pixels that flicker by more than 8 levels, mean per frame of `fog_scene` at rest: 1,787 to 152 in a day of two minutes, 72 to 1 in a day of an hour. The rest is the shadows' own movement. Turning the light in small steps, the other way, would move every edge at once at each step.
+- **Light of the sky under a clock (0055:T003).** At dusk the ground went down by 0.8% in every fifth frame and by 0.1% in between. With the fade each frame takes about 0.3% at first, and less as it gets dark, without a step.
+
 ## Content
 
 [Poly Haven](https://polyhaven.com/license) models, CC0, 1k glTF. Sizes from its API on 2026-12-29:

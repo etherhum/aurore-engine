@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <format>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -14,6 +15,14 @@
 namespace aurore::scene_renderer {
 
 namespace rg = render_graph;
+
+namespace {
+
+// The cosine of the turn beyond which the maps are placed anew: an hour that jumped, or the moon
+// after the sun. By then every shadow has moved anyway.
+constexpr float kHeldTurnCosine = 0.9994F; // 2 degrees
+
+} // namespace
 
 ShadowFeature::ShadowFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders,
                              bool enabled)
@@ -46,8 +55,13 @@ bool ShadowFeature::prepare(const FrameView& frame) {
     const lighting::LightData& sun = frame.lights.lights[0];
     const core::Vec3 direction{sun.position_or_direction[0], sun.position_or_direction[1],
                                sun.position_or_direction[2]};
+    if (!frame.clock || core::dot(core::normalize(direction), held_direction_) < kHeldTurnCosine) {
+        holds_ = {};
+    }
+    held_direction_ = core::normalize(direction);
     cascades_ =
-        fit_shadow_cascades(frame.camera, direction, frame.shadow_distance, frame.quality.shadows);
+        fit_shadow_cascades(frame.camera, direction, frame.shadow_distance, frame.quality.shadows,
+                            frame.clock ? std::span(holds_) : std::span<shadows::CascadeHold>{});
     return true;
 }
 

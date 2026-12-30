@@ -153,6 +153,59 @@ bool same_sky_lighting(const lighting::AtmosphereParams& built,
            same(built.other_illuminance, wanted.other_illuminance);
 }
 
+namespace {
+
+// The direction and the illuminance of the sun in a record with a night, whichever row it has.
+struct SunOfRecord {
+    core::Vec3 direction;
+    core::Vec3 illuminance;
+};
+
+[[nodiscard]] SunOfRecord sun_of(const lighting::AtmosphereParams& sky) noexcept {
+    const auto read = [](const float (&v)[3]) { return core::Vec3{v[0], v[1], v[2]}; };
+    return (sky.flags & lighting::kAtmosphereFlagMoonIsKey) != 0
+               ? SunOfRecord{read(sky.other_direction), read(sky.other_illuminance)}
+               : SunOfRecord{read(sky.sun_direction), read(sky.sun_illuminance)};
+}
+
+[[nodiscard]] core::Vec3 moon_of(const lighting::AtmosphereParams& sky) noexcept {
+    const float (&moon)[3] = (sky.flags & lighting::kAtmosphereFlagMoonIsKey) != 0
+                                 ? sky.sun_direction
+                                 : sky.other_direction;
+    return {moon[0], moon[1], moon[2]};
+}
+
+// By the chord, which stays exact for small angles.
+[[nodiscard]] bool within_degrees(const core::Vec3& a, const core::Vec3& b,
+                                  float degrees) noexcept {
+    return glm::length(a - b) <= 2.0F * std::sin(glm::radians(degrees) * 0.5F);
+}
+
+[[nodiscard]] bool has_clock(const lighting::AtmosphereParams& sky) noexcept {
+    return (sky.flags & lighting::kAtmosphereFlagNight) != 0;
+}
+
+} // namespace
+
+bool similar_sky_lighting(const lighting::AtmosphereParams& built,
+                          const lighting::AtmosphereParams& wanted) noexcept {
+    if (!has_clock(built) || !has_clock(wanted)) {
+        return same_sky_lighting(built, wanted);
+    }
+    const SunOfRecord before = sun_of(built);
+    const SunOfRecord now = sun_of(wanted);
+    return lighting::same_atmosphere_medium(built, wanted) &&
+           before.illuminance == now.illuminance &&
+           within_degrees(before.direction, now.direction, kSkyLightTurn) &&
+           within_degrees(moon_of(built), moon_of(wanted), kSkyLightTurn);
+}
+
+bool sun_jumped(const lighting::AtmosphereParams& before,
+                const lighting::AtmosphereParams& now) noexcept {
+    return has_clock(before) && has_clock(now) &&
+           !within_degrees(sun_of(before).direction, sun_of(now).direction, kSunJump);
+}
+
 core::Vec3 couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams& params,
                                     const core::Vec3& camera_position,
                                     const lighting::NightSky* night) noexcept {
@@ -233,7 +286,8 @@ float shadow_range_end(const core::Camera& camera, float shadow_distance) noexce
 
 std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>
 fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction,
-                    float shadow_distance, const ShadowQuality& quality) {
+                    float shadow_distance, const ShadowQuality& quality,
+                    std::span<shadows::CascadeHold> holds) {
     const float range_end = shadow_range_end(camera, shadow_distance * quality.distance_scale);
     const std::uint32_t count = std::clamp(quality.cascades, 1U, shadows::kCascadeCount);
     std::array<shadows::ShadowCascadeData, shadows::kCascadeCount> cascades{};
@@ -265,7 +319,7 @@ fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction,
             shadows::cascade_split(camera.near_plane, range_end, kCascadeSplitLambda, i, count);
         cascades[i] = shadows::compute_cascade_view_projection(
             camera, cascade_near, cascade_far, sun_direction, quality.map_size,
-            caster_reach(cascade_near, cascade_far));
+            caster_reach(cascade_near, cascade_far), i < holds.size() ? &holds[i] : nullptr);
         cascade_near = cascade_far;
     }
     std::fill(cascades.begin() + count, cascades.end(), cascades[count - 1]);

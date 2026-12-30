@@ -144,9 +144,10 @@ void write_map(const fs::path& path, const PixelDiff& diff, Json& result, const 
 
 // Every pixel against the set of this host, and what is visible against the Windows set. On
 // Windows they are one set and the pixels decide. Elsewhere both do (ADR-0052 Decision 2).
-// `windows_pending` names the task that will add the Windows image of a new case: until then only
-// the set of this host decides, and the report says so. `hosts_differ` names the known issue that
-// makes a case differ visibly between the hosts: what is visible is reported, but does not decide.
+// `windows_pending` names the task that will add the Windows image of a new case, or renew that of
+// a changed one: until then only the set of this host decides, and the report says so.
+// `hosts_differ` names the known issue that makes a case differ visibly between the hosts: what is
+// visible is reported, but does not decide.
 Json compare(const std::string& name, const fs::path& image, const GoldenSet& set, int count,
              int peak, const std::string& windows_pending, const std::string& hosts_differ) {
     const auto actual = read_png(image);

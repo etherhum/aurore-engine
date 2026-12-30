@@ -277,7 +277,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         sky.has_value() && (sky->flags & lighting::kAtmosphereFlagMoonIsKey) != 0;
     if (sky.has_value() && !sky_last_frame_ && sky_environment_feature_->outdated(*sky)) {
         // A sky that returns (or a new scene's) with another sun or medium: the kept environment
-        // and the last sky view belong to the old one, so this frame has the constant ambient term
+        // and the last sky view belong to the old one, so this frame has no light of the sky
         // and the next one builds from this frame's sky view.
         sky_environment_feature_->forget();
         atmosphere_feature_->forget_sky_view();
@@ -286,6 +286,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         sky_last_frame_ = sky.has_value();
     }
 
+    frame_->clock = input.night != nullptr;
     frame_->shadows_enabled = input.upload_lights && input.shadows_enabled;
     frame_->shadow_distance = input.shadow_distance;
     frame_->shadows_active = shadow_feature_->prepare(*frame_);
@@ -326,10 +327,15 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     frame_->stats.sky_environment_rebuilt = false;
     if (sky.has_value()) {
         // With a sky the sky's environment lights the frame in place of the image one (ADR-0033
-        // section 4), and until it is built the frame has the constant ambient term.
+        // section 4).
         environment_record_ = sky_environment_feature_->prepare(
             *frame_, atmosphere_feature_->sky_view_params(), cloud_feature_->sky_clouds(*frame_),
             input.reset_fog_history);
+        if (!environment_record_.active && sky_environment_feature_->waits_for_sky_view()) {
+            // The first frame of a sky, which the next one builds from: no light of the sky, rather
+            // than the constant ambient term, which is far too bright for a night (KI-0034).
+            environment_record_.params.flags = lighting::kEnvironmentFlagHasEnvironment;
+        }
     } else {
         sky_environment_feature_->skip();
         if (input.upload_environment) {
@@ -337,6 +343,11 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         }
     }
     sky_diffuse_ = sky.has_value() && environment_record_.active;
+    const bool new_light = sky.has_value() && sky_environment_feature_->new_light();
+    fog_feature_->set_light(*frame_, environment_record_.active, new_light);
+    if (new_light) {
+        CloudFeature::drop_history(*frame_);
+    }
     if (input.upload_environment) {
         // With a sky the sky is the background (ADR-0033 section 1), never the environment's.
         frame_->sky_background = sky.has_value() && input.sky_background;

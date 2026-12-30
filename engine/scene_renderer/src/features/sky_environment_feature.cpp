@@ -23,6 +23,8 @@ namespace {
 constexpr std::uint32_t kSourceFace = kSkyEnvironmentSourceFaceSize;
 constexpr std::uint32_t kSourceMips = rhi::sampled_image_full_chain(kSourceFace, kSourceFace);
 constexpr std::uint32_t kFacesPerStep = 2; // of level 1
+// The longest fade under a clock: the light of a very long day comes in small steps far apart.
+constexpr std::uint32_t kLongestFade = 120; // frames
 
 // `count` mips of a cube from `mip` on, all six faces.
 [[nodiscard]] constexpr rhi::ImageSubresourceRange cube_levels(std::uint32_t mip,
@@ -126,7 +128,7 @@ bool SkyEnvironmentFeature::create_resources(Environment& target) {
                                             rhi::ResourceState::ComputeShaderReadOnly);
         }
         if (!source_.handle().valid() || !create_light(target) ||
-            (target.clouds.has_value() && !create_light(shown_))) {
+            (fades(target) && !create_light(shown_))) {
             AURORE_LOG_ERROR("SceneRenderer", "Sky environment images or buffers not created");
             return false;
         }
@@ -148,10 +150,12 @@ bool SkyEnvironmentFeature::finish_build() noexcept {
     }
     environments_[building_].complete = true;
     if (lit_ == building_) {
-        AURORE_LOG_INFO("SceneRenderer", "Sky environment built in one frame");
+        if (std::exchange(logs_build_, false)) { // once, not for each hour a slider passes
+            AURORE_LOG_INFO("SceneRenderer", "Sky environment built in one frame");
+        }
         return false;
     }
-    if (!environments_[building_].clouds.has_value()) { // which would log it several times a second
+    if (!fades(environments_[building_])) { // which would log it several times a second
         AURORE_LOG_DEBUG("SceneRenderer", "Sky environment rebuilt over {} frames",
                          kSkyEnvironmentSteps);
     }
@@ -162,7 +166,7 @@ bool SkyEnvironmentFeature::finish_build() noexcept {
 bool SkyEnvironmentFeature::build_wanted(const lighting::AtmosphereParams& sky,
                                          const std::optional<SkyClouds>& clouds,
                                          std::uint32_t rest) const noexcept {
-    if (!attempted_.has_value() || !same_sky_lighting(*attempted_, sky) ||
+    if (!attempted_.has_value() || !similar_sky_lighting(*attempted_, sky) ||
         attempted_clouds_.has_value() != clouds.has_value()) {
         return true;
     }
@@ -191,6 +195,18 @@ SkyEnvironmentFeature::prepare(FrameView& frame,
         build_active_ = false;
         attempted_.reset();
     }
+    // The light of an hour that jumped, or of another scene, is built like the first one. The sky
+    // view is the last frame's, so this frame is the first that can.
+    const bool opened = std::exchange(opened_, edited);
+    new_light_ = sky_view.has_value() && environments_[lit_].complete &&
+                 ((last_view_.has_value() && sun_jumped(*last_view_, *sky_view)) ||
+                  (opened && !similar_sky_lighting(environments_[lit_].sky, *sky_view)));
+    if (new_light_) {
+        build_active_ = false;
+        attempted_.reset();
+        environments_[lit_].complete = false;
+    }
+    last_view_ = sky_view;
     if (!build_active_ && sky_view.has_value() &&
         build_wanted(*sky_view, clouds, frame.quality.clouds.sky_light_rest)) {
         edited_ = false;
@@ -202,6 +218,7 @@ SkyEnvironmentFeature::prepare(FrameView& frame,
         target.sky = *sky_view;
         target.clouds = clouds;
         steps_done_ = 0;
+        interval_ = std::min(rested_ + kSkyEnvironmentSteps, kLongestFade);
         build_failed_ = false;
         build_active_ = create_resources(target);
     }
@@ -218,12 +235,16 @@ SkyEnvironmentFeature::prepare(FrameView& frame,
     if (!lights_frame_) {
         return {};
     }
-    fades_ = environments_[lit_].clouds.has_value();
+    fades_ = fades(environments_[lit_]);
     if (fades_ && (first_build || !faded || !shown_.complete)) {
         fade_left_ = 1; // from nothing, or from a sky without clouds: at once
     } else if (fades_ && stats.sky_environment_rebuilt) {
-        // Until the next build ends, if it starts as soon as it may.
-        fade_left_ = kSkyEnvironmentSteps + frame.quality.clouds.sky_light_rest;
+        // Until the next build ends, if it starts as soon as it may, or under a clock as long after
+        // this one as this one after the last. A frame more there, since the wait for the turn of
+        // the sun varies by one, and light that arrives early stands still for a frame.
+        fade_left_ = has_clock(environments_[lit_])
+                         ? interval_ + 1
+                         : kSkyEnvironmentSteps + frame.quality.clouds.sky_light_rest;
     }
     return {.active = true,
             .cube = lit().specular.handle(),
@@ -236,8 +257,8 @@ SkyEnvironmentFeature::prepare(FrameView& frame,
 }
 
 bool SkyEnvironmentFeature::outdated(const lighting::AtmosphereParams& sky) const noexcept {
-    return (attempted_.has_value() && !same_sky_lighting(*attempted_, sky)) ||
-           (environments_[lit_].complete && !same_sky_lighting(environments_[lit_].sky, sky));
+    return (attempted_.has_value() && !similar_sky_lighting(*attempted_, sky)) ||
+           (environments_[lit_].complete && !similar_sky_lighting(environments_[lit_].sky, sky));
 }
 
 void SkyEnvironmentFeature::forget() noexcept {
@@ -246,6 +267,8 @@ void SkyEnvironmentFeature::forget() noexcept {
         environment.complete = false;
     }
     shown_.complete = false;
+    last_view_.reset();
+    logs_build_ = true;
 }
 
 void SkyEnvironmentFeature::rebuild() noexcept {

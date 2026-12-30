@@ -40,7 +40,7 @@ Status: APPROVED
   Limits: with the sun some 9 degrees down the half floats of the scattering lookup lose up to 14% of a channel. A jump of the hour from day to night stays white for seconds at a night's exposure, which the fog's history explains (KI-0034, T003). `a43eb690` renames a variable of `atmosphere_check` and changes two test loops for the Windows checks; the lighting tests and `atmosphere_check` pass again. Not run: Windows (T006).
   PR: https://github.com/etherhum/aurore-engine/pull/121
 
-- [ ] T003 — Keep light and shadow steady while the sun moves.
+- [x] T003 — Keep light and shadow steady while the sun moves.
   Weight: heavy
   Host: mac
   Depends on: T002
@@ -49,8 +49,10 @@ Status: APPROVED
   Read: engine/scene_renderer/src/features/sky_environment_feature.cpp, engine/scene_renderer/src/features/fog_feature.cpp, engine/scene_renderer/src/scene_logic.cpp (fit_shadow_cascades, same_sky_lighting), KI-0034.
   Acceptance: With a day of two minutes no step shows in the light of the sky and no shadow edge crawls while the camera rests. A dark scene with fog opens dark. The fog cases have new Mac references whose difference is explained, and the other cases change no pixel. The cost of a moving sun is recorded.
   Validation: M with -L scene_renderer, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-30, macos-debug on the M2 Pro: the scene_renderer (313), shadows (75) and lighting (311) tests and clang-tidy pass at `93dda1fc`. `golden compare` at `d23f3b7a`: twelve cases with fog have new Mac references, the ten others are byte for byte the same. The old ones held the constant light of frame 0: `terrain` had a mean level of 100.2, the new image 104.1 and one 400 frames later 104.2. With shader validation on, the fourteen cases that the Windows set decides stay under the FLIP limit. All logs are clean but for the known import warnings.
+  Release editor, consecutive frames of Play with a day of two minutes: at dusk the ground changed by 0.8% in every fifth frame and 0.1% in between, now evenly; dawn, a cloudy dusk and the handover to the moon show no step either. Pixels of `fog_scene` that flicker by more than 8 levels: 1,787 to 152 a frame, and 72 to 1 in a day of an hour. At EV 0 midnight opens dark from its first frame, also after noon or a bright scene. A moving sun costs 0.6 ms at most ([frame times](../../../docs/performance/mac-frame-times.md)).
+  Limits: after a jump of the hour one frame still has the old light of the sky. Seven of the twelve cases are not compared with the Windows set until T006 (`windows_pending`). Not run: Windows, and a look by the human (T005).
+  PR: https://github.com/etherhum/aurore-engine/pull/122
 
 - [ ] T004 — Adapt the brightness to the image.
   Weight: heavy

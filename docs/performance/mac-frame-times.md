@@ -115,3 +115,17 @@ Two runs of 320 frames each, which differ by 0.05 ms at most, with the method be
 - **The scene as committed**, three spots with shadows: 2.5 ms at rest and 2.7 ms in Play, where its view is another one.
 - **Drawing the maps again** takes 0.01 ms for this character. At rest none is drawn.
 - **The fog** is a third of each frame (its injection takes 0.7 to 0.9 ms), more than the light of 16 spots on the surfaces adds.
+
+## A moving sun
+
+0055:T003, 2026-12-30, on battery, `macos-release`: median GPU time in ms per frame of the passes that build the light of the sky ("Sky light" in the Renderer tab), in Play in `fog_scene.json`, two runs that differ by 0.03 ms at most.
+
+| Clock | Light of the sky |
+| --- | --- |
+| none, or an hour that stands still | 0 |
+| a day of an hour | 0.15 |
+| a day of two minutes, by day or at night | 0.6 |
+
+- **Why it varies:** the light is built again when the sun has turned by 0.1 degrees, a fifth of it in each frame, and fades in every frame. In a day of two minutes one build follows the other.
+- **Under clouds** it is built all the time anyway. There a day of two minutes adds about half as much again, and a day of an hour nothing.
+- **Method:** the GPU lowers its clock under the light load of 1920x1080, where the same passes read 1.0 ms. So the scene was drawn at 4096x4096, with display sync off, by a temporary patch that logged the averages of the tab. The light of the sky does not depend on the size.
