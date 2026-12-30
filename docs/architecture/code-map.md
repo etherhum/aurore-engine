@@ -47,9 +47,9 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1779 | 21k |
 | `rhi` | core, platform_common | 77 | 12173 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 25 | 3990 | 48k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 64 | 11587 | 156k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 64 | 11755 | 158k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
-| `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
+| `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 219 | 3k |
 | `simulation` | animation, ecs, world, physics, input | 12 | 1665 | 20k |
 | `stb_image` | - | 1 | 7 | <1k |
 | `world` | core, ecs, physics_types | 28 | 3269 | 40k |
@@ -59,9 +59,9 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
 | `editor/` | 213 | 30582 | 368k |
-| `tools/` | 38 | 4181 | 48k |
+| `tools/` | 38 | 4182 | 48k |
 | `samples/` | 6 | 2009 | 28k |
-| `tests/` | 260 | 80624 | 1024k |
+| `tests/` | 261 | 80928 | 1027k |
 | `shaders/` | 104 | 8394 | 110k |
 
 ### Most-included project headers
