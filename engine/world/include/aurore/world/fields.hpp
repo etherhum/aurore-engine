@@ -96,7 +96,6 @@ template <> std::span<const Field<CharacterController>> fields_of<CharacterContr
 template <> std::span<const Field<Camera>> fields_of<Camera>();
 // Its asset is not described: choosing one needs the project.
 template <> std::span<const Field<EnvironmentSettings>> fields_of<EnvironmentSettings>();
-// Only the fixed exposure is described: the adaptive one has no effect yet (0055:T004).
 template <> std::span<const Field<ExposureSettings>> fields_of<ExposureSettings>();
 template <> std::span<const Field<TimeOfDay>> fields_of<TimeOfDay>();
 template <> std::span<const Field<SkySettings>> fields_of<SkySettings>();

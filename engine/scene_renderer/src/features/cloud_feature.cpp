@@ -181,9 +181,7 @@ lighting::CloudParams CloudFeature::prepare(FrameView& frame, const FrameInput& 
         return {};
     }
     key_ = {
-        .ev100 = std::isfinite(input.ev100)
-                     ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100)
-                     : core::kDefaultEv100,
+        .ev100 = history_ev100(input),
         .width = frame.width,
         .height = frame.height,
         .camera_position = frame.camera.position,
@@ -394,6 +392,9 @@ void CloudFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, F
     if (params_.thin_coverage > 0.0F) {
         march.images.push_back({.image = textures.cloud_thin, .usage = rg::Usage::ComputeRead});
     }
+    if (textures.exposure.valid()) {
+        march.buffers.push_back({.buffer = textures.exposure, .usage = rg::Usage::ComputeRead});
+    }
     graph.add_pass(std::move(march));
 
     const History& target = history_[history_index_ ^ 1U];
@@ -416,6 +417,9 @@ void CloudFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, F
                                   .usage = rg::Usage::ComputeRead});
         average.images.push_back({.image = last.distance.import_into(graph, "last cloud distance"),
                                   .usage = rg::Usage::ComputeRead});
+    }
+    if (textures.exposure.valid()) {
+        average.buffers.push_back({.buffer = textures.exposure, .usage = rg::Usage::ComputeRead});
     }
     graph.add_pass(std::move(average));
 }
@@ -590,6 +594,7 @@ void CloudFeature::record_history(rhi::CommandList& cmd, FrameView& frame, const
                         {"previous_color", last_or_black(last.color)},
                         {"previous_distance", last_or_black(last.distance)},
                         {"scene_depth", rhi::SampledTextureView{.image = images.scene_depth}},
+                        {"exposure", frame.exposure},
                         {"color", rhi::StorageTextureView{.image = target.color.handle()}},
                         {"distance", rhi::StorageTextureView{.image = target.distance.handle()}}});
     } catch (const std::exception& error) {

@@ -23,6 +23,7 @@
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/cover_logic.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
+#include <aurore/scene_renderer/exposure_logic.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/particle_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
@@ -117,10 +118,16 @@ struct FrameInput {
     // environment, sky, fog or vegetation.
     bool upload_environment = true;
     // The scene's manual exposure (ADR-0033 section 5): the lit and background shaders multiply
-    // radiance by core::exposure_from_ev100(ev100) before the tone map. It is part of the
-    // environment record (EnvironmentParams::ev100_offset); a non-finite value is the default and a
-    // finite one is clamped to [core::kMinEv100, core::kMaxEv100].
+    // radiance by core::exposure_from_ev100(ev100) before the tone map (ExposureState). A
+    // non-finite value is the default and a finite one is clamped to [core::kMinEv100,
+    // core::kMaxEv100].
     float ev100 = core::kDefaultEv100;
+    // The exposure follows the brightness of the image instead (ADR-0059 Decision 5): with the
+    // speeds of the settings on the clock `time_seconds`, and at once in the first frames of a
+    // scene, after `reset_fog_history` and after a jump of the hour or the camera. `ev100` is then
+    // only what the first frame without a sun or moon is written in. A frame with
+    // `upload_environment` false, a debug heatmap or a view without prepasses measures nothing.
+    std::optional<AdaptiveExposure> adaptive_exposure{};
     // The scene's sky (ADR-0033 sections 1 and 6): null = no sky, which gives the shaders black
     // lookups and a zeroed record and records no atmosphere pass. Not retained past begin_frame. A
     // frame with `upload_environment` false has none. Invalid settings
@@ -245,6 +252,8 @@ struct FrameStats {
     float fog_jitter = 0.0F;
     // This frame has clouds: usable FrameInput::clouds under a sky.
     bool clouds_active = false;
+    // This frame measures its image for the exposure of the next one.
+    bool exposure_adapts = false;
     // This frame marched them, so the post pass draws them.
     bool clouds_recorded = false;
     // This frame completed them with the last one's (ADR-0055).
@@ -303,6 +312,7 @@ class SkinningFeature;
 class LightCullingFeature;
 class AtmosphereFeature;
 class SkyEnvironmentFeature;
+class ExposureFeature;
 class FogFeature;
 class CloudFeature;
 class TerrainFeature;
@@ -347,7 +357,8 @@ public:
     // Adds the frame's passes to `graph`, in this order: the sky environment's build steps,
     // vegetation culling, grass generation, the atmosphere's lookups, sky view and aerial
     // perspective, the shadow cascades, the spots' shadow maps, light culling, the fog, the scene
-    // into transient HDR and depth targets, the clouds, the particles, and the post pass that
+    // into transient HDR and depth targets, the clouds, the particles, the measuring of an exposure
+    // that adapts, and the post pass that
     // resolves the clouds, the fog, the aerial perspective, the particles and ACES into
     // `view.color`. Only what the frame needs is added; a zero render size adds no scene and no
     // post pass. The graph places every barrier.
@@ -407,6 +418,7 @@ private:
     std::unique_ptr<SceneOpaqueFeature> scene_feature_;
     std::unique_ptr<ParticleFeature> particle_feature_;
     std::unique_ptr<CoverFeature> cover_feature_;
+    std::unique_ptr<ExposureFeature> exposure_feature_;
     std::unique_ptr<PostFeature> post_feature_;
 
     bool sky_last_frame_ = false; // the previous scene frame had a sky
@@ -431,6 +443,8 @@ private:
         std::size_t vegetation = 0;
         std::size_t particles = 0;
         std::size_t cover = 0;
+        std::size_t exposure = 0;
+        std::size_t exposure_params = 0;
         std::size_t lights = 0;
         std::size_t materials = 0;
         std::size_t leaves = 0;

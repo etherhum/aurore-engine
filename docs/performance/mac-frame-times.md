@@ -129,3 +129,15 @@ Two runs of 320 frames each, which differ by 0.05 ms at most, with the method be
 - **Why it varies:** the light is built again when the sun has turned by 0.1 degrees, a fifth of it in each frame, and fades in every frame. In a day of two minutes one build follows the other.
 - **Under clouds** it is built all the time anyway. There a day of two minutes adds about half as much again, and a day of an hour nothing.
 - **Method:** the GPU lowers its clock under the light load of 1920x1080, where the same passes read 1.0 ms. So the scene was drawn at 4096x4096, with display sync off, by a temporary patch that logged the averages of the tab. The light of the sky does not depend on the size.
+
+## An exposure that adapts
+
+0055:T004, 2026-12-30, on AC power, `macos-release`: median GPU time in ms per frame of the three passes that measure the image and set its exposure, in Play, two runs that differ by 0.01 ms at most. A fixed exposure has none of them.
+
+| Scene | 4096x4096 | 1920x1080 |
+| --- | --- | --- |
+| `fog_scene.json` | 1.5 | 0.2 |
+| `cloud_scene.json` | 1.1 | not measured |
+
+- **Nearly all of it** is the histogram, which reads one pixel in sixteen and so follows the size of the image.
+- **Method** as for the moving sun. The value at 1920x1080 comes from one run, with the GPU at a lower clock.

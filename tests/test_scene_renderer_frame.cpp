@@ -323,10 +323,11 @@ TEST_CASE("a renderer created without light culling never dispatches",
     // Light culling plus the transmittance, multiple-scattering, sky-view and aerial-perspective
     // pipelines, the fog injection and integration pipelines (0036:T002), the vegetation
     // culling (0038:T003), the grass generation (0038:T003b), the sky environment's five
-    // (0045:T008), the clouds' seven (ADR-0055) and the simulations of the particles and of the
-    // leaves (ADR-0056). The fog injection and the particles have a second one for the spots'
-    // shadows (0025:T005). Every renderer, also a preview's, can move skinned meshes (ADR-0057).
-    CHECK(compute_with_culling == 28);
+    // (0045:T008), the clouds' seven (ADR-0055), the simulations of the particles and of the
+    // leaves (ADR-0056) and the exposure's two (0055:T004). The fog injection and the particles
+    // have a second one for the spots' shadows (0025:T005). Every renderer, also a preview's, can
+    // move skinned meshes (ADR-0057).
+    CHECK(compute_with_culling == 30);
     CHECK(device.compute_pipelines_created() == compute_with_culling + 1);
 
     FrameInput input = frame_with({});
@@ -472,33 +473,33 @@ TEST_CASE("a scene frame uploads its exposure on the environment record with or 
     const rhi::ImageHandle lookup = make_lookup(device);
 
     scene.begin_frame(frame_with({}));
-    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == 0.0F);
+    CHECK(test::FrameBlock(device, scene).exposure().ev100_offset == 0.0F);
 
     FrameInput input = frame_with({});
     input.ev100 = 12.0F;
     scene.begin_frame(input);
-    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == -3.0F);
+    CHECK(test::FrameBlock(device, scene).exposure().ev100_offset == -3.0F);
     CHECK(test::FrameBlock(device, scene).environment().flags == 0); // still no environment
 
     input.environment = {.map = &map, .brdf_lookup = lookup};
     input.ev100 = 16.5F;
     scene.begin_frame(input);
-    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == 1.5F);
+    CHECK(test::FrameBlock(device, scene).exposure().ev100_offset == 1.5F);
     CHECK((test::FrameBlock(device, scene).environment().flags &
            lighting::kEnvironmentFlagHasEnvironment) != 0);
 
     // A non-finite exposure is the default.
     input.ev100 = std::numeric_limits<float>::quiet_NaN();
     scene.begin_frame(input);
-    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == 0.0F);
+    CHECK(test::FrameBlock(device, scene).exposure().ev100_offset == 0.0F);
     input.ev100 = std::numeric_limits<float>::infinity();
     scene.begin_frame(input);
-    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == 0.0F);
+    CHECK(test::FrameBlock(device, scene).exposure().ev100_offset == 0.0F);
 
     // A finite EV100 outside the authorable range is clamped.
     input.ev100 = 1000.0F;
     scene.begin_frame(input);
-    CHECK(test::FrameBlock(device, scene).environment().ev100_offset ==
+    CHECK(test::FrameBlock(device, scene).exposure().ev100_offset ==
           core::kMaxEv100 - core::kDefaultEv100);
 
     // The record's exposure is core::exposure_from_ev100 of the frame's EV100.

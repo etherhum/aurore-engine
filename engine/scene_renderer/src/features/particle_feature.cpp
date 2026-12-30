@@ -154,7 +154,7 @@ void ParticleFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures
     }
     for (const rg::GraphBufferHandle buffer :
          {textures.cluster_ranges, textures.light_indices, textures.environment_diffuse,
-          textures.clear_sky_diffuse}) {
+          textures.clear_sky_diffuse, textures.exposure}) {
         if (buffer.valid()) {
             simulation.buffers.push_back({.buffer = buffer, .usage = rg::Usage::ComputeRead});
         }

@@ -104,6 +104,18 @@ scene_renderer::EnvironmentFrame EnvironmentState::frame(const scene_io::Scene& 
     return frame;
 }
 
+std::optional<scene_renderer::AdaptiveExposure>
+adaptive_exposure_for(const world::ExposureSettings& exposure) noexcept {
+    if (!exposure.adaptive) {
+        return std::nullopt;
+    }
+    return scene_renderer::AdaptiveExposure{.min_ev100 = exposure.min_ev100,
+                                            .max_ev100 = exposure.max_ev100,
+                                            .compensation = exposure.compensation,
+                                            .brighten_speed = exposure.brighten_speed,
+                                            .darken_speed = exposure.darken_speed};
+}
+
 std::optional<lighting::AtmosphereSettings>
 atmosphere_settings_for(const scene_io::Scene& scene) noexcept {
     const std::optional<world::SkySettings>& sky = scene.sky();

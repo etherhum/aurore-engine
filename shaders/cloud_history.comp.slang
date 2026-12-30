@@ -9,6 +9,7 @@
 // frames the pixel has averaged (b).
 #include "cloud_rays.slang"
 import layouts.clouds;
+import layouts.environment;
 
 struct PassResources {
     Texture2D<float4> marched_color;
@@ -16,6 +17,7 @@ struct PassResources {
     Texture2D<float4> previous_color;
     Texture2D<float4> previous_distance;
     DepthTexture2D scene_depth;
+    StructuredBuffer<ExposureState> exposure; // this frame's
     [format("rgba16f")]
     RWTexture2DArray<float4> color;
     [format("rgba16f")]
@@ -144,6 +146,7 @@ static const float kMovingSlack = 0.1;
             }
             if (kept_weight > 0.05) {
                 kept /= kept_weight;
+                kept.rgb *= pass.exposure[0].change; // it has the last frame's exposure
                 kept_distance /= kept_weight;
                 const float moved = saturate(length(position - float2(pixel)));
                 const float slack = lerp(kStillSlack, kMovingSlack, moved);

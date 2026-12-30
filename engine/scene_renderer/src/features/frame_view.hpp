@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <glm/gtc/type_ptr.hpp>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -60,7 +61,8 @@ struct FrameView {
     // The distance up to which the volume that the post pass reads holds the clouds: the march
     // starts there. 0 when it holds none.
     float near_clouds_end = 0.0F;
-    bool cloud_shadows = false; // the frame block names the map of the clouds' shadows
+    bool cloud_shadows = false;   // the frame block names the map of the clouds' shadows
+    bool exposure_adapts = false; // ExposureFeature measures this frame for the next one
     bool background_active = false;
     bool sky_background = false; // the background is the sky, not the environment
     // The drawable draws in variant order and every instance, the terrain's after the draws'.
@@ -81,11 +83,17 @@ struct FrameView {
     rhi::BufferRange cover_record{};
     rhi::BufferRange leaf_record{}; // of a frame with leaves, like its crowns
     rhi::BufferRange leaf_crowns{};
+    rhi::BufferRange exposure{};          // the ExposureState that this frame's light is written in
+    rhi::BufferRange authored_exposure{}; // the scene's own, whose change is 1
+    rhi::BufferRange exposure_params{};
     std::span<const rhi::BindGroupResource> frame_block{};
     std::span<const rhi::BindGroupResource> scene_block{};
 
     // Set by an earlier pass of the graph while it records: the sky background may be drawn.
     bool sky_view_written = false;
+    // The same: the exposure that the image is to be shown in, which the next frame has. None in a
+    // frame that measures nothing.
+    rhi::BufferRange next_exposure{};
 
     // Black images, for a slot whose volume holds nothing yet, or that this frame does not fill.
     rhi::ImageHandle black_volume{};
@@ -108,6 +116,8 @@ struct FrameTextures {
     render_graph::GraphImageHandle environment_brdf{};
     render_graph::GraphBufferHandle environment_diffuse{};
     render_graph::GraphBufferHandle clear_sky_diffuse{}; // when environment_diffuse has clouds
+    render_graph::GraphBufferHandle exposure{};          // when the frame before wrote it
+    render_graph::GraphBufferHandle next_exposure{};
     render_graph::GraphImageHandle transmittance{};
     render_graph::GraphImageHandle multi_scattering{};
     render_graph::GraphImageHandle sky_view{};
@@ -126,6 +136,13 @@ struct FrameTextures {
     render_graph::GraphImageHandle cover_map{};  // of this frame's surroundings
     render_graph::GraphImageHandle ground_map{}; // the same without the plants
 };
+
+// The part of the exposure that a history of exposed light depends on. One that adapts has none:
+// the history is brought to it (ExposureState::change).
+[[nodiscard]] inline float history_ev100(const FrameInput& input) noexcept {
+    return input.adaptive_exposure.has_value() ? std::numeric_limits<float>::infinity()
+                                               : core::kDefaultEv100 + ev100_offset(input.ev100);
+}
 
 // The view-projection of a view that only takes depth, by columns.
 [[nodiscard]] inline const float* depth_view_matrix(const FrameView& frame,

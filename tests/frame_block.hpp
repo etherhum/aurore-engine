@@ -22,6 +22,10 @@ public:
     [[nodiscard]] lighting::EnvironmentParams environment() const {
         return device_.read_record<lighting::EnvironmentParams>(values_.range("environment"));
     }
+    // The frame's own exposure; one that the GPU wrote cannot be read back.
+    [[nodiscard]] scene_renderer::ExposureState exposure() const {
+        return device_.read_record<scene_renderer::ExposureState>(values_.range("exposure"));
+    }
     [[nodiscard]] lighting::AtmosphereParams atmosphere() const {
         return device_.read_record<lighting::AtmosphereParams>(values_.range("atmosphere"));
     }

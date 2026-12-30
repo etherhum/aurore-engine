@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M52
 - Feature: 0055-time-of-day
-- Task: 0055:T003
+- Task: 0055:T004
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0055-t003-steady-light
-- Integration base: dae8a7795bf8e68422fbef51f450bbc1e2719293
+- Branch: feature/0055-t004-exposure
+- Integration base: 86b17f4e569a5e14eeae7cab8e2e035079473d95
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0055:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0055-t003-steady-light`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0055:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0055-t004-exposure`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0055:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0055-t003-steady-light`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0055:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0055-t004-exposure`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

@@ -129,7 +129,7 @@ float sun_visibility(float3 position) {
         }
     }
     const float3 scattered = params.albedo * extinction * incident;
-    float4 result = float4(scattered * environment_exposure(environment), extinction);
+    float4 result = float4(scattered * exposure_multiplier(frame.exposure[0]), extinction);
 
     if ((pc.flags & kFogInjectClouds) != 0u) {
         // The clouds of cloud_march.comp.slang, whose rays start where the volume ends, with the
@@ -150,7 +150,7 @@ float sun_visibility(float3 position) {
                 cloud_light(images, air, cloud_ray_light(direction, air.sun_direction),
                             pc.camera_position.xyz, offset, altitude, sun_visibility(position)) +
                 points;
-            result += float4(light * (cloud * environment_exposure(environment)), cloud);
+            result += float4(light * (cloud * exposure_multiplier(frame.exposure[0])), cloud);
         }
     }
 
@@ -163,8 +163,10 @@ float sun_visibility(float3 position) {
         float3 coordinate;
         if (fog_reproject(last, pc.to_previous_row0.xyz, pc.to_previous_row1.xyz, pc.to_previous_row2.xyz,
                           pc.previous_position.xyz, centre, coordinate)) {
-            result = lerp(pass.history.SampleLevel(pass.linear_clamp, coordinate, 0.0), result,
-                          kFogHistoryWeight);
+            // Its light has the exposure of that frame.
+            float4 last_frame = pass.history.SampleLevel(pass.linear_clamp, coordinate, 0.0);
+            last_frame.rgb *= frame.exposure[0].change;
+            result = lerp(last_frame, result, kFogHistoryWeight);
         }
     }
     pass.destination[id] = result;

@@ -12,11 +12,35 @@ struct EnvironmentParams {
     float yaw_sin;
     float mip_count;
     uint flags;
-    // EV100 minus the default 15 (ADR-0033 section 5, 0035:T001b), written whether or not the frame
-    // has an environment: a zeroed record is the default exposure.
-    float ev100_offset;
     uint _pad0;
     uint _pad1;
+    uint _pad2;
+};
+
+// The exposure that every pass of a frame puts on its light (ADR-0033 section 5, ADR-0059 Decision
+// 5): the scene's own, or the one that exposure_adapt.comp.slang wrote in the frame before.
+struct ExposureState {
+    float ev100_offset; // EV100 minus the default 15
+    // How much brighter it makes the light than the exposure of the frame before: what brings the
+    // histories of that frame, and the image it is written in, to it.
+    [CppDefault("1.0F")] float change;
+    uint _pad0;
+    uint _pad1;
+};
+
+// How the exposure adapts to the image in one frame. Exposures are EV100 minus the default 15.
+static const uint kExposureBins = 256;
+static const uint kExposurePixelStep = 4;     // one pixel of so many is measured, in x and in y
+static const uint kExposurePixelWeight = 256; // what it adds to the histogram, over two bins
+struct ExposureParams {
+    float lowest;
+    float highest;
+    float compensation; // EV, above 0 brightens
+    float brighten;     // the most it moves in this frame, in EV
+    float darken;
+    float first_bin;    // the exposure that suits the brightness of bin 0
+    float bins_per_ev;
+    uint at_once;       // 1: it goes straight to its target
 };
 
 // Nine RGB coefficients of the cosine-convolved diffuse spherical harmonics, with the basis constants

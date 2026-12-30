@@ -345,6 +345,8 @@ TEST_CASE("the post module resolves the scene's targets into the view's output",
     SceneRenderer renderer(f.device, renderer_desc());
     renderer.begin_frame({});
     f.frame.frame_block = renderer.frame_block();
+    f.frame.authored_exposure =
+        test::GroupBind({}, "frame", renderer.frame_block()).range("exposure");
     f.frame.background_fog_distance = 900.0F;
     const rhi::ImageHandle output =
         f.device.create_image({.width = 64,
@@ -378,6 +380,7 @@ TEST_CASE("the post module resolves the scene's targets into the view's output",
     CHECK(binds[0].sampled("scene_depth") == scene_targets.depth_image);
     CHECK(binds[0].sampled("cloud_color") == f.frame.black_image);
     CHECK(binds[0].sampled("cloud_distance") == f.frame.black_image);
+    CHECK(binds[0].range("next_exposure").buffer == f.frame.authored_exposure.buffer);
     for (const rhi::ImageHandle image : {scene_targets.color_image, scene_targets.depth_image}) {
         CHECK(frame.state_changes(image).back().second == State::ShaderReadOnly);
     }

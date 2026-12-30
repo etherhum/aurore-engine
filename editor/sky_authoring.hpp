@@ -16,8 +16,9 @@ namespace aurore::editor {
 // brought into the range the scene loader accepts first, so what is authored saves and loads
 // unchanged; a value that cannot be (not a number) changes nothing.
 
-// Writes `after` as the scene's exposure, its EV100 clamped to [core::kMinEv100,
-// core::kMaxEv100]. Nothing is recorded when it equals the current value or is not finite.
+// Writes `after` as the scene's exposure, each number clamped to its field's range and the brighter
+// limit to at least the darker one. Nothing is recorded when it equals the current value or a
+// number is not finite.
 void set_scene_exposure(scene_io::Scene& scene, EditHistory& history,
                         const world::ExposureSettings& after);
 

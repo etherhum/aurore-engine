@@ -159,9 +159,7 @@ lighting::FogParams FogFeature::prepare(FrameView& frame, const FrameInput& inpu
     stats.fog_jitter = lighting::fog_frame_jitter(frame_index_);
     noise_drift_ = lighting::fog_noise_drift_after(noise_drift_, *settings, now - before);
     key_ = {
-        .ev100 = std::isfinite(input.ev100)
-                     ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100)
-                     : core::kDefaultEv100,
+        .ev100 = history_ev100(input),
         .width = width,
         .height = height,
         .camera_position = frame.camera.position,
@@ -244,6 +242,9 @@ void FogFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, Fra
     if (textures.environment_diffuse.valid()) {
         injection.buffers.push_back(
             {.buffer = textures.environment_diffuse, .usage = rg::Usage::ComputeRead});
+    }
+    if (textures.exposure.valid()) {
+        injection.buffers.push_back({.buffer = textures.exposure, .usage = rg::Usage::ComputeRead});
     }
     graph.add_pass(std::move(injection));
     graph.add_pass(

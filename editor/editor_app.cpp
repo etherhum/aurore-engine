@@ -2106,6 +2106,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                 follow_camera.has_value() ? 0.0F : editor::kEditorBackgroundFogDistance,
             .environment = environment_frame,
             .ev100 = editor_scene_->exposure().ev100,
+            .adaptive_exposure = editor::adaptive_exposure_for(editor_scene_->exposure()),
             .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,
             .night = night.has_value() ? &*night : nullptr,
             .fog = fog.has_value() ? &*fog : nullptr,

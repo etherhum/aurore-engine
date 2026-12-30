@@ -54,7 +54,7 @@ Status: APPROVED
   Limits: after a jump of the hour one frame still has the old light of the sky. Seven of the twelve cases are not compared with the Windows set until T006 (`windows_pending`). Not run: Windows, and a look by the human (T005).
   PR: https://github.com/etherhum/aurore-engine/pull/122
 
-- [ ] T004 — Adapt the brightness to the image.
+- [x] T004 — Adapt the brightness to the image.
   Weight: heavy
   Host: mac
   Depends on: T003
@@ -63,8 +63,11 @@ Status: APPROVED
   Read: shaders/layouts/environment.slang, shaders/environment_params.slang (environment_exposure), shaders/post_process.frag.slang, engine/scene_renderer/src/features/post_feature.cpp, engine/scene_renderer/src/features/cloud_feature.cpp, engine/scene_renderer/src/features/fog_feature.cpp, ADR-0033 section 5, ADR-0034 section 2.
   Acceptance: From sun to shade and from day to night the image settles within its limits in the set time, without overshoot, and fog and clouds do not pump. A scene that opens is right in its first frames. The sun in the image or a lamp at night does not make it flicker. Two runs give the same pixels. A fixed exposure changes no pixel.
   Validation: M with -L scene_renderer and -L gpu_layouts, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2026-12-30 at `72ab71f1`, macos-debug on the M2 Pro: the 1441 tests of scene_renderer, gpu_layouts, lighting, shader_system, scene_io, world and editor, the 48 hidden GPU cases with shader validation, and clang-tidy pass. `golden compare`, twenty-two cases with a fixed exposure: grass and foliage 4 pixels, inside their limits (KI-0029), the others identical; it passes with shader validation too. Logs are clean but for the known import warnings.
+  Release editor, consecutive frames: turning between ground and sky in `fog_scene` and `cloud_scene`, the image settles at the set speeds and never passes its target; so it does from 17:12 into the night. The fog keeps its look while the exposure moves 1.9 EV, as with a near-instant one. Noon, midnight and clouds open right from their second frame, the first within 12%. After a jump between noon and midnight the third frame is right. With the sun in the image no pixel changes by more than 8 levels between frames; with lamps at night the same. Two runs give the same pixels.
+  Debug editor with validation: the fields in the panel, Play, a jump to midnight, Stop, undo and save. Cost: 0.2 ms at 1920x1080 ([frame times](../../../docs/performance/mac-frame-times.md)).
+  Limits: the fields were changed in the scene file and by tests, not with the mouse. Not run: Windows on a GPU, and a look by the human (T005).
+  PR: https://github.com/etherhum/aurore-engine/pull/123
 
 - [ ] T005 — Build the day scene and set the look.
   Weight: heavy

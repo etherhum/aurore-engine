@@ -5,16 +5,26 @@
 
 #include <algorithm>
 #include <cmath>
+#include <variant>
 
 namespace aurore::editor {
 
 void set_scene_exposure(scene_io::Scene& scene, EditHistory& history,
                         const world::ExposureSettings& after) {
-    if (!std::isfinite(after.ev100)) {
-        return;
-    }
     world::ExposureSettings clamped = after;
-    clamped.ev100 = std::clamp(after.ev100, core::kMinEv100, core::kMaxEv100);
+    for (const world::Field<world::ExposureSettings>& field :
+         world::fields_of<world::ExposureSettings>()) {
+        const auto* number = std::get_if<float world::ExposureSettings::*>(&field.member);
+        if (number == nullptr) {
+            continue;
+        }
+        float& value = clamped.**number;
+        if (!std::isfinite(value)) {
+            return;
+        }
+        value = std::clamp(value, field.valid.low, field.valid.high);
+    }
+    clamped.max_ev100 = std::max(clamped.max_ev100, clamped.min_ev100);
     const world::ExposureSettings before = scene.exposure();
     if (before == clamped) {
         return;

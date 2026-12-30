@@ -262,9 +262,11 @@ TEST_CASE("the described fields are the keys of the scene files, with their limi
         check_owner(world::EnvironmentSettings{.asset = id}, {"asset"});
     }
     SECTION("the exposure, the sky, the fog and the wind") {
-        // The adaptive exposure has no effect yet (0055:T004), so the editor does not offer it.
-        check_owner(world::ExposureSettings{}, {"adaptive", "min_ev100", "max_ev100",
-                                                "compensation", "brighten_speed", "darken_speed"});
+        check_owner(world::ExposureSettings{});
+        // The limits leave each other their whole range.
+        check_owner(world::ExposureSettings{.adaptive = true,
+                                            .min_ev100 = aurore::core::kMinEv100,
+                                            .max_ev100 = aurore::core::kMaxEv100});
         check_owner(world::TimeOfDay{});
         check_owner(world::SkySettings{});
         check_owner(world::FogSettings{});

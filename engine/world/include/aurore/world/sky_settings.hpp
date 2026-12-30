@@ -16,8 +16,7 @@ struct ExposureSettings {
     // In [core::kMinEv100, core::kMaxEv100].
     float ev100 = core::kDefaultEv100;
 
-    // The exposure that adapts to the image (ADR-0059 Decision 5). Saved since scene version 11 and
-    // without effect before 0055:T004.
+    // The exposure that adapts to the image (ADR-0059 Decision 5).
     bool adaptive = false;       // false: `ev100` always
     float min_ev100 = -4.0F;     // the limits, in [core::kMinEv100, core::kMaxEv100]; min <= max
     float max_ev100 = 16.0F;     //

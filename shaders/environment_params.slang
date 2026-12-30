@@ -1,15 +1,15 @@
-// environment_params.slang - the functions that read the environment record
-// (EnvironmentParams of layouts/environment.slang). Included, never compiled alone.
+// environment_params.slang - the functions that read the environment record and the exposure
+// (EnvironmentParams and ExposureState of layouts/environment.slang). Included, never compiled alone.
 import layouts.environment;
 
-// The radiance multiplier of the scene's exposure, 1 / (1.2 * 2^EV100) (core::exposure_from_ev100):
+// The radiance multiplier of the frame's exposure, 1 / (1.2 * 2^EV100) (core::exposure_from_ev100):
 // the lit and background shaders apply it before the tone map. kDefaultExposure is the value at
 // EV100 15 (core::kDefaultEv100); kRelativeIntensityScale = 1 / kDefaultExposure is the factor of
 // the version 1 to 2 migration (core::kRelativeIntensityScale).
 static const float kRelativeIntensityScale = 1.2 * 32768.0;
 static const float kDefaultExposure = 1.0 / kRelativeIntensityScale;
-float environment_exposure(EnvironmentParams params) {
-    return kDefaultExposure * exp2(-params.ev100_offset);
+float exposure_multiplier(ExposureState exposure) {
+    return kDefaultExposure * exp2(-exposure.ev100_offset);
 }
 
 // Irradiance / pi of the environment for the unit direction `n` (the same coordinate frame as the
