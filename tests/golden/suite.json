@@ -168,5 +168,23 @@
       {"frames": 10},
       {"frames": 130, "input": {"move": [0, 1]}}
     ]
+  },
+  "day_dawn": {
+    "scene": "day_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "windows_pending": "0055:T006",
+    "metal": {"max_changed": 50, "max_error": 8},
+    "commands": [
+      {"name":"camera.set","args":{"target":[4,4.5,-14],"distance":7,"yaw":3.49,"pitch":0.0}},
+      {"name":"time.set","args":{"hour":6.4}}
+    ]
+  },
+  "day_night": {
+    "scene": "day_scene", "max_changed": 0, "max_error": 0, "heatmap": false,
+    "windows_pending": "0055:T006",
+    "metal": {"max_changed": 50, "max_error": 8},
+    "commands": [
+      {"name":"camera.set","args":{"target":[0,4.5,0],"distance":6,"yaw":0.35,"pitch":-0.32}},
+      {"name":"time.set","args":{"hour":3.0}}
+    ]
   }
 }

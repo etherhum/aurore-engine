@@ -23,6 +23,12 @@ constexpr std::uint32_t kNoiseGroupEdge = 4; // numthreads(4, 4, 4) of cloud_noi
 constexpr std::uint32_t kGroupEdge = 8;      // numthreads(8, 8, 1) of the others
 constexpr float kOtherStart = 0.1F; // a march that starts farther off, as a part of the way
 
+// The most steps of a shadow ray through a layer. A low sun looks through 16 km of one. Then the
+// short count steps over whole clouds, which does not show while the sun stands still. Under a
+// clock their shadows would come and go in each frame.
+constexpr float kShadowSteps = 20.0F;
+constexpr float kShadowStepsWithClock = 64.0F;
+
 void put_vec3(float (&destination)[3], const glm::vec3& value) noexcept {
     destination[0] = value.x;
     destination[1] = value.y;
@@ -247,6 +253,7 @@ lighting::CloudShadowParams CloudFeature::prepare_shadow(FrameView& frame, const
     }
     shadow_wanted_ = true;
     planet_radius_ = air.bottom_radius / lighting::kAtmosphereKilometresPerSceneUnit;
+    shadow_steps_ = has_clock(air) ? kShadowStepsWithClock : kShadowSteps;
     frame.cloud_shadows = shadow_.written;
     params.flags = frame.cloud_shadows ? gpu_layouts::kCloudShadowReadable : 0U;
     return params;
@@ -495,8 +502,8 @@ void CloudFeature::record_shadow(rhi::CommandList& cmd, const FrameView& frame,
         AURORE_LOG_ERROR("SceneRenderer", "Cloud shadow pass not recorded: {}", error.what());
         return;
     }
-    const gpu_layouts::CloudShadowPushConstants push{.size = shadow_size_,
-                                                     .radius = planet_radius_};
+    const gpu_layouts::CloudShadowPushConstants push{
+        .size = shadow_size_, .radius = planet_radius_, .most_steps = shadow_steps_};
     cmd.push_constants(pipeline, &push, sizeof(push));
     const std::uint32_t groups = group_count(shadow_size_, kGroupEdge);
     cmd.dispatch(groups, groups, 1);

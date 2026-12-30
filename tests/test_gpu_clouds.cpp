@@ -277,7 +277,8 @@ static const float kRadius = 6360000.0;
                             {"detail", rhi::SampledTextureView{.image = detail}},
                             {"linear_repeat", rhi::StaticSampler::LinearRepeat},
                             {"destination", rhi::StorageTextureView{.image = shadow_map}}});
-            const gpu_layouts::CloudShadowPushConstants push{.size = 256, .radius = 6360000.0F};
+            const gpu_layouts::CloudShadowPushConstants push{
+                .size = 256, .radius = 6360000.0F, .most_steps = 20.0F};
             cmd.push_constants(shade, &push, sizeof(push));
             cmd.dispatch(32, 32, 1);
             cmd.transition_image(shadow_map, ResourceState::ComputeWrite,

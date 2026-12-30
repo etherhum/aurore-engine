@@ -22,10 +22,9 @@ ParameterBlock<PassResources> pass;
 [[vk::push_constant]]
 CloudShadowPushConstants pc;
 
-// The steps through a layer are about this long (m), but no more than so many.
+// The steps through a layer are about this long (m), between these and pc.most_steps of them.
 static const float kStepLength = 80.0;
 static const float kFewestSteps = 4.0;
-static const float kMostSteps = 20.0;
 
 [shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= pc.size || id.y >= pc.size) {
@@ -67,7 +66,7 @@ static const float kMostSteps = 20.0;
         const float2 span =
             cloud_rising_span(height, rise, clouds.base_height[layer], top[layer], pc.radius);
         const float steps =
-            clamp(ceil((span.y - span.x) / kStepLength), kFewestSteps, kMostSteps);
+            clamp(ceil((span.y - span.x) / kStepLength), kFewestSteps, pc.most_steps);
         const float length = (span.y - span.x) / steps;
         if (!(length > 0.0)) {
             continue;

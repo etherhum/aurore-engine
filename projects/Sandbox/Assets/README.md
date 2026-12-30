@@ -266,6 +266,14 @@ lamp across the way of the [mannequin](#charactersmannequin), whose shadow it ca
 has no material, so that the edges of the lights show. The generator in
 `tests/test_spotlight_scene.cpp` rebuilds it byte for byte.
 
+### `Scenes/day_scene.json` (0055:T005, ADR-0059)
+
+Added 2026-12-30, project-authored from the content above. `Scenes/vegetation_scene.json` with a day of
+two minutes that starts at 9 h, an exposure that adapts, a few clouds, a small grove around the player
+and the [mannequin](#charactersmannequin) in place of the player's boxes. The sun and the moon set ahead
+of the player. The generator in `tests/test_day_scene.cpp` rebuilds it byte for byte with its three
+sidecar files.
+
 ## Characters (0054:T001, ADR-0057)
 
 ### `Characters/Mannequin`

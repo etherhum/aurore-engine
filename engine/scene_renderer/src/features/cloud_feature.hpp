@@ -129,6 +129,7 @@ private:
     bool shadow_wanted_ = false;    // in this frame
     bool shadow_marched_ = false;
     float planet_radius_ = 0.0F; // m
+    float shadow_steps_ = 0.0F;  // the most of a ray through a layer
 
     glm::dvec3 drift_{0.0};
     std::optional<double> drift_time_; // the clock of the last frame, with clouds or without

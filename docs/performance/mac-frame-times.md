@@ -141,3 +141,17 @@ Two runs of 320 frames each, which differ by 0.05 ms at most, with the method be
 
 - **Nearly all of it** is the histogram, which reads one pixel in sixteen and so follows the size of the image.
 - **Method** as for the moving sun. The value at 1920x1080 comes from one run, with the GPU at a lower clock.
+
+## A day outdoors
+
+0055:T005, 2026-12-30, on battery, `macos-release`: median GPU time of a frame in ms at 1920x1080, High, in Play in `day_scene.json` with its clock stopped, one run of 720 frames per hour of the day.
+
+| Hour | Frame | Shadow map of the clouds |
+| --- | --- | --- |
+| 12:00 | 13.7 | 0.2 |
+| 17:24, a low sun | 15.1 | 0.9 |
+| 22:00, by the moon | 13.9 | 0.3 |
+
+- **The trees cost the most:** the pass that draws the scene takes about 6.3 ms. With 1.6 instead of 0.9 leafy trees per 100 m² the frame took 15.0 to 17.1 ms, so the grove was thinned.
+- **A low sun looks far through the clouds.** Their shadow map takes up to 64 steps per layer under a clock, 20 without one. With 20 the shadows of whole clouds came and went from frame to frame at dusk. The difference is 0.6 ms at 17:24 and nothing at noon.
+- **Method** as for the moving sun, at 1920x1080.
