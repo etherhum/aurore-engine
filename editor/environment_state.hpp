@@ -8,6 +8,7 @@
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
+#include <aurore/scene_renderer/exposure_logic.hpp>
 #include <aurore/scene_renderer/particle_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 
@@ -80,6 +81,10 @@ private:
     core::AssetId failed_asset_ = core::AssetId::null();
     EnvironmentStatus status_;
 };
+
+// The exposure that follows the image, or nullopt for a fixed one.
+[[nodiscard]] std::optional<scene_renderer::AdaptiveExposure>
+adaptive_exposure_for(const world::ExposureSettings& exposure) noexcept;
 
 // The renderer's atmosphere settings for the scene's computed sky (ADR-0033 sections 1 and 6,
 // 0035:T002): the scene's `sky` entry, or none when the scene has no sky. Pass a pointer to the

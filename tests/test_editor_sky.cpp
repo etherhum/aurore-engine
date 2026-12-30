@@ -60,6 +60,21 @@ TEST_CASE("the exposure is clamped to the loader's range and a NaN changes nothi
     editor::set_scene_exposure(scene, history, {.ev100 = std::numeric_limits<float>::quiet_NaN()});
     CHECK(scene.exposure().ev100 == core::kMinEv100);
     CHECK(history.undo_count() == 2);
+
+    // The adaptive one: each number in its range, and the brighter limit above the darker one.
+    editor::set_scene_exposure(scene, history,
+                               {.adaptive = true,
+                                .min_ev100 = 12.0F,
+                                .max_ev100 = 3.0F,
+                                .compensation = -50.0F,
+                                .brighten_speed = 0.0F,
+                                .darken_speed = 1000.0F});
+    CHECK(scene.exposure() == ExposureSettings{.adaptive = true,
+                                               .min_ev100 = 12.0F,
+                                               .max_ev100 = 12.0F,
+                                               .compensation = -10.0F,
+                                               .brighten_speed = 0.05F,
+                                               .darken_speed = 100.0F});
 }
 
 TEST_CASE("turning the sky on and off is one undo step each and keeps an existing sky",
