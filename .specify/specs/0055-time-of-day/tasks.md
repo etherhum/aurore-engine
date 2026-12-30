@@ -69,7 +69,7 @@ Status: APPROVED
   Limits: the fields were changed in the scene file and by tests, not with the mouse. Not run: Windows on a GPU, and a look by the human (T005).
   PR: https://github.com/etherhum/aurore-engine/pull/123
 
-- [~] T005 — Build the day scene and set the look.
+- [x] T005 — Build the day scene and set the look.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -78,8 +78,10 @@ Status: APPROVED
   Read: tests/test_vegetation_scene.cpp, tests/golden/suite.json, docs/performance/mac-frame-times.md (Method), projects/Sandbox/Assets/README.md, plan.md "Human demo".
   Acceptance: The human accepts a whole day in motion and the references, and sees the frame times. Two runs give the same pixels. The demo runs as written.
   Validation: M with -L editor, MG, U, P.
-  Evidence: pending
-  PR: pending
+  Evidence: The human watched the demo and accepted the day, both references and the Mac limit of the two new cases on 2026-12-30. At `f872af2f`, macos-debug on the M2 Pro: 1454 tests of editor, world, scene_renderer, lighting, scene_io, shader_system, gpu_layouts and shadows, the GPU cloud case with validation, formatting and clang-tidy pass. `golden compare` passes all 24 cases twice, once with shader validation; `grass` differs by 4 pixels in one run. An editor session with Play, a jump to dusk and Stop has a clean log.
+  Same pixels: of three runs each, `day_dawn` is identical and `day_night` differs once, in 1 pixel by 1 level (KI-0029). A fix came with it: at a low sun the clouds' shadows came and went from frame to frame; with 64 steps instead of 20 in scenes with a clock they pass once. Frame times at 1920x1080, clock stopped: 13.7 ms at noon, 15.1 ms at 17:24, 13.9 ms at 22:00 ([frame times](../../../docs/performance/mac-frame-times.md)).
+  Limits: no automated test covers the shadow flicker, which was checked in captured frames. Not run: Windows on a GPU (T006), and frame times over a moving day with the final code.
+  PR: https://github.com/etherhum/aurore-engine/pull/124
 
 - [ ] T006 — Prove it on Windows.
   Weight: heavy

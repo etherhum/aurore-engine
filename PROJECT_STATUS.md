@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0055-time-of-day
 - Task: 0055:T005
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0055-t005-day-scene
 - Integration base: 54ff5d5a89e249aa7f7dde8853e1a8f853dbc72f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0055:T005 (Build the day scene and set the look) [Host: mac] on branch `feature/0055-t005-day-scene`.
+- Resume: Run `/next`: deliver 0055:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0055-t005-day-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0055:T005 (Build the day scene and set the look) [Host: mac] on branch `feature/0055-t005-day-scene`.
+**Only allowed action:** `/next` — deliver 0055:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0055-t005-day-scene`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
