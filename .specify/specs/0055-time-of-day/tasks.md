@@ -54,7 +54,7 @@ Status: APPROVED
   Limits: after a jump of the hour one frame still has the old light of the sky. Seven of the twelve cases are not compared with the Windows set until T006 (`windows_pending`). Not run: Windows, and a look by the human (T005).
   PR: https://github.com/etherhum/aurore-engine/pull/122
 
-- [ ] T004 — Adapt the brightness to the image.
+- [~] T004 — Adapt the brightness to the image.
   Weight: heavy
   Host: mac
   Depends on: T003
