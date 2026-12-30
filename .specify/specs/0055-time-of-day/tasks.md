@@ -40,7 +40,7 @@ Status: APPROVED
   Limits: with the sun some 9 degrees down the half floats of the scattering lookup lose up to 14% of a channel. A jump of the hour from day to night stays white for seconds at a night's exposure, which the fog's history explains (KI-0034, T003). `a43eb690` renames a variable of `atmosphere_check` and changes two test loops for the Windows checks; the lighting tests and `atmosphere_check` pass again. Not run: Windows (T006).
   PR: https://github.com/etherhum/aurore-engine/pull/121
 
-- [ ] T003 — Keep light and shadow steady while the sun moves.
+- [~] T003 — Keep light and shadow steady while the sun moves.
   Weight: heavy
   Host: mac
   Depends on: T002
