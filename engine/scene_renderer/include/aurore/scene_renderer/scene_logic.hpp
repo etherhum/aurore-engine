@@ -18,6 +18,7 @@
 #include <aurore/rhi/handles.hpp>
 #include <aurore/scene_renderer/quality.hpp>
 #include <aurore/shadows/cascade_data.hpp>
+#include <aurore/shadows/cascade_math.hpp>
 
 #include <array>
 #include <cstddef>
@@ -216,6 +217,17 @@ couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams& params,
 // settings change, not when the camera moves.
 [[nodiscard]] bool same_sky_lighting(const lighting::AtmosphereParams& built,
                                      const lighting::AtmosphereParams& wanted) noexcept;
+// The same for a sky with a clock (0055:T003), whose sun and moon move all the time: they may have
+// turned by kSkyLightTurn. The moon's light, which follows from the two directions, is not
+// compared.
+inline constexpr float kSkyLightTurn = 0.1F; // degrees; at dusk about 5% of the light of the sky
+[[nodiscard]] bool similar_sky_lighting(const lighting::AtmosphereParams& built,
+                                        const lighting::AtmosphereParams& wanted) noexcept;
+// Whether the hour jumped between the skies of two frames rather than passed: the sun of a sky with
+// a clock turned by more than kSunJump. The shortest day turns it by 0.2 degrees in 1/60 s.
+inline constexpr float kSunJump = 2.0F; // degrees
+[[nodiscard]] bool sun_jumped(const lighting::AtmosphereParams& before,
+                              const lighting::AtmosphereParams& now) noexcept;
 // The sun's shadow distance (ADR-0036 section 3, 0037:T003d): the cascades cover [near, this]
 // rather than the whole view, so a long far plane does not coarsen the near shadows. 200 m is
 // Unreal's default dynamic shadow distance. Beyond it surfaces receive no sun shadow; the lit and
@@ -237,11 +249,14 @@ inline constexpr float kShadowFadeFraction = 0.1F; // lit_common.slang's kShadow
 // end from the last record and take the first cascade that reaches a depth. Whatever the quality, a
 // cascade holds the casters as far toward the sun as the default's at the same depths, so a smaller
 // one lets no light through.
+//
+// `holds`, one for each cascade or none, steady the maps under a light that turns from frame to
+// frame (shadows::CascadeHold).
 inline constexpr float kCascadeSplitLambda = 0.75F;
 [[nodiscard]] std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>
 fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction,
                     float shadow_distance = kDefaultShadowDistance,
-                    const ShadowQuality& quality = {});
+                    const ShadowQuality& quality = {}, std::span<shadows::CascadeHold> holds = {});
 
 // The main views' projection (ADR-0036 section 1): camera.view() under core::perspective_reverse_z.
 // The scene renderer's lit and terrain draws, its mesh culling and its post pass use it; the

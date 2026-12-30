@@ -46,6 +46,10 @@ public:
     // The record is zero when it has none. After the fog, whose volume ends at `volume_distance`.
     [[nodiscard]] lighting::CloudParams prepare(FrameView& frame, const FrameInput& input,
                                                 float volume_distance);
+    // Shows this frame's clouds alone, for a light that the frames before did not have.
+    static void drop_history(FrameView& frame) noexcept {
+        frame.stats.cloud_history_used = false;
+    }
     // The record of the shadows that prepare()'s clouds cast, zero without any. Sets
     // FrameView::cloud_shadows once shadow_map() holds something.
     [[nodiscard]] lighting::CloudShadowParams prepare_shadow(FrameView& frame,

@@ -62,6 +62,9 @@ private:
     OwnedPipeline pipeline_;
     OwnedPipeline alpha_pipeline_; // masked materials (0038:T001)
     Cascades cascades_{};
+    // With a clock: how the last frame's maps lay, and where its light shone.
+    std::array<shadows::CascadeHold, shadows::kCascadeCount> holds_{};
+    core::Vec3 held_direction_{0.0F};
 };
 
 } // namespace aurore::scene_renderer

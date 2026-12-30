@@ -42,6 +42,10 @@ public:
     // record, with which the post pass applies the analytic fog.
     [[nodiscard]] lighting::FogParams prepare(FrameView& frame, const FrameInput& input,
                                               const lighting::CloudSettings* clouds);
+    // Once the frame's light is known: whether an environment lights the frame's fog, and whether
+    // it is of another hour or scene than the last frame's. A history that was lit otherwise would
+    // keep its light for a second and a half (KI-0034), so it is dropped.
+    void set_light(FrameView& frame, bool environment, bool new_light) noexcept;
     // The volumes of a render size at `quality`, for use_volumes; none while the feature has none,
     // which the next fog frame then creates. Throws std::runtime_error, or what the device throws,
     // when they cannot be created.
@@ -98,6 +102,8 @@ private:
     std::optional<double> drift_time_; // the clock of the last frame, with fog or without
     float history_distance_ = 0.0F;    // the end of the volume that is the history
     float distance_ = 0.0F;            // this frame's
+    bool environment_ = false;         // this frame's fog is lit by an environment
+    bool history_environment_ = false; // and that of the history
     bool injected_this_frame_ = false;
 };
 

@@ -424,12 +424,14 @@ TEST_CASE("the sky lights the scene from the frame after its first sky view and 
             return sky_build_passes(run_frame(device, renderer, input));
         };
 
-        // Frame 1 writes the first sky view: nothing to build from yet, the constant ambient term.
+        // Frame 1 writes the first sky view: nothing to build from yet, and no light of the sky,
+        // which is an environment that is black.
         CHECK(build_passes().empty());
         CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
         CHECK_FALSE(renderer.frame_stats().sky_environment_active);
         CHECK((test::FrameBlock(device, renderer).environment().flags &
-               lighting::kEnvironmentFlagHasEnvironment) == 0);
+               lighting::kEnvironmentFlagHasEnvironment) != 0);
+        CHECK_FALSE(test::FrameBlock(device, renderer).sky_diffuse().valid());
 
         // Frame 2 builds the whole environment from it, before it lights with it; the diffuse comes
         // from the GPU.
@@ -717,7 +719,7 @@ TEST_CASE("a sky that returns with another sun is not lit by the old sky's envir
     sun = directional({0.6F, -0.2F, 0.0F}, glm::vec3(1.0F), 100000.0F);
     input.atmosphere = &settings;
     (void)run_frame(device, renderer, input);
-    CHECK_FALSE(renderer.frame_stats().sky_environment_active); // constant ambient, not stale
+    CHECK_FALSE(renderer.frame_stats().sky_environment_active); // dark, not stale
     CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
     CHECK_FALSE(test::FrameBlock(device, renderer).sky_diffuse().valid());
     (void)run_frame(device, renderer, input);

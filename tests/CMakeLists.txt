@@ -146,6 +146,7 @@ add_executable(aurore_cpu_tests
     test_scene_renderer_frame.cpp
     test_scene_renderer_atmosphere.cpp
     test_night_sky.cpp
+    test_steady_light.cpp
     test_scene_renderer_post.cpp
     test_scene_renderer_clouds.cpp
     test_scene_renderer_fog.cpp

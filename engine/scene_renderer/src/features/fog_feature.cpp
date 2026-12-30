@@ -177,6 +177,13 @@ lighting::FogParams FogFeature::prepare(FrameView& frame, const FrameInput& inpu
     return params;
 }
 
+void FogFeature::set_light(FrameView& frame, bool environment, bool new_light) noexcept {
+    environment_ = environment;
+    if (new_light || environment != history_environment_) {
+        frame.stats.fog_history_used = false;
+    }
+}
+
 void FogFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures, FrameView& frame) {
     injected_this_frame_ = false;
     if (!frame.fog_volumes) {
@@ -314,6 +321,7 @@ void FogFeature::record_injection(rhi::CommandList& cmd, const FrameView& frame,
     history_key_ = key_;
     history_rays_ = rays;
     history_distance_ = distance_;
+    history_environment_ = environment_;
     ++frame_index_;
     injected_this_frame_ = true;
 }

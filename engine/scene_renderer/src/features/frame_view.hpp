@@ -44,6 +44,7 @@ struct FrameView {
     bool heatmap = false;
     bool debug_cover = false; // the map from above in place of the scene
     LightSet lights{};
+    bool clock = false;       // the hour turns the sun or the moon (FrameInput::night)
     QualityProfile quality{}; // changes only between frames, with the resources it sizes
     float cluster_range = kMinClusterRange; // the clusters' far plane (scene_logic.hpp)
     float background_fog_distance = 0.0F;
