@@ -102,6 +102,7 @@ void check_frame_block(const ReflectionData& reflection) {
          {"shadow_sampler", BindingKind::Sampler},
          {"spot_shadows", BindingKind::ReadOnlyBuffer},
          {"spot_shadow_map", BindingKind::SampledTexture, TextureShape::Texture2DArray},
+         {"exposure", BindingKind::ReadOnlyBuffer},
          {"environment", BindingKind::ReadOnlyBuffer},
          {"environment_diffuse", BindingKind::ReadOnlyBuffer},
          {"clear_sky_diffuse", BindingKind::ReadOnlyBuffer},
@@ -630,8 +631,8 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
              << "    output[0] = float4(evaluate_environment_diffuse_sh(diffuse, "
                 "float3(0.0, 1.0, 0.0)), environment[0].intensity + environment[0].yaw_cos + "
                 "environment[0].yaw_sin + environment[0].mip_count + "
-                "environment[0].ev100_offset + "
-                "float(environment[0].flags + environment[0]._pad0 + environment[0]._pad1));\n"
+                "float(environment[0].flags + environment[0]._pad0 + environment[0]._pad1 + "
+                "environment[0]._pad2));\n"
              << "}\n";
     }
     CompileRequest request;
@@ -648,9 +649,9 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
         {"yaw_sin", offsetof(EnvironmentParams, yaw_sin)},
         {"mip_count", offsetof(EnvironmentParams, mip_count)},
         {"flags", offsetof(EnvironmentParams, flags)},
-        {"ev100_offset", offsetof(EnvironmentParams, ev100_offset)},
         {"_pad0", offsetof(EnvironmentParams, _pad0)},
         {"_pad1", offsetof(EnvironmentParams, _pad1)},
+        {"_pad2", offsetof(EnvironmentParams, _pad2)},
     };
     for (const auto& [name, offset] : fields) {
         CAPTURE(name);
@@ -1099,7 +1100,8 @@ TEST_CASE("the full-screen passes, the fog injection and the cloud march read th
                          {"scene_depth", BindingKind::SampledTexture},
                          {"cloud_color", BindingKind::SampledTexture},
                          {"cloud_distance", BindingKind::SampledTexture},
-                         {"particles", BindingKind::SampledTexture}});
+                         {"particles", BindingKind::SampledTexture},
+                         {"next_exposure", BindingKind::ReadOnlyBuffer}});
         }
     }
 }
@@ -1190,10 +1192,10 @@ TEST_CASE(
               static_cast<long>(offsetof(EnvironmentParams, mip_count)));
         CHECK(field_offset(reflection, "environment", "flags") ==
               static_cast<long>(offsetof(EnvironmentParams, flags)));
-        CHECK(field_offset(reflection, "environment", "ev100_offset") ==
-              static_cast<long>(offsetof(EnvironmentParams, ev100_offset)));
-        CHECK(field_offset(reflection, "environment", "_pad1") ==
-              static_cast<long>(offsetof(EnvironmentParams, _pad1)));
+        CHECK(field_offset(reflection, "environment", "_pad2") ==
+              static_cast<long>(offsetof(EnvironmentParams, _pad2)));
+        CHECK(field_offset(reflection, "exposure", "ev100_offset") ==
+              static_cast<long>(offsetof(aurore::gpu_layouts::ExposureState, ev100_offset)));
     }
 }
 
@@ -1223,6 +1225,6 @@ TEST_CASE("the environment background shaders read the frame block and a 48 byte
     CHECK(field_offset(reflection, "environment", "intensity") ==
           static_cast<long>(offsetof(EnvironmentParams, intensity)));
     // The exposure (ADR-0033 section 5, 0035:T001b) is read where the scene renderer writes it.
-    CHECK(field_offset(reflection, "environment", "ev100_offset") ==
-          static_cast<long>(offsetof(EnvironmentParams, ev100_offset)));
+    CHECK(field_offset(reflection, "exposure", "ev100_offset") ==
+          static_cast<long>(offsetof(aurore::gpu_layouts::ExposureState, ev100_offset)));
 }

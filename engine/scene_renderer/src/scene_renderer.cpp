@@ -21,6 +21,7 @@
 #include "features/atmosphere_feature.hpp"
 #include "features/cloud_feature.hpp"
 #include "features/cover_feature.hpp"
+#include "features/exposure_feature.hpp"
 #include "features/fog_feature.hpp"
 #include "features/frame_view.hpp"
 #include "features/grass_feature.hpp"
@@ -85,6 +86,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     particle_feature_ = std::make_unique<ParticleFeature>(device_, shaders, desc.atmosphere);
     cover_feature_ =
         std::make_unique<CoverFeature>(device_, shaders, desc.atmosphere, desc.color_format);
+    exposure_feature_ = std::make_unique<ExposureFeature>(device_, shaders, desc.atmosphere);
     post_feature_ = std::make_unique<PostFeature>(device_, shaders, desc.color_format);
 
     create_instance_buffers(desc.instance_capacity == 0 ? 1U : desc.instance_capacity);
@@ -112,6 +114,8 @@ void SceneRenderer::create_frame_resources() {
     record_offsets_.vegetation = place(sizeof(VegetationParams));
     record_offsets_.particles = place(sizeof(ParticleParams));
     record_offsets_.cover = place(sizeof(CoverParams));
+    record_offsets_.exposure = place(sizeof(ExposureState));
+    record_offsets_.exposure_params = place(sizeof(ExposureParams));
     record_offsets_.lights = place(lighting::kMaxLights * sizeof(lighting::LightData));
     record_offsets_.materials =
         place(gpu_layouts::kMaxMaterials * sizeof(gpu_layouts::MaterialParams));
@@ -348,6 +352,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     if (new_light) {
         CloudFeature::drop_history(*frame_);
     }
+    exposure_feature_->prepare(*frame_, input, sky, new_light);
     if (input.upload_environment) {
         // With a sky the sky is the background (ADR-0033 section 1), never the environment's.
         frame_->sky_background = sky.has_value() && input.sky_background;
@@ -363,11 +368,6 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     }
     frame_->stats.sky_environment_active = sky_diffuse_;
     frame_->stats.environment_active = environment_record_.active;
-    // The exposure rides on the environment record with or without an environment.
-    environment_record_.params.ev100_offset =
-        std::isfinite(input.ev100)
-            ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100) - core::kDefaultEv100
-            : 0.0F;
     frame_->stats.background_active = frame_->background_active;
 
     materials_.assign(input.materials.begin(), input.materials.end());
@@ -440,6 +440,8 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     put(record_offsets_.cloud_shadow, &cloud_shadow_record_, sizeof(cloud_shadow_record_));
     put(record_offsets_.terrain, &terrain_record_, sizeof(terrain_record_));
     put(record_offsets_.vegetation, &frame_->vegetation, sizeof(frame_->vegetation));
+    put(record_offsets_.exposure, &exposure_feature_->authored(), sizeof(ExposureState));
+    put(record_offsets_.exposure_params, &exposure_feature_->params(), sizeof(ExposureParams));
     put(record_offsets_.particles, &particle_record_, sizeof(particle_record_));
     CoverMap cover_map = cover_feature_->map();
     CoverParams& cover = cover_map.params;
@@ -487,6 +489,11 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
     frame_->vegetation_record = record(record_offsets_.vegetation, sizeof(VegetationParams));
     frame_->particle_record = record(record_offsets_.particles, sizeof(ParticleParams));
     frame_->cover_record = record(record_offsets_.cover, sizeof(CoverParams));
+    frame_->authored_exposure = record(record_offsets_.exposure, sizeof(ExposureState));
+    frame_->exposure_params = record(record_offsets_.exposure_params, sizeof(ExposureParams));
+    frame_->exposure = exposure_feature_->current().valid()
+                           ? rhi::BufferRange{.buffer = exposure_feature_->current()}
+                           : frame_->authored_exposure;
     frame_->leaf_record = record(record_offsets_.leaves, sizeof(LeafParams));
     frame_->leaf_crowns =
         record(record_offsets_.leaf_crowns, gpu_layouts::kMaxLeafCrowns * sizeof(LeafCrown));
@@ -499,6 +506,7 @@ void SceneRenderer::upload_frame_records(std::size_t slot) {
         {"shadow_sampler", rhi::StaticSampler::ShadowCompare},
         {"spot_shadows", record(record_offsets_.spot_shadows, sizeof(SpotShadowFeature::Records))},
         {"spot_shadow_map", rhi::SampledTextureView{.image = spot_shadow_feature_->shadow_map()}},
+        {"exposure", frame_->exposure},
         {"environment", record(record_offsets_.environment, sizeof(lighting::EnvironmentParams))},
         {"environment_diffuse",
          sky_diffuse_ ? rhi::BufferRange{.buffer = sky_environment_feature_->diffuse()}
@@ -573,6 +581,7 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
     frame_->sky_view_written = false;
 
     FrameTextures textures;
+    exposure_feature_->import_current(graph, textures);
     // First of all, and in every view: whatever draws the meshes reads what it writes.
     skinning_feature_->add_passes(graph, textures);
     // Also without the other prepasses: the frame block already names what they write.
@@ -627,6 +636,7 @@ void SceneRenderer::add_passes(render_graph::RenderGraph& graph, const ViewDesc&
         particle_feature_->add_passes(graph, textures, *frame_);
     }
     if (!frame_->debug_cover || !cover_feature_->add_view(graph, textures, *frame_)) {
+        exposure_feature_->add_passes(graph, textures, *frame_);
         post_feature_->add_passes(graph, textures, *frame_);
     }
 }

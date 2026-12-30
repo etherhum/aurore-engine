@@ -89,9 +89,7 @@ struct DiffuseSh {
                                                 std::uint32_t face_size);
 
 // The environment parameter record, defined in
-// shaders/layouts/environment.slang. `ev100_offset` is the scene's EV100 minus core::kDefaultEv100:
-// the shaders multiply radiance by core::exposure_from_ev100(core::kDefaultEv100 + ev100_offset)
-// before the tone map.
+// shaders/layouts/environment.slang.
 using gpu_layouts::EnvironmentParams;
 
 // The bytes of the nine diffuse coefficients (nine vec4), which lead the record. The shaders read

@@ -158,7 +158,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                                                : share * share / kProfileMean;
         const float2 uv = clip.xy / clip.w * 0.5 + 0.5;
         const float3 direction = offset / distance;
-        const float exposure = environment_exposure(frame.environment[0]);
+        const float exposure = exposure_multiplier(frame.exposure[0]);
         AirView view;
         view.position = params.camera_position;
         view.screen_size = params.screen_size;

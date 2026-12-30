@@ -171,7 +171,8 @@ void read_scene_light(render_graph::PassDesc& pass, const FrameTextures& texture
         }
     }
     for (const render_graph::GraphBufferHandle buffer :
-         {textures.cluster_ranges, textures.light_indices, textures.environment_diffuse}) {
+         {textures.cluster_ranges, textures.light_indices, textures.environment_diffuse,
+          textures.exposure}) {
         if (buffer.valid()) {
             pass.buffers.push_back({.buffer = buffer});
         }

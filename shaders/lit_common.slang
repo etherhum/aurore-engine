@@ -231,7 +231,7 @@ float3 heatmap_color(uint count) {
 //   radiance -> environment intensity -> (plus the lights) -> exposure -> ACES -> sRGB write:
 // the cube, the SH and every term stay in float until the tone map, so radiance above 1.0 is
 // not clipped early. Since ADR-0033 section 5 (0035:T001b) the intensities are physical (lux,
-// candela, cd/m2) and the scene's manual exposure (environment_exposure) scales the sum.
+// candela, cd/m2) and the frame's exposure (exposure_multiplier) scales the sum.
 
 // Diffuse: the cosine-convolved SH (irradiance / pi) times the albedo. Specular: the prefiltered
 // chain at the mip of the perceptual roughness (level i holds roughness i / (mip_count - 1)) in
@@ -401,7 +401,7 @@ float4 shade_material(LitSurface surface, float4 frag_coord) {
     }
 
     // Pre-exposed radiance for the post pass, which applies the aerial perspective and ACES.
-    return float4(color * environment_exposure(environment), 1.0);
+    return float4(color * exposure_multiplier(frame.exposure[0]), 1.0);
 #endif
 }
 

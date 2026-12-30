@@ -213,7 +213,7 @@ void thin_layer(float4 layer, float distance, inout float3 light, inout float tr
     transmittance = saturate((transmittance - kOpaque) / (1.0 - kOpaque));
     const float shown = 1.0 - smoothstep(kCloudFadeStart, kCloudFadeEnd, distance);
     const float hidden = (1.0 - transmittance) * shown;
-    pass.color[id.xy] = float4(light * environment_exposure(frame.environment[0]) * shown,
+    pass.color[id.xy] = float4(light * exposure_multiplier(frame.exposure[0]) * shown,
                                1.0 - hidden);
     pass.distance[id.xy] = float4(distance * 0.001 * hidden, surface * 0.001, float(chosen), 0.0);
 }

@@ -5,10 +5,12 @@ add_library(aurore_scene_renderer STATIC
     src/cover_logic.cpp
     src/environment_builder.cpp
     src/environment_passes.cpp
+    src/exposure_logic.cpp
     src/features/atmosphere_feature.cpp
     src/features/caster_content.cpp
     src/features/cloud_feature.cpp
     src/features/cover_feature.cpp
+    src/features/exposure_feature.cpp
     src/features/fog_feature.cpp
     src/features/grass_feature.cpp
     src/features/leaf_feature.cpp
@@ -91,6 +93,8 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/cloud_shadow_blur.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/cloud_sky_cube.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/sky_light_fade.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/exposure_histogram.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/exposure_adapt.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_inject.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_integrate.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/vegetation_cull.comp.slang"

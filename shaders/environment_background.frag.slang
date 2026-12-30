@@ -122,7 +122,7 @@ float4 background_color(FragmentInput input) {
     const float3 ray = normalize(pc.forward.xyz + input.ndc.x * pc.right_scaled.xyz - input.ndc.y * pc.up_scaled.xyz);
     const float3 dx = ddx(ray);
     const float3 dy = ddy(ray);
-    const float exposure = environment_exposure(environment);
+    const float exposure = exposure_multiplier(frame.exposure[0]);
     float3 radiance;
     if ((params.flags & kAtmosphereFlagHasAtmosphere) != 0) {
         if ((params.flags & kAtmosphereFlagNight) != 0u) {
