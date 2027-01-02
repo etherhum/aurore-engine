@@ -107,3 +107,7 @@ T001 HDR colour target and post pass (exposure, ACES and the aerial perspective 
 ## Amendment (2026-12-09): the fog drift reads the scene wind
 
 Approved in [ADR-0037](ADR-0037-vegetation-gpu-driven-foliage.md) section 5 (0038:T000); to be implemented by 0038:T002. `FogSettings::wind` moves to a scene-level `wind` (velocity, gustiness) shared with the vegetation; the noise drift uses its velocity exactly as before, and the scene format version 5 migration carries existing values over, so fog scenes keep their look.
+
+## Amendment (2026-12-30): the exposure can change from frame to frame
+
+[ADR-0059](ADR-0059-time-of-day.md) Decisions 5 and 6. As implemented in 0055:T003 and T004: with `adaptive` in the scene's `exposure` entry, `ExposureFeature` builds a histogram of the image that the post pass is about to show and moves the exposure of the next frame towards its target, within the scene's limits and speeds. The value stays on the GPU, and every pass that pre-exposes its light (section 2) reads it from the `exposure` record. The histories of the fog and the clouds are scaled by the ratio of the two exposures, and dropped after a cut. The fog also starts a new history when the light of the sky appears or jumps ([KI-0034](../known-issues.md)). A fixed exposure has no pass of its own.

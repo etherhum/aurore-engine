@@ -19,6 +19,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 **Rendering**
 - Physically based materials, HDR image-based lighting, clustered point lights and spotlights, and shadows from the sun (four cascades) and from up to four spotlights
 - Physical sky with aerial perspective, driven by the sun's position and real light units
+- A time of day that moves the sun in Play, with a moon and stars at night, and an exposure that adapts to the image
 - Volumetric fog with light shafts and the beams of spotlights, computed in a camera-aligned volume
 - Volumetric clouds in two layers and thin high ones, which the camera can enter: they shade the ground, light the scene and follow a weather that changes over time
 - Particles moved by the GPU: dust, pollen and falling leaves in the wind, rain with splashes and wet ground, and snow. Roofs and trees keep them off
@@ -69,7 +70,7 @@ Open the editor on a temporary copy of the sample project:
 ./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json
 ```
 
-Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json`, `terrain_scene.json`, and `cloud_scene.json` and `particle_scene.json`, whose weather changes in Play.
+Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json`, `terrain_scene.json`, `cloud_scene.json` and `particle_scene.json`, whose weather changes in Play, and `day_scene.json`, where a day passes in two minutes.
 On an Apple Silicon Mac, follow the [macOS guide](docs/setup/macos.md). `scripts/dev.sh editor` opens the editor there.
 
 ## Repository layout
