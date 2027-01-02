@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M52
 - Feature: 0055-time-of-day
-- Task: 0055:T006
+- Task: 0055:T007
 - Execution host: windows
-- Phase: publication
-- Branch: feature/0055-t006-windows-time-of-day
-- Integration base: 9a1bf8f86815431c79168e82e047d0f771c7f7c6
+- Phase: implementation
+- Branch: feature/0055-t007-converge-m52
+- Integration base: 143a4a8a1378e4cafd11ffd61b191724d1968df7
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0055:T006's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0055-t006-windows-time-of-day`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0055:T007 (Converge M52) [Host: any] on branch `feature/0055-t007-converge-m52`.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0055:T006's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0055-t006-windows-time-of-day`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0055:T007 (Converge M52) [Host: any] on branch `feature/0055-t007-converge-m52`.

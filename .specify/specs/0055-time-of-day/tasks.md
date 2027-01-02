@@ -97,7 +97,7 @@ Status: APPROVED
   Times on msvc-release at High, 1920x1080: the day scene 2.3 to 2.6 ms, the light of the sky in a day of two minutes 0.18 ms (research.md). Limits: the whole day was sampled every 60 frames and dusk and dawn every 4. Not run: the Hour slider by mouse, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/125
 
-- [ ] T007 — Converge M52.
+- [~] T007 — Converge M52.
   Weight: heavy
   Host: any
   Depends on: T006
