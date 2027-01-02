@@ -83,7 +83,7 @@ Status: APPROVED
   Limits: no automated test covers the shadow flicker, which was checked in captured frames. Not run: Windows on a GPU (T006), and frame times over a moving day with the final code.
   PR: https://github.com/etherhum/aurore-engine/pull/124
 
-- [ ] T006 — Prove it on Windows.
+- [~] T006 — Prove it on Windows.
   Weight: heavy
   Host: windows
   Depends on: T005
