@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0055-time-of-day
 - Task: 0055:T006
 - Execution host: windows
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0055-t006-windows-time-of-day
 - Integration base: 9a1bf8f86815431c79168e82e047d0f771c7f7c6
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0055:T006 (Prove it on Windows) [Host: windows] on branch `feature/0055-t006-windows-time-of-day`.
+- Resume: Run `/next`: deliver 0055:T006's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0055-t006-windows-time-of-day`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0055:T006 (Prove it on Windows) [Host: windows] on branch `feature/0055-t006-windows-time-of-day`.
+**Only allowed action:** `/next` — deliver 0055:T006's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0055-t006-windows-time-of-day`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

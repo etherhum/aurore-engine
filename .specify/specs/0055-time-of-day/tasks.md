@@ -83,7 +83,7 @@ Status: APPROVED
   Limits: no automated test covers the shadow flicker, which was checked in captured frames. Not run: Windows on a GPU (T006), and frame times over a moving day with the final code.
   PR: https://github.com/etherhum/aurore-engine/pull/124
 
-- [~] T006 — Prove it on Windows.
+- [x] T006 — Prove it on Windows.
   Weight: heavy
   Host: windows
   Depends on: T005
@@ -92,8 +92,10 @@ Status: APPROVED
   Read: ADR-0052, tests/golden/suite.json, KI-0034.
   Acceptance: Cases that T003 did not touch change no pixel. The new and changed ones stay under the FLIP limit and the human accepts them. Vulkan validation is clean. KI-0034 is closed.
   Validation: G, P.
-  Evidence: pending
-  PR: pending
+  Evidence: 2027-01-02 at `51fc530`, RX 7900 XTX, Windows 11, msvc-debug; no code changed. The ten golden cases that T003 did not touch change no pixel. The two new and twelve changed ones gave the same bytes in three runs; worst FLIP tile against the Mac set 0.064 (limit 0.075). The human saw them beside the old and the Mac ones: "Accepter et livrer". 1,432 of 1,432 tests with -L world, scene_io, editor, lighting, scene_renderer, gpu_layouts, shader_system and shadows, the hidden [gpu] cases (48, 2 and 2) and `atmosphere_check` with its dusk case pass. No log has a Vulkan validation message.
+  Editor on a copy of `day_scene`: hours from 9:00 to 22:00, an hour of 99 refused, undo, redo, save, load, Play into the night, Pause, Step and Stop keep every value. KI-0034 is closed: `spotlight_scene` and a midnight open dark from the first frame. A captured day has no flash; dawn turns pink in about a second, which the human wants so.
+  Times on msvc-release at High, 1920x1080: the day scene 2.3 to 2.6 ms, the light of the sky in a day of two minutes 0.18 ms (research.md). Limits: the whole day was sampled every 60 frames and dusk and dawn every 4. Not run: the Hour slider by mouse, clang-tidy and the sanitizers, which CI checks.
+  PR: https://github.com/etherhum/aurore-engine/pull/125
 
 - [ ] T007 — Converge M52.
   Weight: heavy
