@@ -616,7 +616,8 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0034 — A dark scene with fog opens grey for a second and a half
 
-- **Status:** solved on 2026-12-30 by [0055:T003](../.specify/specs/0055-time-of-day/tasks.md), open until 0055:T006 renews the Windows images. Found by [0025:T006](../.specify/specs/0025-spotlights/tasks.md) on 2026-12-29 on the M2 Pro.
+- **Status:** resolved on 2026-12-30 by [0055:T003](../.specify/specs/0055-time-of-day/tasks.md), closed on 2027-01-02 when T006 renewed the Windows images. Found by [0025:T006](../.specify/specs/0025-spotlights/tasks.md) on 2026-12-29 on the M2 Pro.
 - **Effect:** the first fog frame after a scene opened was lit by the ambient light of a scene without a sky (`kAmbientColor` in `fog_inject.comp.slang`), since the light of the computed sky was not there yet. The fog's history then kept it: at 1500 lux and EV 12 the sky started grey and took some 90 frames to reach its dark blue.
 - **Solution:** the fog starts a new history when the light of an environment appears or when another hour or scene replaces it, and the first frame of a sky has no light of the sky instead of the constant one.
-- **Golden images:** twelve cases with fog hold less of the first frame and have new Mac images. Seven of them pass the FLIP limit against the old Windows images, so `windows_pending` in [suite.json](../tests/golden/suite.json) names 0055:T006 for them. The cases of `spotlight_scene` still capture frame 150.
+- **Golden images:** twelve cases with fog hold less of the first frame and have new images on both hosts. The cases of `spotlight_scene` still capture frame 150.
+- **On Windows:** `spotlight_scene` opens dark from its first frame (mean level 44.2, and 44.5 at frame 150), and so does `day_scene` at midnight.

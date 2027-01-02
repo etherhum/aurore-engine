@@ -59,3 +59,25 @@ The `.bin` of the tall firs has 74.2 MB, under GitHub's limit of 100 MB for one 
 - **Handover of sun and moon.** One light slot, one set of cascades: the change must happen when neither gives visible light.
 - **Repository size:** about 120 MB more in each clone.
 - **60 frames per second** in the storm asks for some 4 ms less than the present forest, in a bigger place.
+
+## On Windows (0055:T006)
+
+2027-01-02, RX 7900 XTX, Windows 11, `msvc-release`, 1920x1080, High, in Play. Median GPU time of a frame in ms over 721 frames (7,201 for the moving day), two runs each, which differ by 0.01 ms at most. A temporary patch logged the times and presented without waiting for the display. Vulkan validation was on and the GPU clock was not fixed.
+
+| `day_scene.json` | Frame | Shadow map of the clouds |
+| --- | --- | --- |
+| 12:00, clock stopped | 2.34 | 0.03 |
+| 17:24, a low sun | 2.58 | 0.15 |
+| 22:00, by the moon | 2.37 | 0.04 |
+| a whole day of two minutes | 2.56 | 0.03 |
+
+| `fog_scene.json` | Frame | Light of the sky, mean |
+| --- | --- | --- |
+| no clock | 0.50 | 0 |
+| a day of an hour | 0.54 | 0.03 |
+| a day of two minutes | 0.65 | 0.18 |
+
+- **The exposure that adapts** takes 0.05 to 0.06 ms in `day_scene`. The slowest frame of the moving day took 3.3 ms.
+- **Worst FLIP tile** of the Windows images against the Mac set (limit 0.075): `particles_calm` 0.064, `clouds_noon` 0.061, `spot_beam` 0.051, `grass_low` 0.049, `particles_snow` 0.046, `grass` 0.042, `day_dawn` 0.041, `foliage` and `terrain` 0.039, `particles_rain` 0.037, `spot_edge` 0.034, `day_night` and `fog` 0.033, `clouds_sunset` 0.032.
+- **Dawn turns pink** between 5:04 and 5:20, in about a second of a day of two minutes, without a step between frames. The evening has the same hue at the same height of the sun. The human saw it and wants it so.
+- The Mac's times are in [mac-frame-times.md](../../../docs/performance/mac-frame-times.md#a-day-outdoors).
