@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0055-time-of-day
 - Task: 0055:T007
 - Execution host: windows
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0055-t007-converge-m52
 - Integration base: 143a4a8a1378e4cafd11ffd61b191724d1968df7
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0055:T007 (Converge M52) [Host: any] on branch `feature/0055-t007-converge-m52`.
+- Resume: Run `/next`: deliver 0055:T007's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0055-t007-converge-m52`); once it is MERGED, M53 opens with 0056:T001 (Let materials glow).
 
 ## Program and pending decisions
 
@@ -43,4 +43,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0055:T007 (Converge M52) [Host: any] on branch `feature/0055-t007-converge-m52`.
+**Only allowed action:** `/next` — deliver 0055:T007's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0055-t007-converge-m52`); once it is MERGED, M53 opens with 0056:T001 (Let materials glow).
