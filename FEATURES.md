@@ -859,7 +859,7 @@ Bundle (APPROVED 2026-12-27, [ADR-0056](docs/decisions/ADR-0056-particles.md)): 
 
 Bundle (APPROVED 2026-12-28, [ADR-0057](docs/decisions/ADR-0057-skeletal-animation.md)): [0054-skeletal-animation](.specify/specs/0054-skeletal-animation/spec.md) with R1-R10 and tasks T001-T010.
 
-- [ ] F5501 — M52 time of day: a clock that moves the sun, a moon and stars at
+- [x] F5501 — M52 time of day: a clock that moves the sun, a moon and stars at
       night, and an exposure that adapts to the image.
 
 Bundle (APPROVED 2026-12-29, [ADR-0059](docs/decisions/ADR-0059-time-of-day.md)): [0055-time-of-day](.specify/specs/0055-time-of-day/spec.md) with R1-R10 and tasks T001-T007.

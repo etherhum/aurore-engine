@@ -97,7 +97,7 @@ Status: APPROVED
   Times on msvc-release at High, 1920x1080: the day scene 2.3 to 2.6 ms, the light of the sky in a day of two minutes 0.18 ms (research.md). Limits: the whole day was sampled every 60 frames and dusk and dawn every 4. Not run: the Hour slider by mouse, clang-tidy and the sanitizers, which CI checks.
   PR: https://github.com/etherhum/aurore-engine/pull/125
 
-- [ ] T007 — Converge M52.
+- [x] T007 — Converge M52.
   Weight: heavy
   Host: any
   Depends on: T006
@@ -106,5 +106,8 @@ Status: APPROVED
   Read: plan.md, AGENTS.md sections 3 and 3bis.
   Acceptance: Every requirement has its evidence or a recorded limit. The full CI matrix passed on the converging code. The demo is stated and runs.
   Validation: M, MG, P, a full CI run.
-  Evidence: pending
-  PR: pending
+  Evidence: 2027-01-02, `8b4729f`, RX 7900 XTX, Windows 11: R1 to R10 have evidence in T001 to T007; the review, the limits and the notes for M53 and M25 are in plan.md "Convergence (T007)". No code changed since `f872af2f`, which T005 proved on the M2 Pro. ADR-0033, ADR-0034, the architecture map, the readme and the roadmap were corrected.
+  msvc-debug: CTest 1797 of 1797, the hidden [gpu] cases (48, 2 and 2) and `atmosphere_check` pass. `golden compare`, all twenty-four cases: no pixel differs. Every log has validation on, without a Vulkan message and with only the known import warnings.
+  Demo with its Windows command, then its steps through the CLI: hours to 22:00, an hour of 99 refused, undo, redo, Play from 16:30 into the night, Pause, Step, Stop, save and load; Stop brought back the authored hour. The human accepted the day in T005 and the Windows images in T006. The full matrix runs on the final head and is linked in the PR.
+  Limits: the suites of the Mac were not run again here; T005 and the hosted Macs of the CI stand for them, so the Mac has not compared itself with the Windows images of T006 (FLIP 0.064 between the two sets, measured on Windows). Not run: the Hour slider by mouse, the walk into the shade.
+  PR: https://github.com/etherhum/aurore-engine/pull/126

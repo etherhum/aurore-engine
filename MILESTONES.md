@@ -65,7 +65,7 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M36 | 17e-clouds | 0052-volumetric-clouds | COMPLETE | M35, M50 |
 | M37 | 16a-particles | 0053-particles | COMPLETE | M36 |
 | M51 | 14a-animation | 0054-skeletal-animation | COMPLETE | M37 |
-| M52 | 17f-time | 0055-time-of-day | IN_PROGRESS | M23 |
+| M52 | 17f-time | 0055-time-of-day | COMPLETE | M23 |
 | M53 | 16b-fire | 0056-glow-and-fire | PLANNED | M52 |
 | M25 | 12f-reference | 0027-reference-scene-acceptance | PLANNED | M53 |
 | MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
